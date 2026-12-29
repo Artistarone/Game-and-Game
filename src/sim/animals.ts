@@ -86,9 +86,27 @@ function haunt(w: World, sp: Species, away: number): [number, number] | null {
     if (w.players.some((p) => Math.hypot(p.x - x, p.z - z) < away)) continue
     if (SPECIES[sp].fierce && Math.hypot(x - SPAWN.x, z - SPAWN.z) < 70) continue
     if (sp === 'bear' && Math.hypot(x - RUINS.x, z - RUINS.z) < 34) continue
+    if (w.village && Math.hypot(x - w.village[0], z - w.village[1]) < YARD) continue
     return [x, z]
   }
   return null
+}
+/** Metres around the village that wild animals leave to people. */
+const YARD = 20
+/** Whether a step would take a wild one into the village, or no further out of it. */
+function lived(w: World, a: Animal, x: number, z: number): boolean {
+  if (!w.village) return false
+  const [vx, vz] = w.village
+  const d = Math.hypot(x - vx, z - vz)
+  return d < YARD && d <= Math.hypot(a.x - vx, a.z - vz)
+}
+/** Leads the wild ones off a piece of ground on which people have just settled. */
+export function shoo(w: World, x: number, z: number, r: number) {
+  for (const a of w.animals) {
+    if (a.owner || a.home || Math.hypot(a.x - x, a.z - z) > r) continue
+    const at = haunt(w, a.sp, 30)
+    if (at) Object.assign(a, { x: at[0], z: at[1], tx: at[0], tz: at[1], st: 'idle', t: 1 })
+  }
 }
 
 export function populateAnimals(w: World) {
@@ -173,7 +191,7 @@ function wander(w: World, a: Animal, r: number) {
     const d = range(w.rng, r * 0.35, r)
     const x = a.x + Math.sin(g) * d
     const z = a.z + Math.cos(g) * d
-    if (w.terrain.canStand(x, z) && w.terrain.h(x, z) > 0.25 && !w.floorAt(x, z)) {
+    if (w.terrain.canStand(x, z) && w.terrain.h(x, z) > 0.25 && !w.floorAt(x, z) && !lived(w, a, x, z)) {
       a.tx = x
       a.tz = z
       set(a, 'walk', 9)

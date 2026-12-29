@@ -240,12 +240,14 @@ export function hit(w: World, src: Body | null, dst: Body, amount: number, o: Bl
     }
     return 0
   }
-  let n = amount
+  // Two who only want to know who is better pull their blows.
+  const fair = isPerson(dst) && !!src && isPerson(src) && src.duel === dst.id
+  let n = amount * (fair ? (src.mind ? 0.3 : 0.5) : 1)
   if (!o.dot) {
     const arm = isPerson(dst) ? w.armor(dst) : (SPECIES[dst.sp].armor ?? 0)
     n *= 1 - arm / (arm + 34)
     // The people of the island hold back against a player: a fight should last long enough to be one.
-    if (src && isPerson(src) && src.mind) n *= isPerson(dst) ? (dst.mind ? (src.mind.with ? 0.75 : src.band === 'raider' ? 0.62 : 0.3) : src.duel === dst.id ? 0.6 : HOLD) : dst.owner ? 0.6 : 1
+    if (src && isPerson(src) && src.mind && !fair) n *= isPerson(dst) ? (dst.mind ? (src.mind.with ? 0.75 : src.band === 'raider' ? 0.62 : 0.3) : HOLD) : dst.owner ? 0.6 : 1
   }
   const s = aura(dst, 'shield')
   if (s && !o.dot) {
@@ -259,8 +261,7 @@ export function hit(w: World, src: Body | null, dst: Body, amount: number, o: Bl
     }
   }
   n = Math.max(1, Math.round(n))
-  // A friendly fight is over before anyone comes to harm.
-  const fair = isPerson(dst) && !!src && isPerson(src) && src.duel === dst.id
+  // It is over before anyone comes to harm.
   if (fair && dst.hp - n < maxHp(dst) * 0.18) {
     dst.hp = Math.max(1, Math.round(maxHp(dst) * 0.18))
     w.emit({ t: 'hurt', who: dst.id, by: src.id, n, x: dst.x, z: dst.z, kind: o.kind ?? 'hit', dot: o.dot })

@@ -444,7 +444,12 @@ details > div { display: grid; gap: 12px; }
 .touch .slot .k, .touch .art kbd { display: none; }
 .quiet #who, .quiet #base, .quiet #menu, .quiet #mini, .quiet #log, .quiet #hint, .quiet #news, .quiet #target { visibility: hidden; }
 
-@media (max-width: 1110px) {
+@media (max-width: 1340px) {
+  #menu { gap: 6px; }
+  #menu button { width: 48px; height: 48px; font-size: 10px; }
+  #menu svg { width: 19px; height: 19px; }
+}
+@media (max-width: 1220px) {
   #base { left: 16px; transform: none; }
   #log { bottom: 196px; }
   #hint, #say { bottom: 200px; }

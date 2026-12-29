@@ -469,6 +469,7 @@ class Game {
     const b = this.found && this.bodyAt(this.found)
     const foe = !!b && this.harm(b)
     this.toss = null
+    if (ui.meet.page === 'pocket') ui.meet.close()
     if (!foe && this.tug()) this.mouse.spent = true
     else if (right && b && isPerson(b) && !foe) {
       // Up to them from behind, for what is in their pockets.
@@ -662,9 +663,13 @@ class Game {
       case 'KeyM': return ui.toggleMap()
       case 'KeyR': if (ui.build.on) ui.turnPiece(); return
       case 'KeyX': if (ui.build.on) ui.toggleRemove(); else this.stage.yawTo += Math.PI / 4; return
-      case 'KeyV': return ui.talk()
+      case 'KeyV':
+        // Or the letter itself would land in the line that opens.
+        e.preventDefault()
+        return ui.talk()
       case 'Enter':
         if (e.target instanceof HTMLButtonElement) return
+        e.preventDefault()
         if (ui.meet.page === 'trade') ui.meet.strike()
         else if (ui.meet.page !== 'talk') ui.talk()
         return

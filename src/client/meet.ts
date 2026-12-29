@@ -37,6 +37,7 @@ export class Meet {
   private hold: { f: () => void; t: number } | null = null
   private sig = ''
   private look = 0
+  private tail = 0
 
   constructor(host: Host, root: HTMLElement, changed: () => void) {
     this.host = host
@@ -104,7 +105,12 @@ export class Meet {
     if (!q || !this.page) return
     const { w, me } = this.host
     const d = Math.hypot(q.x - me.x, q.z - me.z)
-    if (q.dead > 0 || me.dead > 0 || !w.players.includes(q) || (this.page === 'pocket' ? d > 3 : me.talking !== q.id || d > HEAR)) return this.close()
+    if (q.dead > 0 || me.dead > 0 || !w.players.includes(q) || (this.page === 'pocket' ? d > 5.5 || me.input.x || me.input.z : me.talking !== q.id || d > HEAR)) return this.close()
+    // Stays right behind whoever walks on.
+    if (this.page === 'pocket' && (this.tail -= dt) <= 0 && d > 1.6 && me.act.k === 'idle') {
+      this.tail = 0.3
+      w.goTo(me, q.x - Math.sin(q.dir) * 1.05, q.z - Math.cos(q.dir) * 1.05)
+    }
     if (this.shown < this.text.length) {
       const was = Math.floor(this.shown)
       this.shown = Math.min(this.text.length, this.shown + dt * PACE)

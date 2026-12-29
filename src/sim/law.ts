@@ -209,6 +209,8 @@ export function pinch(w: World, p: Player, q: Player, i: number): 'got' | 'felt'
   w.gain(p, 'sneak', ok ? 1.8 : 0.9)
   if (!ok) {
     if (q.act.k === 'sleep') q.act = { k: 'idle' }
+    // They stand there and stare for a while before they go back to bed.
+    q.mind!.wait = Math.max(q.mind!.wait, 5)
     q.dir = Math.atan2(p.x - q.x, p.z - q.z)
     if (q.band === 'raider') {
       betray(w, p, 30)

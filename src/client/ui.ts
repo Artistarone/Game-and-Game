@@ -394,6 +394,7 @@ export class UI {
     this.openWin(w)
   }
   openWin(w: Win) {
+    this.hush()
     this.hide()
     this.meet.close()
     if (this.mapEl) this.toggleMap()
@@ -924,6 +925,7 @@ export class UI {
   // --------------------------------------------------------------------- building
 
   setBuild(on: boolean) {
+    if (on) this.hush()
     if (on && this.win) this.hide()
     this.build.on = on
     this.build.remove = false
@@ -1007,6 +1009,7 @@ export class UI {
       return
     }
     const { me } = this.host
+    this.hush()
     if (this.win) this.hide()
     this.menuBtns.get('map')?.setAttribute('aria-pressed', 'true')
     this.mapEl = h('div', { id: 'map', role: 'dialog', 'aria-label': '지도', onclick: (e: Event) => e.target === this.mapEl && this.toggleMap() },

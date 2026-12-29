@@ -3,6 +3,8 @@
 import { NODES, SPECIES, type ItemId, type PieceId, type Stack } from './data.ts'
 import { range, turn } from './rng.ts'
 import { type Player, type Struct, type Toil, type World } from './world.ts'
+import { shoo } from './animals.ts'
+import { makeNode } from './populate.ts'
 import { hostile } from './fight.ts'
 import { grown, tend, watery } from './field.ts'
 import { call, speak, warm } from './law.ts'
@@ -63,6 +65,7 @@ export function foundVillage(w: World): boolean {
   if (!at) return false
   w.village = at
   build(w, at)
+  shoo(w, at[0], at[1], 20)
   return true
 }
 function build(w: World, [cx, cz]: Spot) {
@@ -93,6 +96,11 @@ function build(w: World, [cx, cz]: Spot) {
     for (let i = 0; i < h.w; i++) for (let j = 0; j < h.d; j++) w.raise('roof', x0 + i * 2 + 1, z0 + j * 2 + 1, h.roof, 0, own)
     for (const [piece, x, z, mat, r] of h.things) w.raise(piece, cx + x, cz + z, mat, r ?? 0, own)
   }
+  // Open ground in the middle, so that everybody sees the fire.
+  for (const n of [...w.nodesNear(cx, cz - 0.5, 8)]) if (['oak', 'birch', 'pine', 'palm'].includes(n.kind)) w.dropNode(n)
+  // The old tree under which they all came to their senses stands behind it, between two houses.
+  clear(cx - 1.4, cz - 8, 2.8, 2.8)
+  w.addNode(makeNode(w.nextId++, 'oak', cx, cz - 6.8, w.rng, 1.3))
   for (const [piece, x, z, mat, r] of YARD) {
     clear(cx + x - 0.6, cz + z - 0.6, 1.2, 1.2)
     w.raise(piece, cx + x, cz + z, mat, r ?? 0, own)

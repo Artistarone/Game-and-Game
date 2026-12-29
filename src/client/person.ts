@@ -298,7 +298,7 @@ export class PersonView {
   /** What is in the hand instead of the weapon. Nobody dances, eats or sleeps with an axe in their fist. */
   private holds(d: Doing): Prop | null {
     const a = d.act
-    const p: Prop | null = d.dead > 0 ? null : a.k === 'toil' ? (HELD[a.what] ?? 'none') : a.k === 'sit' || a.k === 'eat' || a.k === 'sleep' || (a.k === 'mime' && a.what !== 'laugh') ? 'none' : null
+    const p: Prop | null = d.dead > 0 ? null : a.k === 'toil' ? (HELD[a.what] ?? 'none') : a.k === 'sit' || a.k === 'eat' || a.k === 'sleep' || (a.k === 'mime' && a.what !== 'laugh') || (d.chair && a.k === 'idle') ? 'none' : null
     if (p && p !== 'none' && !this.props.has(p)) {
       const m = new THREE.Mesh(heldGeo(p), this.mat)
       m.castShadow = true
