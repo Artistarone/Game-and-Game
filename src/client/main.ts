@@ -290,6 +290,8 @@ class Game {
   private snap = false
   /** How far the view is lifted for someone in the saddle. */
   private high = 0
+  /** How wide the leaves overhead give way. */
+  private over = 2.4
 
   private applySettings() {
     this.sound.setVolume(this.settings.volume)
@@ -1159,7 +1161,9 @@ class Game {
     let torch: THREE.Vector3 | null = null
     if (man?.torch) torch = man.tip.getWorldPosition(new THREE.Vector3())
     this.fx.update(dt, f, R, st.dark, this.houses.lights, torch)
-    st.hole(new THREE.Vector3(spot.x, spot.y + 1, spot.z), this.playing ? 1.7 : 0.01)
+    // In a fight one has to see who is coming.
+    this.over = lerp(this.over, p && (p.heat > 0 || this.foe) ? 6 : 2.4, 1 - Math.exp(-dt * 3))
+    st.hole(new THREE.Vector3(spot.x, spot.y + 1, spot.z), this.playing ? 1.7 : 0.01, this.playing ? this.over : 0.01)
 
     if (this.playing && me) {
       this.point()

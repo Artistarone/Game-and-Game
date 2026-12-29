@@ -9,6 +9,8 @@ export const U = {
   uWind: { value: new THREE.Vector2(1, 0.4) },
   /** Screen x, y, radius in pixels and view depth of the player. */
   uHole: { value: new THREE.Vector4(-999, -999, 1, 0) },
+  /** Height above which leaves and roofs give way in a wider circle, and how wide. */
+  uOver: { value: new THREE.Vector2(999, 1) },
   uCloud: { value: null as THREE.Texture | null },
   uCloudy: { value: 0.32 },
   uRim: { value: new THREE.Color(0.35, 0.42, 0.5) },
@@ -175,6 +177,7 @@ export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}):
     s.fragmentShader = defs + s.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform vec4 uHole;
+        uniform vec2 uOver;
         uniform sampler2D uCloud;
         uniform float uCloudy;
         uniform float uTime;
@@ -195,6 +198,8 @@ export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}):
           if ( vViewPosition.z < uHole.w - 0.9 ) {
             float hd = distance( gl_FragCoord.xy, uHole.xy ) / uHole.z;
             styleFade = min( styleFade, 0.12 + 0.88 * smoothstep( 0.62, 1.0, hd ) );
+            float od = distance( gl_FragCoord.xy, uHole.xy ) / uOver.y;
+            styleFade = min( styleFade, 0.1 + 0.9 * max( smoothstep( 0.7, 1.0, od ), 1.0 - smoothstep( uOver.x, uOver.x + 0.5, vWorld.y ) ) );
           }
         #endif
         #ifdef STYLE_FX

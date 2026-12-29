@@ -305,13 +305,14 @@ export class Stage {
   get radius() {
     return 11 + this.dist * 1.05 * Math.max(1, this.camera.aspect * 0.62)
   }
-  /** Opens a hole in whatever hides this point. */
-  hole(p: THREE.Vector3, r: number) {
+  /** Opens a hole in whatever hides this point, and a wider one in what is overhead. */
+  hole(p: THREE.Vector3, r: number, over = r) {
     const v = p.clone().applyMatrix4(this.camera.matrixWorldInverse)
     const s = p.clone().project(this.camera)
     const d = this.gl.getDrawingBufferSize(new THREE.Vector2())
     const px = (r / (Math.tan((this.camera.fov * Math.PI) / 360) * -v.z)) * (d.y / 2)
     U.uHole.value.set((s.x * 0.5 + 0.5) * d.x, (s.y * 0.5 + 0.5) * d.y, px, -v.z)
+    U.uOver.value.set(p.y + 1.1, (px * over) / r)
   }
   draw() {
     if (this.finish) this.finish.draw(this.gl, this.scene, this.camera)

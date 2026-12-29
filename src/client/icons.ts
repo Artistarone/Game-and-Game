@@ -11,7 +11,7 @@ import { iconGeo, iconTurn } from './things.ts'
 
 const SIZE = 132
 /** Pictures keep their own light: no clouds pass over them. */
-const STILL = { uCloudy: { value: 0 }, uRim: { value: new THREE.Color(0.5, 0.44, 0.62) }, uTime: { value: 0 }, uHole: { value: new THREE.Vector4(-999, -999, 1, 0) } }
+const STILL = { uCloudy: { value: 0 }, uRim: { value: new THREE.Color(0.5, 0.44, 0.62) }, uTime: { value: 0 }, uHole: { value: new THREE.Vector4(-999, -999, 1, 0) }, uOver: { value: new THREE.Vector2(999, 1) } }
 /** Warm from the upper left, violet from behind. */
 function light(scene: THREE.Scene, sun: number) {
   const a = new THREE.DirectionalLight(0xffeccb, sun)
