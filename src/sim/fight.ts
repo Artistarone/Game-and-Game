@@ -186,8 +186,9 @@ export function hostile(w: World, a: Body, b: Body): boolean {
   if (a.owner) return a.owner !== b.owner && (a.foe === b.id || b.foe === a.id || b.foe === a.owner)
   return !!b.owner || a.foe === b.id
 }
-/** Everyone in reach that `by` would strike. */
+/** Everyone in reach that `by` would strike. In a likeness nobody is struck: that is decided where the world itself is. */
 export function* foesOf(w: World, by: Body, x: number, z: number, r: number): Generator<Body> {
+  if (w.mirror) return
   for (const p of w.players) if (Math.hypot(p.x - x, p.z - z) < r + 0.35 && hostile(w, by, p)) yield p
   for (const a of [...w.animals]) if (Math.hypot(a.x - x, a.z - z) < r + girth(a) && hostile(w, by, a)) yield a
 }
@@ -542,6 +543,7 @@ function tickShots(w: World, dt: number) {
     }
     if (!end) continue
     w.shots.splice(w.shots.indexOf(s), 1)
+    if (w.mirror) continue
     if (s.boom) for (const q of foesOf(w, by, s.x, s.z, s.boom)) hit(w, by, q, s.dmg, { ...s.blow, at: { x: s.x - s.dx, z: s.z - s.dz } })
     if (s.boom) hurtBoats(w, s.x, s.z, s.boom, s.dmg * 0.6, by)
     w.emit({ t: 'fx', k: s.boom ? 'burst' : 'stick', x: s.x, z: s.z, y: s.y, r: s.boom, el: s.el, dir: Math.atan2(s.dx, s.dz), n: s.seen.length })
@@ -611,6 +613,7 @@ function tickZones(w: World, dt: number) {
       continue
     }
     if (z.k === 'fall') {
+      if (w.mirror) continue
       if (z.t >= z.life && z.last.done === undefined) {
         z.last.done = 1
         for (const q of foesOf(w, by, z.x, z.z, z.r)) hit(w, by, q, z.dmg, { ...z.blow, at })
@@ -640,7 +643,7 @@ function tickZones(w: World, dt: number) {
       z.z = by.z
     }
     z.due -= dt
-    if (z.due > 0) continue
+    if (z.due > 0 || w.mirror) continue
     z.due += z.tick
     if (z.k === 'storm') {
       const near = [...foesOf(w, by, z.x, z.z, z.r)].sort((a, b) => (z.last[a.id] ?? -1) - (z.last[b.id] ?? -1))[0]

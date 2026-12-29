@@ -1,0 +1,236 @@
+// Two people in one world: one whose world it is, and one who sees its likeness through a slow and leaky line.
+
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { World, type Player } from '../src/sim/world.ts'
+import { Hall, type Lobby } from '../src/net/link.ts'
+import { Hearth } from '../src/net/hearth.ts'
+import { Visit } from '../src/net/visit.ts'
+import { mulberry } from '../src/sim/rng.ts'
+import { makeAnimal } from '../src/sim/animals.ts'
+
+const LOOK = { skin: 1, hair: 0, hairColor: 1, build: 0 }
+/** Both screens, moving on together. */
+class Two {
+  readonly hall: Hall
+  readonly w = new World(7)
+  readonly me: Player
+  readonly hearth: Hearth
+  readonly visits: Visit[] = []
+  readonly heard: Map<Visit, string[]> = new Map()
+  /** What the one whose world it is asks for between two moments. */
+  each: () => void = () => {}
+
+  constructor(air = { delay: 0.06, jitter: 0.04, loss: 0.08 }) {
+    this.hall = new Hall(air, mulberry(5))
+    this.w.days = 9.4 / 24
+    this.me = this.w.addPlayer('me', '주인', { ...LOOK })
+    this.hearth = new Hearth(this.w, this.me, this.hall.enter('w-1', 'host'), 't')
+  }
+  async join(soul: string, name = soul): Promise<Visit> {
+    const v = new Visit(this.hall.enter('w-1', `peer-${soul}-${this.visits.length}`) as Lobby, 'host', 't', { soul, name, look: { ...LOOK, hair: 2 } })
+    this.visits.push(v)
+    this.heard.set(v, [])
+    for (let i = 0; i < 400 && v.state !== 'in'; i++) {
+      this.run(0.05)
+      // Packing and unpacking take real time.
+      await new Promise((r) => setTimeout(r, 1))
+      if (v.state === 'fetch' && v.part >= 1 && await v.unpack()) v.enter()
+    }
+    assert.equal(v.state, 'in', 'did not get in')
+    this.run(4)
+    return v
+  }
+  run(sec: number, dt = 1 / 30) {
+    for (let t = 0; t < sec; t += dt) {
+      this.hall.pass(dt)
+      this.each()
+      this.hearth.hear(dt)
+      this.w.tick(dt)
+      this.hearth.tell(dt, this.w.events.splice(0))
+      for (const v of this.visits) {
+        if (v.state === 'gone') continue
+        if (v.state === 'in') {
+          v.tick(dt)
+          const h = this.heard.get(v)!
+          for (const e of v.w.events.splice(0)) h.push(e.t === 'say' ? `say ${e.text}` : e.t)
+        } else v.breathe(dt)
+      }
+    }
+  }
+  /** The visitor, as they are in the world itself. */
+  real(v: Visit): Player {
+    return this.w.players.find((p) => p.id === v.me.id)!
+  }
+}
+const far = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z)
+
+test('somebody comes to visit, walks about, and both see it the same', async () => {
+  const g = new Two()
+  const v = await g.join('a', '하늘')
+  const p = g.real(v)
+  assert.equal(p.name, '하늘')
+  assert.ok(far(p, v.me) < 0.3, `apart by ${far(p, v.me)}`)
+  // On the visitor's screen the other one stands where they are.
+  const host = v.w.players.find((q) => q.id === 'me')!
+  assert.equal(host.name, '주인')
+  assert.ok(far(host, g.me) < 0.3)
+  const from = { x: p.x, z: p.z }
+  v.ask('steer', [0, -1])
+  g.run(3)
+  // Here the own feet are ahead, there they follow close behind.
+  assert.ok(far(p, v.me) < 1.6, `trailing by ${far(p, v.me)}`)
+  v.ask('steer', [0, 0])
+  g.run(1)
+  assert.ok(far(from, p) > 11, `only ${far(from, p)} m`)
+  assert.ok(far(p, v.me) < 0.1)
+  v.ask('goTo', [from.x + 4, from.z - 3])
+  g.run(5)
+  assert.ok(far(p, { x: from.x + 4, z: from.z - 3 }) < 0.4)
+  assert.ok(far(p, v.me) < 0.1)
+  // The other way round.
+  g.w.goTo(g.me, g.me.x + 5, g.me.z - 6)
+  g.run(4)
+  assert.ok(far(host, g.me) < 0.15)
+  assert.ok(g.hall.largest <= 4096)
+})
+
+test('work, crafting, building and what is in the bag', async () => {
+  const g = new Two()
+  const v = await g.join('b')
+  const p = g.real(v)
+  const n = [...v.w.nodes.values()].filter((q) => q.kind === 'driftwood' || q.kind === 'fiber').sort((a, b) => far(a, v.me) - far(b, v.me))[0]
+  v.ask('use', [{ t: 'node', id: n.id }])
+  g.run(12)
+  assert.ok(g.w.nodes.get(n.id)?.gone !== false, 'nothing was taken')
+  assert.ok(v.w.nodes.get(n.id)?.gone !== false, 'the visitor still sees it')
+  assert.ok(p.bag.some(Boolean))
+  assert.deepEqual(v.me.bag, p.bag)
+  g.w.give(p, { id: 'oak', n: 40 })
+  g.w.give(p, { id: 'fiber', n: 30 })
+  g.w.give(p, { id: 'stone', n: 20 })
+  v.ask('halt', [])
+  g.run(1)
+  assert.deepEqual(v.me.bag, p.bag)
+  // A chest, and something in it.
+  let why: string | null | undefined
+  const at = { x: Math.round(p.x), z: Math.round(p.z) }
+  for (let r = 1; r < 6 && why !== null; r++) for (const [a, b] of [[r, 0], [-r, 0], [0, r], [0, -r]]) {
+    if (!g.w.canPlace('chest', at.x + a, at.z + b, 0).ok || why === null) continue
+    v.ask('place', ['chest', at.x + a, at.z + b, 0, 'oak'], (w) => (why = w))
+    g.run(0.6)
+  }
+  assert.equal(why, null)
+  const s = [...g.w.structs.values()].filter((q) => q.piece === 'chest').sort((a, b) => far(a, p) - far(b, p))[0]
+  assert.ok(v.w.structs.get(s.id))
+  v.ask('use', [{ t: 'struct', id: s.id }])
+  g.run(3)
+  assert.ok(g.heard.get(v)!.includes('open'))
+  v.look(['s', s.id])
+  const i = p.bag.findIndex((q) => q?.id === 'oak')
+  v.ask('carry', [['s', s.id], 'in', i, null])
+  g.run(0.8)
+  assert.ok(s.box!.some((q) => q?.id === 'oak'))
+  assert.deepEqual(v.w.structs.get(s.id)!.box, s.box)
+  assert.deepEqual(v.me.bag, p.bag)
+  // Nothing that is not there can be asked for.
+  v.ask('carry', [['s', s.id], 'out', 900, 3])
+  v.ask('carry', [['s', 999999], 'out', 0, 3])
+  v.ask('place', ['wall', Number.NaN, 3, 0, 'oak'])
+  g.run(1)
+  assert.deepEqual(v.me.bag, p.bag)
+  assert.equal(g.w.players.length, new Set(g.w.players.map((q) => q.id)).size)
+})
+
+test('a fight looks the same on both sides', async () => {
+  const g = new Two()
+  const v = await g.join('c')
+  const p = g.real(v)
+  p.max = 400
+  p.hp = 400
+  const wolf = makeAnimal(g.w, 'wolf', p.x + 6, p.z - 6)
+  g.w.animals.push(wolf)
+  g.run(0.6)
+  const seen = v.w.animals.find((a) => a.id === wolf.id)!
+  assert.ok(seen, 'nobody told the visitor of the wolf')
+  assert.ok(far(seen, wolf) < 1)
+  v.ask('use', [{ t: 'animal', id: wolf.id, hit: true }])
+  g.run(25)
+  assert.ok(wolf.hp <= 0, `the wolf has ${wolf.hp} left`)
+  assert.ok(!v.w.animals.some((a) => a.id === wolf.id))
+  const h = g.heard.get(v)!
+  for (const t of ['hurt', 'swing', 'animalGone']) assert.ok(h.includes(t), `heard nothing of ${t}`)
+  g.run(1)
+  assert.ok(far(p, v.me) < 0.3)
+  assert.equal(v.me.hp, Math.ceil(p.hp))
+})
+
+test('thrown about, killed, and back on the beach', async () => {
+  const g = new Two()
+  const v = await g.join('d')
+  const p = g.real(v)
+  p.safe = 0
+  p.kx = 9
+  g.run(0.2)
+  assert.ok(far(p, v.me) < 1.5)
+  g.run(1)
+  assert.ok(far(p, v.me) < 0.1, `apart by ${far(p, v.me)}`)
+  // And on they go from there.
+  v.ask('steer', [-1, 0])
+  g.run(1.5)
+  v.ask('steer', [0, 0])
+  g.run(0.8)
+  assert.ok(far(p, v.me) < 0.1)
+  g.w.give(p, { id: 'oak', n: 5 })
+  const at = { x: p.x, z: p.z }
+  g.w.die(p)
+  g.run(1)
+  assert.ok(v.me.dead > 0)
+  assert.ok([...v.w.piles.values()].some((q) => q.kind === 'grave' && far(q, at) < 0.1 && q.owner === v.me.id))
+  g.run(8)
+  assert.equal(v.me.dead, 0)
+  assert.ok(far(p, v.me) < 0.1)
+  assert.ok(v.me.bag.every((s) => !s))
+})
+
+test('whoever leaves is remembered, and finds everything as it was', async () => {
+  const g = new Two()
+  const v = await g.join('e')
+  const p = g.real(v)
+  g.w.give(p, { id: 'copper', n: 3 })
+  p.skills.mine = 12.5
+  const at = { x: p.x, z: p.z }
+  v.leave()
+  g.run(0.5)
+  assert.ok(!g.w.players.includes(p))
+  assert.equal(g.w.away.length, 1)
+  // The world is put away and opened again in between.
+  const kept = World.load(JSON.parse(JSON.stringify(g.w.save())))
+  assert.equal(kept.away.length, 1)
+  assert.equal(kept.away[0].id, 'v-e')
+  const again = await g.join('e')
+  assert.ok(!again.fresh)
+  assert.ok(far(again.me, at) < 0.5)
+  assert.equal(again.me.skills.mine, 12.5)
+  assert.ok(again.me.bag.some((s) => s?.id === 'copper' && s.n === 3))
+})
+
+test('three visitors at once, and one of them on a very bad line', async () => {
+  const g = new Two({ delay: 0.12, jitter: 0.15, loss: 0.3 })
+  const a = await g.join('x')
+  const b = await g.join('y')
+  const c = await g.join('z')
+  a.ask('steer', [0, -1])
+  b.ask('steer', [0.7, -0.7])
+  c.ask('steer', [-0.7, -0.7])
+  g.run(4)
+  for (const v of [a, b, c]) v.ask('steer', [0, 0])
+  b.ask('speak', ['안녕하세요'])
+  g.run(2)
+  for (const v of [a, b, c]) {
+    assert.ok(far(g.real(v), v.me) < 0.1)
+    for (const o of [a, b, c]) if (o !== v) assert.ok(far(v.w.players.find((q) => q.id === o.me.id)!, o.me) < 0.2)
+    assert.ok(g.heard.get(v)!.includes('speak'))
+  }
+  assert.ok(g.hall.largest <= 4096)
+})

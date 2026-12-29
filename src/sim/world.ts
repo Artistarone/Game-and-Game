@@ -480,9 +480,13 @@ export class World implements Ground {
     yield
     const lay = layOf(nodes)
     this.sown.set(l.id, { lay, last: FIRST(k) + nodes.length })
+    // Whoever keeps a likeness strews the island the same way, and knows what is kept.
+    const told = this.changes
+    this.changes = null
     for (const n of nodes) this.addNode(n)
     this.fix(l)
     if (kept && (this.mirror || kept.lay === lay)) this.restore(kept)
+    this.changes = told
     // Where somebody has built nothing stands in the way.
     for (const s of this.structs.values()) if (Math.abs(s.x - l.ox) < HALF && Math.abs(s.z - l.oz) < HALF) this.trim(s)
     if (!this.mirror) settleLand(this, l)
@@ -1589,7 +1593,7 @@ export class World implements Ground {
   }
 
   /** Height of the soles: on the ground, or hanging in the water. */
-  private feetY(p: Player): number {
+  feetY(p: Player): number {
     return p.swim ? this.tide() - 1.2 : this.groundY(p.x, p.z)
   }
   /** Swimming takes strength, and what one wears drags. */
@@ -1854,6 +1858,8 @@ export class World implements Ground {
       this.feed(p, a, treat)
     } else if (g.t === 'person') {
       p.goal = null
+      // Two who play settle between themselves what comes next.
+      if (!this.players.find((q) => q.id === g.id)?.mind) return this.emit({ t: 'meet', by: p.id, who: g.id })
       if (g.sly) return this.emit({ t: 'pocket', by: p.id, who: g.id })
       p.talking = g.id
       this.emit({ t: 'talk', by: p.id, who: g.id })
@@ -2054,7 +2060,8 @@ export class World implements Ground {
     this.emit({ t: 'unmark', by: p.id })
     this.emit({ t: 'died', by: p.id, x: p.x, z: p.z, lost: items.length > 0 })
   }
-  private wake(p: Player) {
+  /** Lets somebody who has fallen come round. */
+  wake(p: Player) {
     if (p.mind) return
     const h = p.home && [...this.structs.values()].some((s) => (s.piece === 'bed' || s.piece === 'tent') && Math.hypot(s.x - p.home!.x, s.z - p.home!.z) < 0.5) ? p.home : null
     p.home = h
@@ -2513,6 +2520,21 @@ export class World implements Ground {
     w.events = []
     w.tideWas = w.tide()
     return w
+  }
+  /** The likeness of a world that goes on elsewhere, for somebody who visits it. Who else is about they are told later. */
+  static likeness(d: ReturnType<World['save']>, id: string): { w: World; me: Player } {
+    const w = World.load(d)
+    const me = w.away.find((p) => p.id === id)
+    if (!me) throw new Error('not expected there')
+    w.mirror = true
+    w.away = []
+    w.yonder = [...w.players, ...w.resting].filter((p) => p.mind)
+    w.resting = []
+    w.animals = []
+    w.players = [me]
+    w.arriveAt(me.x, me.z)
+    w.events = []
+    return { w, me }
   }
 }
 

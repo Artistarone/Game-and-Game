@@ -340,7 +340,8 @@ export function place(w: World, b: Boat, by = 0) {
     if (r === null) return
     const q = w.body(r)
     if (!q || q.aboard !== b.id || (isPerson(q) && q.dead > 0)) {
-      b.crew[i] = null
+      // On a visitor's screen they may only not have been heard of yet.
+      if (!w.mirror) b.crew[i] = null
       return
     }
     const [x, z] = onBoat(b, ...h.seats[i])
