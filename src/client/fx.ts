@@ -410,7 +410,7 @@ export class Fx {
     if (beat) this.due = 0
     const near = lights.filter((l) => Math.hypot(l.x - focus.x, l.z - focus.z) < radius + 6)
     if (beat) for (const l of near) {
-      if (l.kind === 'lamp') continue
+      if (l.kind === 'lamp' || l.kind === 'rune') continue
       const big = l.kind === 'fire'
       for (let i = 0; i < (big ? 2 : 1); i++) this.add({ x: l.x + rnd(-0.12, 0.12), y: l.y - (big ? 0.32 : 0.12), z: l.z + rnd(-0.12, 0.12), vy: rnd(0.8, 1.7) * (big ? 1 : 0.6), vx: rnd(-0.1, 0.16), life: rnd(0.35, 0.65), size: rnd(0.3, 0.5) * (big ? 1 : 0.6), grow: 0.35, color: Math.random() < 0.4 ? C(0xffd257) : C(0xff7a2a), a: 0.85, shape: SHAPE.flame, add: true, lit: true, rise: 0.12 })
       if (Math.random() < 0.18) this.add({ x: l.x + rnd(-0.1, 0.1), y: l.y, z: l.z, vy: rnd(1, 2), vx: rnd(-0.3, 0.5), vz: rnd(-0.3, 0.3), life: rnd(0.8, 1.7), size: 0.055, color: C(0xffb648), shape: SHAPE.dot, add: true, lit: true, drag: 0.4 })
@@ -420,7 +420,7 @@ export class Fx {
       this.add({ x: torch.x, y: torch.y, z: torch.z, vy: rnd(0.6, 1.2), life: rnd(0.25, 0.42), size: rnd(0.22, 0.36), grow: 0.3, color: Math.random() < 0.4 ? C(0xffd257) : C(0xff7a2a), a: 0.9, shape: SHAPE.flame, add: true, lit: true, rise: 0.15 })
       if (Math.random() < 0.12) this.add({ x: torch.x, y: torch.y, z: torch.z, vy: rnd(0.8, 1.6), vx: rnd(-0.4, 0.4), life: 0.9, size: 0.05, color: C(0xffb648), shape: SHAPE.dot, add: true, lit: true })
     }
-    const all: { x: number; y: number; z: number; k: number; c: number; size: number }[] = near.map((l) => ({ x: l.x, y: l.y, z: l.z, k: l.kind === 'lamp' ? 13 : l.kind === 'fire' ? 20 : 9, c: l.kind === 'lamp' ? 0xffc070 : 0xff9440, size: l.kind === 'lamp' ? 1.9 : 3 }))
+    const all: { x: number; y: number; z: number; k: number; c: number; size: number }[] = near.map((l) => ({ x: l.x, y: l.y, z: l.z, k: { lamp: 13, fire: 20, furnace: 9, rune: 7 }[l.kind], c: { lamp: 0xffc070, fire: 0xff9440, furnace: 0xff9440, rune: 0x6ff5dc }[l.kind], size: { lamp: 1.9, fire: 3, furnace: 3, rune: 1.5 }[l.kind] }))
     if (torch) all.push({ x: torch.x, y: torch.y, z: torch.z, k: 17, c: 0xffa04a, size: 2.2 })
     all.sort((a, b) => Math.hypot(a.x - focus.x, a.z - focus.z) - Math.hypot(b.x - focus.x, b.z - focus.z))
     let lit = 0

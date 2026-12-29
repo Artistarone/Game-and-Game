@@ -13,10 +13,12 @@ export const draw = (tag: string, props: Record<string, string | number>, ...kid
 const SHAPES: Record<Boat['kind'], string> = {
   sail: 'M0 -25C8 -14 9.500 -2 8.500 13L6.500 21H-6.500L-8.500 13C-9.500 -2 -8 -14 0 -25Z',
   raft: 'M-10 -14H10V15H-10Z',
+  whale: 'M0 -27C8 -25 10 -15 9 -5C8 6 4 13 2.500 19L12 27C6 28 2.500 26 0 23C-2.500 26 -6 28 -12 27L-2.500 19C-4 13 -8 6 -9 -5C-10 -15 -8 -25 0 -27Z',
 }
 const LINES: Record<Boat['kind'], string> = {
   sail: 'M-13 -5C-5 -12 5 -12 13 -5M0 -7V14',
   raft: 'M-5 -14V15M0 -14V15M5 -14V15M-10 -8H10M-10 9H10',
+  whale: 'M-4 -8A5 5 0 1 1 4 -8M-4 2A4 4 0 1 1 4 2M0 -5V-1M0 5V9M-9 -8L-17 1M9 -8L17 1',
 }
 
 export class Deck {
@@ -31,6 +33,8 @@ export class Deck {
   private readonly ship = draw('g', {}, this.body, this.lines)
   private readonly wind = draw('g', {}, draw('path', { class: 'wind', d: 'M0 25L9 39L3 37V46H-3V37L-9 39Z' }))
   private readonly mend: HTMLElement
+  private readonly keep: HTMLElement
+  private readonly hull: HTMLElement
   private readonly haul: HTMLElement
   private kind = ''
   private due = 0
@@ -50,14 +54,16 @@ export class Deck {
     } }, label)
     this.mend = act('고치기', (b) => mend(w, me, b))
     this.haul = act('거두기', (b) => haulOut(w, me, b))
+    this.keep = act('짐칸', hold)
+    this.hull = h('div', { class: 'meter hull', role: 'img', 'aria-label': '선체' }, this.life, this.rest)
     const ticks = Array.from({ length: 16 }, (_, i) => draw('path', { class: 'tick', d: `M0 -${i % 4 ? 42 : 38}V-45`, transform: `rotate(${i * 22.5})` }))
     this.el = h('section', { id: 'deck', 'aria-label': '배', hidden: true },
       draw('svg', { viewBox: '-50 -50 100 100', 'aria-hidden': 'true' }, draw('circle', { class: 'sea', r: 46 }), ...ticks, this.ship, this.wind),
       h('div', null,
         h('p', null, this.name, this.word),
-        h('div', { class: 'meter hull', role: 'img', 'aria-label': '선체' }, this.life, this.rest),
-        h('div', { class: 'line' }, act('짐칸', hold), act('내리기', (b) => {
-          if (b.v > 2.5) return '배가 너무 빠릅니다'
+        this.hull,
+        h('div', { class: 'line' }, this.keep, act('내리기', (b) => {
+          if (b.v > 2.5) return b.kind === 'whale' ? '너무 빠릅니다. 멈추면 내릴 수 있습니다' : '배가 너무 빠릅니다'
           leaveBoat(w, me)
         }), this.mend, this.haul)))
   }
@@ -80,6 +86,8 @@ export class Deck {
       this.kind = b.kind
       this.body.setAttribute('d', SHAPES[b.kind])
       this.lines.setAttribute('d', LINES[b.kind])
+      put(this.keep, b.kind === 'whale' ? '돌 밑' : '짐칸')
+      this.hull.hidden = b.kind === 'whale'
     }
     const h0 = HULLS[b.kind]
     const sky = w.sky(b.x, b.z)
@@ -91,8 +99,8 @@ export class Deck {
     }
     const along = Math.cos(turn(sky.dir, b.dir))
     put(this.name, hullName(b))
-    put(this.word, `${sky.storm > 0.4 ? '폭풍 속, ' : ''}${along > 0.45 ? '순풍' : along < -0.45 ? '맞바람' : '옆바람'} ${(b.v * 1.94).toFixed(0)}노트`)
-    this.word.className = along > 0.45 ? 'good' : along < -0.45 ? 'bad' : ''
+    put(this.word, b.kind === 'whale' ? `${(b.v * 1.94).toFixed(0)}노트` : `${sky.storm > 0.4 ? '폭풍 속, ' : ''}${along > 0.45 ? '순풍' : along < -0.45 ? '맞바람' : '옆바람'} ${(b.v * 1.94).toFixed(0)}노트`)
+    this.word.className = b.kind === 'whale' ? '' : along > 0.45 ? 'good' : along < -0.45 ? 'bad' : ''
     this.life.style.transform = `scaleX(${Math.max(0, b.hp / h0.hp)})`
     put(this.rest, `${Math.ceil(b.hp)} / ${h0.hp}`)
     this.el.classList.toggle('low', b.hp < h0.hp * 0.3)

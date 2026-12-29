@@ -831,7 +831,7 @@ export interface Light {
   x: number
   y: number
   z: number
-  kind: 'fire' | 'lamp' | 'furnace'
+  kind: 'fire' | 'lamp' | 'furnace' | 'rune'
   id: number
 }
 

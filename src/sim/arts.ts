@@ -9,6 +9,7 @@ import {
 } from './fight.ts'
 import { wakeStones } from './animals.ts'
 import { boatOf, burnAt, gnaw, type BoatKind } from './sea.ts'
+import { shower, slap } from './whale.ts'
 import type { Animal, Player, World } from './world.ts'
 
 export type ArtId =
@@ -25,7 +26,7 @@ export type ArtId =
   | 'talons' | 'pincer' | 'sting' | 'dive' | 'gulp' | 'spit' | 'sandBreath' | 'tusks' | 'trample' | 'stampede' | 'lunge'
   | 'snowball' | 'crush' | 'frostBreath' | 'iceRain' | 'leapCrush' | 'whiteout'
   // Ships.
-  | 'whaler' | 'fullSail' | 'firepots' | 'paddle'
+  | 'whaler' | 'fullSail' | 'firepots' | 'paddle' | 'spray' | 'surge' | 'fluke'
 
 export interface Art {
   name: string
@@ -534,6 +535,18 @@ export const ARTS: Record<ArtId, Art> = {
     name: '힘껏 젓기', text: '두 팔로 힘껏 저어 앞으로 쑥 나아갑니다.', cd: 8, aim: 'self', len: 0.05, move: 1, when: 'start', tone: 'wind',
     steps: [[0, (w, b) => { const s = boatOf(w, b); if (s) s.rush = 2.6; fx(w, b, 'splash', { r: 1.4 }) }]],
   },
+  spray: {
+    name: '물벼락', text: '섬고래가 숨구멍으로 물기둥을 쏘아 가리킨 자리에 쏟습니다. 맞은 것은 밀려나고 느려지며, 불은 꺼집니다.', cd: 5, aim: 'spot', range: 26, len: 0.6, use: [5, 24], tone: 'frost',
+    steps: [[0.2, (w, b, c) => { if (isPerson(b)) shower(w, b, c.x, c.z) }]],
+  },
+  surge: {
+    name: '물살 가르기', text: '섬고래가 온몸으로 물을 밀고 나아갑니다. 앞을 막는 배는 부서집니다.', cd: 14, aim: 'self', len: 0.05, move: 1, when: 'start', tone: 'wind',
+    steps: [[0, (w, b) => { const s = boatOf(w, b); if (s) s.rush = 6; fx(w, b, 'gust') }]],
+  },
+  fluke: {
+    name: '꼬리치기', text: '꼬리를 높이 들어 바다를 내리칩니다. 둘레의 배와 짐승이 물결에 휩쓸립니다.', cd: 11, aim: 'self', len: 1.5, use: [0, 14], tone: 'earth',
+    steps: [[0, (w, b) => fx(w, b, 'gust')], [0.95, (w, b) => { if (isPerson(b)) slap(w, b) }]],
+  },
 }
 const at = ([x, z]: [number, number]) => ({ x, z })
 
@@ -575,7 +588,7 @@ export function artsOf(s: Stack | null): ArtId[] {
   return HAND[s.id] ?? (WORN[s.id] ? [WORN[s.id]!] : [])
 }
 /** What a boat can do. Whoever has the helm uses this instead of what is in the hand. */
-const DECK: Record<BoatKind, [ArtId | null, ArtId | null, ArtId | null]> = { raft: [null, 'paddle', null], sail: ['whaler', 'fullSail', 'firepots'] }
+const DECK: Record<BoatKind, [ArtId | null, ArtId | null, ArtId | null]> = { raft: [null, 'paddle', null], sail: ['whaler', 'fullSail', 'firepots'], whale: ['spray', 'surge', 'fluke'] }
 export function artAt(p: Pick<Player, 'gear'> & { helm?: BoatKind | null }, slot: Slot): ArtId | null {
   const g: Record<GearSlot, Stack | null> = p.gear
   if (p.helm && (slot === 'q' || slot === 'w' || slot === 'e')) return DECK[p.helm][slot === 'q' ? 0 : slot === 'w' ? 1 : 2]

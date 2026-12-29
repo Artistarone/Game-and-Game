@@ -21,6 +21,7 @@ import { finishToil, nibble, tend, tickFish } from './field.ts'
 import { dawn, tickRaid } from './village.ts'
 import { restock, settleLand, shoreOf, tickPirates } from './abroad.ts'
 import { board, boatFits, launch, leaveBoat, nearSide, onDeck, plunder, sailTo, tickSea, unrollOrThrow, type Boat } from './sea.ts'
+import { newWhale } from './whale.ts'
 import { chill, skyAt, type Sky } from './sky.ts'
 import type { Mime } from './talk.ts'
 import { placeAt, PLACES, type PlaceId } from './places.ts'
@@ -262,7 +263,7 @@ export type Ev =
   | { t: 'sunk'; id: number; x: number; z: number; calm?: boolean }
   | { t: 'cracked'; id: number; x: number; z: number; n: number; by?: Ref }
   | { t: 'swim'; by: string; on: boolean; x: number; z: number }
-  | { t: 'spout'; x: number; z: number }
+  | { t: 'spout'; x: number; z: number; sad?: boolean }
   | { t: 'cross'; by: string; x: number; z: number }
   | { t: 'dug'; by: string; x: number; z: number }
   | { t: 'land'; id: LandId }
@@ -336,7 +337,9 @@ export class World implements Ground {
   /** Days on which the other great ones are back. */
   beastBack: Partial<Record<Species, number>> = {}
   /** Gentle giant of the open sea. */
-  whale = { x: 210, z: -150, dir: 0, at: 0, t: 0, up: 0, speed: 0, gift: 0 }
+  whale = newWhale()
+  /** Weather somebody has asked for instead of what the day brings. Is not kept. */
+  foul: number | null = null
   /** Seconds until the sea is looked at again, and the day on which another ship sets out. */
   seaWait = 0
   pirateBack = 0
@@ -415,7 +418,7 @@ export class World implements Ground {
   }
   /** Wind and weather over a spot. */
   sky(x: number, z: number): Sky {
-    return skyAt(this.terrain.seed, this.days, this.terrain.over(x, z)?.id ?? null)
+    return skyAt(this.terrain.seed, this.days, this.terrain.over(x, z)?.id ?? null, this.foul)
   }
 
   // ---------------------------------------------------------------- islands

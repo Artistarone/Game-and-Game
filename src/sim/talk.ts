@@ -354,6 +354,7 @@ function seaTalk(w: World, p: Player, q: Player): string {
     else if (sky.storm > 0.4) out.push(`${n}엔 지금 눈보라야. 털옷 없이 가면 그대로 거기 사는 거야.`)
   }
   out.push(`섬고래가 ${at(w.whale.x, w.whale.z)} 바다에 떴대. 물기둥이 보이면 거기야. 건드리지 말고, 곁에서 같이 가 봐.`)
+  out.push('섬고래는 은혜를 안대. 물고기를 나누어 준 뱃사람을 등에 태우고 다니는 걸 우리 할머니가 봤다더라.')
   const red = [...w.boats.values()].find((b) => b.own === 'pirate')
   if (red) out.push(`붉은 돛이 ${at(red.x, red.z)}에 떠 있어. 짐이 무거우면 돌아가.`)
   else if (w.pirateBack > w.days) out.push('비연이 배를 잃었대. 새 배를 구할 때까지는 바다가 조용하겠어.')

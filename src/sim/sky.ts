@@ -23,13 +23,14 @@ export interface Sky {
 const SALT: Record<LandId | 'sea', number> = { home: 0, red: 11, snow: 23, port: 37, mist: 53, sea: 71 }
 let last: { key: string; sky: Sky } | null = null
 
-export function skyAt(seed: number, days: number, land: LandId | null): Sky {
+/** `want` puts a mood in place of the one the hour would bring: below 0 clear, 0.5 foul, 1 wild. */
+export function skyAt(seed: number, days: number, land: LandId | null, want: number | null = null): Sky {
   const id = land ?? 'sea'
-  const key = `${seed} ${id} ${Math.floor(days * 20000)}`
+  const key = `${seed} ${id} ${Math.floor(days * 20000)} ${want}`
   if (last?.key === key) return last.sky
   const n = (f: number, k: number) => noise2(days * f, k * 3.7 + 0.5, seed + 900 + SALT[id] * 7 + k)
   // Clear spells and foul ones, each a good part of a day long. The first day is always kind.
-  const foul = lerp(-1, n(2.3, 1), smoothstep(0.85, 1.1, days))
+  const foul = want ?? lerp(-1, n(2.3, 1), smoothstep(0.85, 1.1, days))
   const h = (days % 1) * 24
   const night = h < 5 || h > 20.4 ? 1 : 0
   const sky: Sky = {

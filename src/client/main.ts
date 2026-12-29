@@ -10,7 +10,8 @@ import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type No
 import { CAST, castLine, grown, pull, watery, WINDOW } from '../sim/field.ts'
 import type { Crime } from '../sim/law.ts'
 import { JOBS } from '../sim/people.ts'
-import { boatOf, hullName, HULLS, leaveBoat, nearSide } from '../sim/sea.ts'
+import { boatOf, deckOf, hullName, HULLS, leaveBoat, nearSide } from '../sim/sea.ts'
+import { trusts, WHALE } from '../sim/whale.ts'
 import { board, hear } from '../sim/talk.ts'
 import { LAKE, SPAWN } from '../sim/terrain.ts'
 import { World, aimAt, josa, type Ev, type Look, type Player } from '../sim/world.ts'
@@ -80,6 +81,8 @@ class Game {
   private bang!: Bang
   private crowd!: Crowd
   private boats!: BoatView
+  /** How far the view has moved from the head of the whale to its middle. */
+  private back = 0
   private readonly weather = new Weather()
   private strokes = 0
   private readonly lines = new Lines()
@@ -171,11 +174,11 @@ class Game {
     this.boats.onSpray = (x, z, n) => this.fx.splash(x, this.w.tide() + 0.1, z, 2, 0.5 + n * 0.6)
     this.beasts.deck = (a) => {
       const b = boatOf(this.w, a)
-      return b ? this.w.tide() + HULLS[b.kind].deck + this.boats.lift({ aboard: b.id, x: a.x, z: a.z }) : null
+      return b ? this.w.tide() + deckOf(this.w, b) + this.boats.lift({ aboard: b.id, x: a.x, z: a.z }) : null
     }
     this.crowd = new Crowd(this.w, this.boats)
     await watch(this.crowd.build(at.x, at.z, !coarse), 0.89, 0.92)
-    this.chores.push(this.nodes.more(), this.beasts.more())
+    this.chores.push(this.nodes.more(), this.beasts.more(), this.boats.whale.more())
     this.crowd.onStep = (p) => {
       if (p.swim) return this.stroked(p)
       const s = this.surface(p.x, p.z)
@@ -821,6 +824,7 @@ class Game {
     if (f.target.t === 'boat') {
       const q = w.boats.get(f.target.id)
       if (!q) return null
+      if (q.kind === 'whale') return ['섬고래', trusts(w, me!) ? '올라타기' : '다가가기']
       const whose = q.own === me!.id ? '내 ' : q.own === 'pirate' ? '붉은 돛 ' : q.own ? '남의 ' : '주인 없는 '
       return [whose + hullName(q), q.crew.some((r) => typeof r === 'string' && this.person(r)?.band === 'pirate') ? '' : '타기']
     }
@@ -1228,7 +1232,10 @@ class Game {
         if (!this.near(e.x, e.z)) break
         sound.creak(e.x, e.z, 1)
         sound.step(e.on ? 'wood' : this.surface(e.x, e.z), e.x, e.z)
-        if (mine && e.on && me.helm && this.first('helm')) ui.hint('누르는 곳으로 배가 갑니다. 뭍을 누르면 배를 대고 내립니다', 4.5)
+        if (mine && e.on && e.id === WHALE) {
+          sound.spout(e.x, e.z)
+          if (this.first('ride')) ui.news('섬고래의 등', '누르는 곳으로 데려다줍니다. 원하면 어느 섬으로든')
+        } else if (mine && e.on && me.helm && this.first('helm')) ui.hint('누르는 곳으로 배가 갑니다. 뭍을 누르면 배를 대고 내립니다', 4.5)
         break
       case 'launch':
         if (!this.near(e.x, e.z)) break
@@ -1277,7 +1284,8 @@ class Game {
         const d = Math.hypot(e.x - me.x, e.z - me.z)
         if (d > 130) break
         sound.spout(e.x, e.z)
-        if (this.near(e.x, e.z)) fx.blow(e.x, e.z)
+        if (e.sad) fx.fountain(e.x, e.z, 5)
+        else if (this.near(e.x, e.z)) fx.blow(e.x, e.z)
         if (d < 70 && this.first('whale')) ui.news('섬고래', '등에 숲을 인 고래가 숨을 쉬러 올라왔습니다')
         break
       }
@@ -1541,7 +1549,7 @@ class Game {
     }
 
     // Camera.
-    const focus = new THREE.Vector3(spot.x, spot.y + (this.high = lerp(this.high, p?.ride ? (SPECIES[p.ride.sp].tall > 3 ? 1.9 : 0.9) : p?.helm === 'sail' ? 0.8 : p?.swim ? 0.7 : 0, 1 - Math.exp(-dt * 3))), spot.z)
+    const focus = new THREE.Vector3(spot.x, spot.y + (this.high = lerp(this.high, p?.ride ? (SPECIES[p.ride.sp].tall > 3 ? 1.9 : 0.9) : p?.helm === 'sail' ? 0.8 : p?.helm === 'whale' ? 1.4 : p?.swim ? 0.7 : 0, 1 - Math.exp(-dt * 3))), spot.z)
     if (!this.playing) {
       this.titleYaw = -1.95 + Math.sin(this.clock * 0.12) * 0.05
       const wide = st.camera.aspect > 1.05
@@ -1558,7 +1566,15 @@ class Game {
       const q = this.ui!.meet.page === 'talk' || this.ui!.meet.page === 'trade' ? this.ui!.meet.who : null
       // Out on the water one wants to see what is coming.
       const deck = p && boatOf(w, p)
-      st.leanTo = q ? 0.72 : deck ? (deck.kind === 'sail' ? 1.5 : 1.15) : 1
+      st.leanTo = q ? 0.72 : deck ? { raft: 1.15, sail: 1.5, whale: 1.75 }[deck.kind] : 1
+      if (deck?.kind === 'whale') {
+        // One stands far ahead on it. When the tail comes down one wants to see that too.
+        const big = p?.act.k === 'cast' && p.act.art === 'fluke'
+        if (big) st.leanTo = 2.3
+        this.back = lerp(this.back, big ? 0.9 : 0.3, 1 - Math.exp(-dt * 4))
+        focus.x = lerp(focus.x, deck.x, this.back)
+        focus.z = lerp(focus.z, deck.z, this.back)
+      }
       if (q) {
         const down = st.camera.aspect > 1 ? 1.5 : 2.2
         focus.x += (q.x - spot.x) * 0.5 + Math.sin(st.yaw) * down
@@ -1633,7 +1649,7 @@ class Game {
         x: me.x, z: me.z, yaw: st.yaw, sea: Math.max(0, w.terrain.coastal(me.x, me.z) - 5), high: smoothstep(3, 9, me.y),
         fall: Math.hypot(me.x - LAKE.x, me.z - (LAKE.z - LAKE.rz)), fire: Math.min(99, ...this.houses.lights.filter((l) => l.kind !== 'lamp').map((l) => Math.hypot(l.x - me.x, l.z - me.z))), dark: st.dark, indoors: this.houses.inside,
         fight: this.boss !== null ? 1.6 : me.dead > 0 ? 0 : me.heat > 0 && this.foe ? 0.8 : 0,
-        land: w.terrain.over(me.x, me.z)?.id ?? null, sky: w.sky(me.x, me.z), boat: me.helm === 'sail' || boatOf(w, me)?.kind === 'sail' ? 1 : me.aboard === null ? 0 : 0.5,
+        land: w.terrain.over(me.x, me.z)?.id ?? null, sky: w.sky(me.x, me.z), boat: me.helm === 'sail' || boatOf(w, me)?.kind === 'sail' ? 1 : me.aboard === null || me.aboard === WHALE ? 0 : 0.5,
       })
       this.saveDue -= dt
       if (this.saveDue < 0) {

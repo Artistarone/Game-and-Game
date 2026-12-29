@@ -5,6 +5,7 @@ import { World } from '../src/sim/world.ts'
 import { Stage } from '../src/client/stage.ts'
 import { launch, type BoatKind } from '../src/sim/sea.ts'
 import { BoatView } from '../src/client/boats.ts'
+import { whaleOf } from '../src/sim/whale.ts'
 import { Scenery } from '../src/client/scenery.ts'
 import { HouseView } from '../src/client/houses.ts'
 import { NodeView } from '../src/client/nodes.ts'
@@ -29,7 +30,7 @@ let weather: Weather | null = null
 let fx: Fx | null = null
 interface Craft { kind: BoatKind; mat?: string; x: number; z: number; dir: number; v?: number; set?: number; dye?: number; bend?: number }
 /** Places count from the middle of the island. */
-const look = (o: { land?: LandId; x: number; z: number; dist?: number; hour?: number; yaw?: number; pitch?: number; time?: number; boats?: Craft[]; sky?: Partial<Sky>; flash?: boolean }) => {
+const look = (o: { land?: LandId; x: number; z: number; dist?: number; hour?: number; yaw?: number; pitch?: number; time?: number; boats?: Craft[]; whale?: { x: number; z: number; dir: number; up?: number; v?: number }; sky?: Partial<Sky>; flash?: boolean }) => {
   const l = w.terrain.land(o.land ?? 'home')
   w.arriveAt(l.ox, l.oz)
   w.days = (o.hour ?? 10) / 24
@@ -61,6 +62,11 @@ const look = (o: { land?: LandId; x: number; z: number; dist?: number; hour?: nu
   if (boats) st.scene.remove(boats.group)
   boats = null
   w.boats.clear()
+  if (o.whale) {
+    const k = Object.assign(whaleOf(w), { x: l.ox + o.whale.x, z: l.oz + o.whale.z, dir: o.whale.dir, v: o.whale.v ?? 2 })
+    Object.assign(w.whale, { x: k.x, z: k.z, dir: k.dir, up: o.whale.up ?? 1 })
+    o.boats ??= []
+  }
   if (o.boats) {
     boats = new BoatView(w)
     boats.light.value.copy(st.waterLight)

@@ -7,11 +7,12 @@ import { begin, bound, far, girth, hostile, isPerson, mark, maxHp, zone, type Bo
 import { fellPerson } from './folk.ts'
 import { HALF } from './land.ts'
 import { makeNode, type Node } from './populate.ts'
-import { clamp, pick, range, segDist, smoothstep, turn } from './rng.ts'
+import { clamp, pick, range, segDist, turn } from './rng.ts'
 import { guardians, TREASURES } from './abroad.ts'
+import { shy, SINK, startle, tickWhale } from './whale.ts'
 import { BAG_SLOTS, josa, type Animal, type Bag, type Player, type Target, type World } from './world.ts'
 
-export type BoatKind = 'raft' | 'sail'
+export type BoatKind = 'raft' | 'sail' | 'whale'
 export interface Boat {
   id: number
   kind: BoatKind
@@ -58,7 +59,13 @@ export interface Hull {
 export const HULLS: Record<BoatKind, Hull> = {
   raft: { name: '뗏목', len: 1.75, wide: 1.25, deck: 0.3, speed: 4.1, turn: 1.5, gain: 2.2, hp: 90, keel: [-0.9, 0.9], seats: [[0, -1.1], [-0.65, 0.45], [0.65, 0.6]] },
   sail: { name: '돛배', len: 4.6, wide: 1.5, deck: 0.95, speed: 8.4, turn: 0.95, gain: 1.9, hp: 420, keel: [-3.4, -1.2, 1.2, 3.4], seats: [[0, -3.5], [-0.85, -1.7], [0.85, -1.7], [-0.9, 1.3], [0.9, 1.3], [0, 2.7], [0, -2.3]] },
+  // It carries whoever it trusts, and nobody builds one.
+  whale: { name: '섬고래', len: 11, wide: 3, deck: 2.05, speed: 6.6, turn: 0.52, gain: 1.1, hp: 9999, keel: [-9, -6, -3, 0, 3, 6, 9], seats: [[0, 4.9], [-1.25, 3.7], [1.25, 3.7], [-1.5, 2.1], [1.5, 2.1], [0, 0.9], [0, 3.1]] },
 }
+/** How high its deck lies above the water just now. */
+export const deckOf = (w: World, b: Boat) => HULLS[b.kind].deck - (b.kind === 'whale' ? (1 - w.whale.up) * SINK : 0)
+/** How far one can step or climb from it. */
+const stride = (b: Boat) => (b.kind === 'raft' ? 4.4 : b.kind === 'sail' ? 5.6 : 7)
 /** From the deck to the world. */
 export const onBoat = (b: Boat, right: number, ahead: number): [number, number] => [b.x + Math.cos(b.dir) * right + Math.sin(b.dir) * ahead, b.z - Math.sin(b.dir) * right + Math.cos(b.dir) * ahead]
 /** The point of a hull closest to somebody. */
@@ -82,7 +89,7 @@ export function helm(w: World, b: Boat): Player | null {
 }
 
 /** Whether a hull lies free here. */
-function floats(w: World, kind: BoatKind, x: number, z: number, dir: number, self?: number): boolean {
+export function floats(w: World, kind: BoatKind, x: number, z: number, dir: number, self?: number): boolean {
   const h = HULLS[kind]
   const [s, c] = [Math.sin(dir), Math.cos(dir)]
   for (const k of h.keel) {
@@ -149,6 +156,10 @@ function takeSeat(w: World, q: Body, b: Boat, at: number) {
 }
 /** Climbs aboard, with everyone who walks along. */
 export function board(w: World, p: Player, b: Boat): string | null {
+  if (b.kind === 'whale') {
+    const why = shy(w, p)
+    if (why) return why
+  }
   if (b.crew.some((r) => {
     const q = r === null ? undefined : w.body(r)
     return q && (hostile(w, p, q) || hostile(w, q, p))
@@ -161,7 +172,7 @@ export function board(w: World, p: Player, b: Boat): string | null {
     if (to < 0) return '더 탈 자리가 없습니다'
     b.crew[to] = b.crew[free]
   }
-  if (b.own !== p.id && !p.mind) {
+  if (b.own !== p.id && !p.mind && b.kind !== 'whale') {
     const owner = w.players.find((q) => q.id === b.own && !q.mind)
     if (!owner) {
       w.say(p, b.own ? '주인 없는 틈에 배를 차지했습니다' : `이제 이 ${HULLS[b.kind].name}${josa(HULLS[b.kind].name, '은', '는')} 당신 것입니다`)
@@ -181,7 +192,7 @@ export function board(w: World, p: Player, b: Boat): string | null {
   return null
 }
 /** Gets up from a place on deck. */
-function step(w: World, q: Body) {
+export function step(w: World, q: Body) {
   const b = boatOf(w, q)
   if (b) {
     const at = b.crew.indexOf(q.id)
@@ -226,7 +237,7 @@ function footing(w: World, b: Boat, x: number, z: number, reach: number): [numbe
 export function leaveBoat(w: World, p: Player, x = p.x, z = p.z): boolean {
   const b = boatOf(w, p)
   if (!b) return false
-  const at = footing(w, b, x, z, b.kind === 'sail' ? 5.6 : 4.4)
+  const at = footing(w, b, x, z, stride(b))
   step(w, p)
   p.course = null
   if (at) Object.assign(p, { x: at[0], z: at[1], y: w.groundY(...at) })
@@ -265,7 +276,7 @@ export function sailTo(w: World, p: Player, x: number, z: number, then?: Target)
   if (p.act.k === 'fish' || p.act.k === 'sit' || p.act.k === 'mime') p.act = { k: 'idle' }
   const ashore = !w.terrain.deep(x, z) || !!w.floorAt(x, z)
   if (ashore && gapTo(b, x, z) < 13) {
-    const at = footing(w, b, x, z, b.kind === 'sail' ? 5.6 : 4.4)
+    const at = footing(w, b, x, z, stride(b))
     if (at && Math.hypot(at[0] - x, at[1] - z) < gapTo(b, x, z) + 1 && leaveBoat(w, p, x, z)) return then ? w.use(p, then) : w.goTo(p, x, z)
   }
   if (helm(w, b) !== p) return w.say(p, '키를 잡은 사람이 따로 있습니다')
@@ -279,7 +290,7 @@ function madeIt(w: World, p: Player, b: Boat): void {
   if (!c) return
   const d = gapTo(b, c.x, c.z)
   if (!w.terrain.deep(c.x, c.z) || w.floorAt(c.x, c.z)) {
-    if (footing(w, b, c.x, c.z, 6) && b.v < 3) {
+    if (footing(w, b, c.x, c.z, Math.max(6, stride(b))) && b.v < 3) {
       p.course = null
       if (leaveBoat(w, p, c.x, c.z)) return c.then ? w.use(p, c.then) : w.goTo(p, c.x, c.z)
       return
@@ -300,7 +311,7 @@ function madeIt(w: World, p: Player, b: Boat): void {
   if (!end || Math.hypot(end[0] - b.x, end[1] - b.z) < 3) {
     p.course = null
     p.path = null
-    w.say(p, '배로는 더 갈 수 없습니다')
+    w.say(p, b.kind === 'whale' ? '섬고래는 얕은 물에 들어가지 않습니다' : '배로는 더 갈 수 없습니다')
   }
 }
 /** Where the helm is to point, and how much of the wind is taken. */
@@ -312,7 +323,7 @@ function wish(w: World, p: Player, b: Boat): [number, number] | null {
     const [x, z] = p.path[0]
     const d = Math.hypot(x - b.x, z - b.z)
     const end = p.path.length === 1
-    if (d < (end ? 1.4 + b.v * 0.3 : 3 + b.v * 0.45)) {
+    if (d < (end ? 1.4 + b.v * 0.3 : 3 + b.v * 0.45) + (b.kind === 'whale' ? 3.4 : 0)) {
       p.path.shift()
       continue
     }
@@ -322,9 +333,9 @@ function wish(w: World, p: Player, b: Boat): [number, number] | null {
   return null
 }
 /** Everyone on deck goes along. */
-function place(w: World, b: Boat, by = 0) {
+export function place(w: World, b: Boat, by = 0) {
   const h = HULLS[b.kind]
-  const y = w.tide() + h.deck
+  const y = w.tide() + deckOf(w, b)
   b.crew.forEach((r, i) => {
     if (r === null) return
     const q = w.body(r)
@@ -343,7 +354,7 @@ function place(w: World, b: Boat, by = 0) {
     }
   })
 }
-function tickBoat(w: World, b: Boat, dt: number) {
+export function tickBoat(w: World, b: Boat, dt: number) {
   const h = HULLS[b.kind]
   b.rush = Math.max(0, b.rush - dt)
   b.knock = Math.max(0, b.knock - dt)
@@ -375,7 +386,7 @@ function tickBoat(w: World, b: Boat, dt: number) {
         b.knock = 1.6
         w.emit({ t: 'bump', id: b.id, x: b.x + Math.sin(b.dir) * h.len, z: b.z + Math.cos(b.dir) * h.len, n: b.v })
         rammed(w, b)
-        hurtBoat(w, b, (b.v - 3) * 5, p)
+        if (b.kind !== 'whale') hurtBoat(w, b, (b.v - 3) * 5, p)
         if (b.hp <= 0) return
         b.v *= -0.3
       } else if (b.v > 0) {
@@ -415,10 +426,11 @@ function nudge(w: World, b: Boat, dir: number): boolean {
 /** Runs into another boat. */
 function rammed(w: World, b: Boat) {
   const [x, z] = onBoat(b, 0, HULLS[b.kind].len + 0.6)
-  for (const o of w.boats.values()) if (o !== b && gapTo(o, x, z) < 1.4) hurtBoat(w, o, b.v * (b.kind === 'sail' ? 9 : 3), helm(w, b))
+  for (const o of w.boats.values()) if (o !== b && gapTo(o, x, z) < 1.4) hurtBoat(w, o, b.v * { raft: 3, sail: 9, whale: 20 }[b.kind], helm(w, b))
 }
 export function hurtBoat(w: World, b: Boat, n: number, by: Body | null) {
   if (n <= 0 || b.hp <= 0) return
+  if (b.kind === 'whale') return startle(w, b, by)
   b.hp -= n
   w.emit({ t: 'cracked', id: b.id, x: b.x, z: b.z, n, by: by?.id })
   if (b.hp <= 0) sink(w, b, by)
@@ -460,7 +472,7 @@ export function overboard(w: World, p: Player, by: Body | null): boolean {
   return !!p.mind
 }
 /** A tame beast or a companion who has lost their place finds dry land. */
-function rescue(w: World, q: Body) {
+export function rescue(w: World, q: Body) {
   if (!w.terrain.deep(q.x, q.z) || w.floorAt(q.x, q.z)) return
   for (let r = 2; r < 90; r += 2) for (let k = 0; k < 16; k++) {
     const [x, z] = [q.x + Math.sin(k * 0.3927) * r, q.z + Math.cos(k * 0.3927) * r]
@@ -652,7 +664,8 @@ export function tickShark(w: World, a: Animal, dt: number) {
   }
   if (!p || a.hp < maxHp(a) * 0.3) return cruise()
   const b = boatOf(w, p)
-  // A ship is too large to bite.
+  // A ship is too large to bite, and what carries an island even more so.
+  if (b?.kind === 'whale') return cruise()
   if (b?.kind === 'sail' && a.angry <= 0) {
     const g = Math.atan2(a.x - b.x, a.z - b.z) + 0.5
     head(w, a, b.x + Math.sin(g) * 11, b.z + Math.cos(g) * 11, Math.max(4, b.v + 1.5), dt, 0.5)
@@ -676,41 +689,14 @@ export function tickShark(w: World, a: Animal, dt: number) {
 }
 /** The bite of one that misses goes into the raft. */
 export function gnaw(w: World, a: Animal) {
-  for (const b of w.boats.values()) if (gapTo(b, a.x, a.z) < 1.6) return hurtBoat(w, b, b.kind === 'raft' ? 9 : 3, a)
-}
-
-/** The way of the one that carries an island on its back. */
-const LOOP: [number, number][] = [[200, -120], [255, -300], [90, -335], [-130, -300], [-250, -190], [-245, 40], [-190, 250], [60, 270], [235, 310], [290, 90]]
-export function tickWhale(w: World, dt: number) {
-  const k = w.whale
-  k.t += dt
-  const [tx, tz] = LOOP[k.at % LOOP.length]
-  if (Math.hypot(tx - k.x, tz - k.z) < 14) k.at = (k.at + 1) % LOOP.length
-  k.dir += clamp(turn(k.dir, Math.atan2(tx - k.x, tz - k.z)), -0.16 * dt, 0.16 * dt)
-  k.speed = 2.1
-  k.x += Math.sin(k.dir) * k.speed * dt
-  k.z += Math.cos(k.dir) * k.speed * dt
-  // Comes up to breathe for a while, then sinks to where only the trees on its back show.
-  const phase = (k.t % 46) / 46
-  const was = k.up
-  k.up = smoothstep(0, 0.1, phase) * (1 - smoothstep(0.42, 0.56, phase))
-  if (was < 0.7 && k.up >= 0.7) w.emit({ t: 'spout', x: k.x + Math.sin(k.dir) * 7, z: k.z + Math.cos(k.dir) * 7 })
-  // It lets boats be, and those who keep it company it leaves something.
-  const by = w.players.find((p) => !p.mind && p.aboard !== null && Math.hypot(p.x - k.x, p.z - k.z) < 24)
-  if (by && w.days > k.gift && k.up > 0.9) {
-    k.gift = w.days + 1
-    const [x, z] = [k.x - Math.sin(k.dir) * 14, k.z - Math.cos(k.dir) * 14]
-    w.leave(x, z, [{ id: 'ambergris', n: 1 }], '', 'grave')
-    w.say(by, '섬고래가 지나간 자리에 무언가 떠올랐습니다')
-    by.deeds.karma = Math.min(100, by.deeds.karma + 2)
-  }
+  for (const b of w.boats.values()) if (b.kind !== 'whale' && gapTo(b, a.x, a.z) < 1.6) return hurtBoat(w, b, b.kind === 'raft' ? 9 : 3, a)
 }
 
 export function tickSea(w: World, dt: number) {
-  for (const b of [...w.boats.values()]) if (b.v || b.set || b.crew.some((r) => r !== null)) tickBoat(w, b, dt)
+  for (const b of [...w.boats.values()]) if (b.kind !== 'whale' && (b.v || b.set || b.crew.some((r) => r !== null))) tickBoat(w, b, dt)
   for (const p of w.players) if (p.aboard !== null && !w.boats.has(p.aboard)) Object.assign(p, { aboard: null, helm: null })
   const near = w.players.filter((p) => !p.mind && !p.dead)
-  if (near.some((p) => Math.hypot(p.x - w.whale.x, p.z - w.whale.z) < 320)) tickWhale(w, dt)
+  if (near.some((p) => Math.hypot(p.x - w.whale.x, p.z - w.whale.z) < 340)) tickWhale(w, dt)
   w.seaWait -= dt
   if (w.seaWait > 0) return
   w.seaWait = 3
@@ -744,4 +730,4 @@ export function tickSea(w: World, dt: number) {
   }
   for (const a of [...w.animals]) if (a.sp === 'shark' && !near.some((p) => Math.hypot(p.x - a.x, p.z - a.z) < 75)) w.animals.splice(w.animals.indexOf(a), 1)
 }
-export const hullName = (b: Boat) => `${item(b.mat).adj ?? ''} ${HULLS[b.kind].name}`.trim()
+export const hullName = (b: Boat) => b.kind === 'whale' ? HULLS.whale.name : `${item(b.mat).adj ?? ''} ${HULLS[b.kind].name}`.trim()

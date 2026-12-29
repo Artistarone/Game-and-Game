@@ -9,6 +9,8 @@ import type { Light } from './houses.ts'
 import { NOISE } from './ground.ts'
 import { clothGeo, mastGeo, oarGeo, pennantGeo, raftGeo, rudderGeo, sailTexture, shipGeo, standGeo, waterline, wheelGeo, yardGeo } from './hulls.ts'
 import { lambert, stylize, U } from './style.ts'
+import { WHALE } from '../sim/whale.ts'
+import { WhaleView } from './whale.ts'
 
 const { sin, cos, PI, max, min, abs } = Math
 /** Colour of a sail nobody has dyed. */
@@ -18,7 +20,7 @@ const N = 44
 
 /** What the hands of whoever steers have to do. */
 export interface Helm {
-  kind: Boat['kind']
+  kind: 'raft' | 'sail'
   /** How far the wheel is turned, or where in its stroke the oar is. */
   turn: number
   beat: number
@@ -27,7 +29,7 @@ export interface Helm {
 }
 
 /** Foam of all kinds: `aW` holds how far to the side, how old, and how strong. */
-const foamMaterial = (light: THREE.IUniform) => new THREE.ShaderMaterial({
+export const foamMaterial = (light: THREE.IUniform) => new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, side: THREE.DoubleSide,
   uniforms: { uTime: U.uTime, uLight: light },
   vertexShader: 'attribute vec3 aW; varying vec3 vA; varying vec3 vP; void main() { vA = aW; vec4 w = modelMatrix * vec4( position, 1.0 ); vP = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
@@ -148,11 +150,15 @@ export class BoatView {
   private readonly all = new Map<number, One>()
   private readonly geos = new Map<string, THREE.BufferGeometry>()
   private readonly foam = foamMaterial(this.light)
+  readonly whale: WhaleView
   private clock = 0
   private spray = 0
 
   constructor(w: World) {
     this.w = w
+    this.whale = new WhaleView(w, this.foam, this.light)
+    this.whale.onSpray = (x, z, n) => this.onSpray(x, z, n)
+    this.group.add(this.whale.group)
   }
   private geo(key: string, make: () => THREE.BufferGeometry) {
     let g = this.geos.get(key)
@@ -160,7 +166,8 @@ export class BoatView {
     return g
   }
   private make(b: Boat): One {
-    const ship = b.kind === 'sail'
+    const kind = b.kind as 'raft' | 'sail'
+    const ship = kind === 'sail'
     const pirate = b.dye === 0xb8322a
     const m = b.mat
     const body = new THREE.Group()
@@ -175,7 +182,7 @@ export class BoatView {
     }
     const k = `${b.kind}${m}${pirate}`
     add(body, this.geo(k, () => (ship ? shipGeo(m, pirate) : raftGeo(m)).build()), hard)
-    add(body, this.geo(`mast${k}`, () => mastGeo(b.kind, m, pirate).build()), open)
+    add(body, this.geo(`mast${k}`, () => mastGeo(kind, m, pirate).build()), open)
     const wide = ship ? 2.45 : 0.98
     const [mx, top] = ship ? [0.28, 7.05] : [0.6, 2.82]
     const rig = new THREE.Group()
@@ -213,7 +220,7 @@ export class BoatView {
       rudder = add(body, this.geo(`rudder${m}`, () => rudderGeo(m).build()), hard, 0, 0.1, -4.66)
     } else oar = add(body, this.geo(`oar${m}`, () => oarGeo(m).build()), hard, 1.12, 0.74, -0.72)
     // Foam that laps at the hull.
-    const line = waterline(b.kind)
+    const line = waterline(kind)
     const ring = [...line, ...line.slice(1, -1).reverse().map(([x, z]) => [-x, z] as [number, number])]
     const pos: number[] = []
     const at: number[] = []
@@ -265,7 +272,10 @@ export class BoatView {
     const { w } = this
     const level = w.tide()
     this.lights.length = 0
-    for (const b of w.boats.values()) if (!this.all.has(b.id) && Math.hypot(b.x - focus.x, b.z - focus.z) < radius + 16) this.make(b)
+    this.whale.hover = this.hover === WHALE
+    this.whale.update(dt, focus, radius, dark)
+    this.lights.push(...this.whale.lights)
+    for (const b of w.boats.values()) if (b.kind !== 'whale' && !this.all.has(b.id) && Math.hypot(b.x - focus.x, b.z - focus.z) < radius + 16) this.make(b)
     this.spray -= dt
     const wet = this.spray < 0
     if (wet) this.spray = 0.09
@@ -363,6 +373,7 @@ export class BoatView {
   }
   /** How much higher or lower than in still water somebody aboard stands. */
   lift(q: { aboard?: number | null; x: number; z: number }): number {
+    if (q.aboard === WHALE) return this.whale.lift(this.w.boats.get(WHALE)!, q.x, q.z)
     const o = q.aboard === null || q.aboard === undefined ? undefined : this.all.get(q.aboard)
     if (!o) return 0
     const { b } = o
@@ -376,6 +387,6 @@ export class BoatView {
   helm(q: { aboard: number | null; id: Ref }): Helm | null {
     const o = q.aboard === null ? undefined : this.all.get(q.aboard)
     if (!o || o.b.crew[0] !== q.id) return null
-    return { kind: o.b.kind, turn: o.wheel?.rotation.z ?? 0, beat: o.beat, go: clamp(o.b.v / 2.4) }
+    return { kind: o.b.kind as 'raft' | 'sail', turn: o.wheel?.rotation.z ?? 0, beat: o.beat, go: clamp(o.b.v / 2.4) }
   }
 }

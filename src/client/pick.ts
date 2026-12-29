@@ -2,7 +2,7 @@
 
 import * as THREE from 'three'
 import { NODES, PIECES, SPECIES, type PieceId } from '../sim/data.ts'
-import { HULLS } from '../sim/sea.ts'
+import { deckOf, HULLS } from '../sim/sea.ts'
 import type { Player, Struct, Target, World } from '../sim/world.ts'
 import { levelAt } from './level.ts'
 
@@ -92,16 +92,17 @@ export function targetHit(w: World, ray: THREE.Ray, hit: THREE.Vector3, me?: Pla
   // A boat is found by where the line of sight goes through it. The one under one's own feet is left alone.
   const { origin: o, direction: d } = ray
   for (const b of w.boats.values()) {
-    if (b.id === me?.aboard) continue
+    if (b.id === me?.aboard || (b.kind === 'whale' && w.whale.sore > w.days)) continue
     const h = HULLS[b.kind]
-    for (const up of [h.deck + 0.6, h.deck, h.deck * 0.4]) {
+    const deck = Math.max(0, deckOf(w, b))
+    for (const up of [deck + 0.6, deck, deck * 0.4]) {
       const t = (w.tide() + up - o.y) / d.y
       const [dx, dz] = [o.x + d.x * t - b.x, o.z + d.z * t - b.z]
       const right = dx * Math.cos(b.dir) - dz * Math.sin(b.dir)
       const ahead = dx * Math.sin(b.dir) + dz * Math.cos(b.dir)
       if (Math.abs(right) > h.wide + 0.2 || Math.abs(ahead) > h.len + 0.3 || score < 0.9) continue
       score = 0.9
-      best = { target: { t: 'boat', id: b.id }, x: b.x, y: w.tide() + h.deck, z: b.z }
+      best = { target: { t: 'boat', id: b.id }, x: b.x, y: w.tide() + deck + (b.kind === 'whale' ? 1.2 : 0), z: b.z }
       break
     }
   }

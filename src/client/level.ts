@@ -1,6 +1,6 @@
 // What is underfoot: ground, a floor, a deck, or the water.
 
-import { HULLS } from '../sim/sea.ts'
+import { deckOf, HULLS } from '../sim/sea.ts'
 import type { World } from '../sim/world.ts'
 
 const { sin, cos, abs } = Math
@@ -13,7 +13,7 @@ export function levelAt(w: World, x: number, z: number): number {
   for (const b of w.boats.values()) {
     const [dx, dz] = [x - b.x, z - b.z]
     const h = HULLS[b.kind]
-    if (abs(dx * cos(b.dir) - dz * sin(b.dir)) < h.wide && abs(dx * sin(b.dir) + dz * cos(b.dir)) < h.len) return level + h.deck
+    if (abs(dx * cos(b.dir) - dz * sin(b.dir)) < h.wide && abs(dx * sin(b.dir) + dz * cos(b.dir)) < h.len) return level + deckOf(w, b)
   }
   return level
 }

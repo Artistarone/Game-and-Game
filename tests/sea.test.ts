@@ -33,7 +33,7 @@ const run = (w: World, s: number, each?: () => boolean | void) => {
 }
 const who = (w: World, id: string) => w.players.find((q) => q.id === id)!
 /** Puts a boat into the closest water. */
-function afloat(w: World, p: Player, kind: Boat['kind']): Boat {
+function afloat(w: World, p: Player, kind: 'raft' | 'sail'): Boat {
   for (let r = 3; r < 40; r++) for (let a = 0; a < 6.28; a += 0.2) {
     const [x, z] = [p.x + Math.sin(a) * r, p.z + Math.cos(a) * r]
     for (const q of [0, 1]) if (w.canPlace(kind, x, z, q).ok) return launch(w, kind, x, z, q, 'oak', p.id, [{ id: 'oak', n: 4 }])
@@ -49,7 +49,7 @@ test('a raft made on the beach carries one across to the red island', () => {
   for (let r = 3; r < 16 && !at; r++) for (let a = 0; a < 6.28 && !at; a += 0.2) if (w.canPlace('raft', p.x + Math.sin(a) * r, p.z + Math.cos(a) * r, 0).ok) at = [p.x + Math.sin(a) * r, p.z + Math.cos(a) * r]
   assert.ok(at, 'there is water for it close by')
   assert.equal(w.place(p, 'raft', at[0], at[1], 0, 'oak'), null)
-  const b = [...w.boats.values()][0]
+  const b = [...w.boats.values()].find((q) => q.kind === 'raft')!
   w.use(p, { t: 'boat', id: b.id })
   run(w, 20, () => p.aboard === b.id)
   assert.equal(p.aboard, b.id)

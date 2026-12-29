@@ -402,7 +402,8 @@ export function tickPirates(w: World, dt: number) {
   let prey: Player | null = null
   let pd = 78
   for (const p of w.players) {
-    if (p.mind || p.dead || p.aboard === null || passage(w, p)) continue
+    // They will not come near the one that carries an island.
+    if (p.mind || p.dead || p.aboard === null || passage(w, p) || boatOf(w, p)?.kind === 'whale') continue
     // Nobody fights in front of the harbour. It scares the money.
     if (Math.hypot(p.x - l.ox - 46, p.z - l.oz) < 44) continue
     const d = Math.hypot(p.x - ship.x, p.z - ship.z)

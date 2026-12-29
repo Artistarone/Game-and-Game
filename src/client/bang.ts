@@ -609,6 +609,23 @@ export class Bang {
         return
       }
       case 'splash': return this.fx.fountain(x, z, r)
+      case 'jet': {
+        // A column of water that bends over and comes down where it was sent.
+        const time = e.time ?? 1
+        const [tx, tz] = [e.tx!, e.tz!]
+        const from = e.y ?? g + 1
+        const high = 4 + Math.hypot(tx - x, tz - z) * 0.2
+        this.fx.fountain(x, z, 1.4)
+        this.during(time, (q) => this.motes(9, () => {
+          const u = clamp(q * 1.12 - Math.random() * 0.3)
+          return { x: lerp(x, tx, u) + rnd(-0.3, 0.3), y: from * (1 - u) + 4 * high * u * (1 - u) + 0.3 + rnd(-0.3, 0.3), z: lerp(z, tz, u) + rnd(-0.3, 0.3), vx: (tx - x) * 0.3, vy: (0.5 - u) * high, vz: (tz - z) * 0.3, life: rnd(0.25, 0.6), size: Math.random() < 0.5 ? rnd(0.7, 1.5) : rnd(0.12, 0.26), grow: 1.5, color: C(Math.random() < 0.6 ? 0xf2f9ff : 0xa9d6f6), a: 0.62, shape: Math.random() < 0.6 ? SHAPE.puff : SHAPE.dot, grav: 8 }
+        }), () => {
+          this.fx.fountain(tx, tz, 3.4)
+          this.fx.fountain(tx + rnd(-1, 1), tz + rnd(-1, 1), 2)
+          this.quake(tx, tz, 0.35)
+        })
+        return
+      }
       case 'burrow': {
         this.sheet('disc', 'crack', x, z, 0, r, 0, FORCE.none, 1.6, { fade: 0.8 })
         this.spout(x, z, 24, 5, dust)
@@ -1063,8 +1080,8 @@ export class Bang {
     }
     const by = z.k === 'fall' ? this.w.body(z.by) : undefined
     // What was thrown is on its way already.
-    const thrown = z.el === 'fire' || (!!by && !isPerson(by) && by.sp === 'worm')
-    if (z.k === 'fall' && z.el === 'frost') {
+    const thrown = z.el === 'fire' || (!!by && (isPerson(by) ? by.helm === 'whale' : by.sp === 'worm'))
+    if (z.k === 'fall' && z.el === 'frost' && !thrown) {
       own.stone = new THREE.Mesh(this.spikes.mesh.geometry, this.spikes.mesh.material)
       own.stone.scale.set(1.1, -2.6, 1.1)
       own.stone.castShadow = true
