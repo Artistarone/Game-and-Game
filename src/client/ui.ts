@@ -399,6 +399,8 @@ export class UI {
     this.openWin(w)
   }
   openWin(w: Win) {
+    // Nothing to be done with one's things until one wakes again.
+    if (this.host.me.dead > 0 && w !== 'set') return
     this.hush()
     this.hide()
     this.meet.close()

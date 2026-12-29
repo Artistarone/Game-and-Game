@@ -9,8 +9,8 @@ const [steps, dir, size = '1280x720', touch] = process.argv.slice(2)
 mkdirSync(dir, { recursive: true })
 const [width, height] = size.split('x').map(Number)
 const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required'] })
-const ctx = await b.newContext({ viewport: { width, height }, hasTouch: !!touch, isMobile: !!touch })
-ctx.setDefaultTimeout(6000)
+const ctx = await b.newContext({ viewport: { width, height }, hasTouch: !!touch, isMobile: !!touch, deviceScaleFactor: Number(process.env.SCALE ?? 1) })
+ctx.setDefaultTimeout(Number(process.env.WAIT ?? 6000))
 const p = await ctx.newPage()
 const errors = []
 p.on('console', (m) => {
