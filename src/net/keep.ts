@@ -7,6 +7,7 @@ import { lapse } from '../sim/lapse.ts'
 import { washedUp } from '../sim/company.ts'
 import { DAY_SECONDS, World, type Look, type Player } from '../sim/world.ts'
 import { plain, slim, squeeze, unfold } from './pack.ts'
+import { flatLook } from './wire.ts'
 import { HELD, ShelfError, type Kept, type Shelf, type Trouble } from './shelf.ts'
 
 type Saved = ReturnType<World['save']>
@@ -145,7 +146,7 @@ export class Keep {
     const here = w.players.filter((p) => !p.mind)
     return {
       turn: this.turn, at: this.clock(), day: w.days, last: here.map((p) => p.name).slice(0, 8),
-      folk: [...here, ...[...w.away].sort((a, b) => (b.left ?? 0) - (a.left ?? 0))].slice(0, 200).map((p) => [p.id, p.name, titleOf(p.skills)]),
+      folk: [...here, ...[...w.away].sort((a, b) => (b.left ?? 0) - (a.left ?? 0))].slice(0, 120).map((p) => [p.id, p.name, titleOf(p.skills), Math.round((p.left ?? w.days) * 100) / 100, flatLook(p.look)]),
     }
   }
   /** Puts it back for good and leaves the key to whoever comes next. */

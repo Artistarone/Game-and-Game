@@ -5,6 +5,7 @@ import { titleOf } from '../sim/data.ts'
 import { PLACES, placeAt, seaAt } from '../sim/places.ts'
 import { idle } from '../net/keep.ts'
 import type { Kept } from '../net/shelf.ts'
+import { look as lookOf } from '../net/wire.ts'
 import { clamp } from '../sim/rng.ts'
 import { DAY_SECONDS, josa, type Player, type World } from '../sim/world.ts'
 import type { Isle } from './door.ts'
@@ -19,6 +20,8 @@ export interface Circle {
   /** The island for all, seen from elsewhere. `null`: one is there, or there is none. */
   commons(): { open: Isle | null; may: boolean | null } | null
   toAll(): void
+  /** Everybody who lives on the island for all, as it was put down when somebody last left. */
+  folk(): Kept['folk']
   /** Whether others can come here just now. `null`: there is no way to meet anybody. */
   open(): boolean | null
   /** Lets others in from now on, or nobody any more. */
@@ -94,6 +97,9 @@ function twice(key: string, label: string, sure: string, f: () => void, again: (
   } }, armed ? sure : label)
 }
 
+const BARE = { hand: null, body: null, head: null, back: null, pack: null }
+const since = (days: number) => days < 1 ? '오늘까지 있었습니다' : `${Math.floor(days)}일 전에 떠났습니다`
+
 /** Where the game is shown one can hand its link on from here. */
 let share: HTMLElement | null = null
 
@@ -104,6 +110,7 @@ export function drawCircle(host: Host, again: () => void): Kid[] {
   const isles = c.isles()
   const own = c.isle === null
   const all_ = c.commons()
+  const rest = c.all ? c.folk().filter(([id]) => !all.some((p) => p.id === id)) : []
   const row = (p: Player) => h('div', { class: 'with' }, h('img', { src: icons.face(p), alt: '' }), h('b', null, p.name, p === me ? h('i', null, '나') : p.deeds.bounty >= WANTED ? h('i', { class: 'bad' }, '수배') : null), h('span', null, [rank(p), where(w, p)].filter(Boolean).join(', ')),
     own && p !== me ? twice(p.id, '내보내기', '정말 내보내기', () => c.bar(p.id), again) : null)
   const go = (i: Isle) => {
@@ -122,6 +129,8 @@ export function drawCircle(host: Host, again: () => void): Kid[] {
     (own && c.open()) || c.all ? h('div', { class: 'line host' }, (share ??= document.createElement('claude-share'))) : null,
     h('h3', null, `함께 있는 사람 ${all.length}`),
     h('div', { class: 'folk' }, all.map(row)),
+    rest.length ? h('h3', null, `이 섬에 사는 다른 사람 ${rest.length}`) : null,
+    rest.length ? h('div', { class: 'folk' }, rest.slice(0, 30).map(([id, name, title, left, l]) => h('div', { class: 'with away' }, h('img', { src: icons.face({ id, look: lookOf(l), gear: BARE }), alt: '' }), h('b', null, name), h('span', null, `${title}, ${since(w.days - left)}`)))) : null,
     all_ && (all_.open || all_.may !== false) ? h('div', { class: 'folk' }, h('div', { class: 'with' }, isleMark(true), h('b', null, '모두의 섬'), h('span', null, all_.open ? isleText(all_.open) : '주인 없이도 날이 흐르는 섬'),
       own && all.length > 1 ? twice('all', '건너가기', '손님을 두고 가기', () => { sound.tick(); c.toAll() }, again) : h('button', { class: 'chip', onclick: () => { sound.tick(); c.toAll() } }, '건너가기'))) : null,
     h('h3', null, '열려 있는 다른 섬'),

@@ -27,6 +27,28 @@ export const whose = (s: Struct, p: Player): string | undefined => {
 /** Whether this one is shut for them. */
 export const shut = (w: World, p: Player, s: Struct) => !!s.lock && s.lock.by !== p.id && !(p.pried?.id === s.id && w.now < p.pried.until)
 
+/** Houses people have put up: every patch of floor with a roof over some of it, and who has laid most of it. */
+export function homes(w: World): { by: string; x: number; z: number }[] {
+  const todo = new Map<string, Struct>()
+  for (const s of w.structs.values()) if (s.piece === 'floor' && !s.own && s.by) todo.set(`${s.tx},${s.tz}`, s)
+  const out: { by: string; x: number; z: number }[] = []
+  for (const [key, first] of todo) {
+    todo.delete(key)
+    const patch = [first]
+    for (const s of patch) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const k = `${s.tx + a},${s.tz + b}`
+      const q = todo.get(k)
+      if (q && todo.delete(k)) patch.push(q)
+    }
+    if (!patch.some((s) => w.roofs.has(`${s.tx},${s.tz}`))) continue
+    const n = new Map<string, number>()
+    for (const s of patch) n.set(s.by!, (n.get(s.by!) ?? 0) + 1)
+    const mid = (f: (s: Struct) => number) => patch.reduce((v, s) => v + f(s), 0) / patch.length
+    out.push({ by: [...n].sort((a, b) => b[1] - a[1])[0][0], x: mid((s) => s.x), z: mid((s) => s.z) })
+  }
+  return out
+}
+
 /** How long a lock holds out, about 1 to 4. */
 export const holds = (s: Pick<Stack, 'id' | 'make'>) => statsOf(s).hold ?? 1
 /** How likely one try is to work. */

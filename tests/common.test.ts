@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { World, type Ev, type Player, type Struct } from '../src/sim/world.ts'
 import { carryOut } from '../src/sim/orders.ts'
 import { lapse } from '../src/sim/lapse.ts'
-import { odds, shut } from '../src/sim/locks.ts'
+import { homes, odds, shut } from '../src/sim/locks.ts'
 import { nameOf, statsOf, type ItemId, type PieceId, type Stack } from '../src/sim/data.ts'
 import { grown } from '../src/sim/field.ts'
 import { Desk, Shelf, type ShelfError } from '../src/net/shelf.ts'
@@ -91,6 +91,19 @@ test('a lock keeps others out of a chest until they pick it, and its owner reads
   Object.assign(a, { x: -50, z: -50 })
   carryOut(w, a, 'loosen', [s.id])
   assert.ok(!s.lock && w.count(a, 'lock') === 1)
+})
+
+test('a house is known by whoever has built most of it', () => {
+  const { w, a, b, build } = pair()
+  build(a, 'floor', -49, -49)
+  build(a, 'floor', -47, -49)
+  build(b, 'floor', -45, -49)
+  assert.deepEqual(homes(w), [])
+  build(a, 'wall', -49, -50)
+  build(a, 'roof', -49, -49)
+  const [h, ...more] = homes(w)
+  assert.ok(h.by === 'me' && Math.abs(h.x + 47) < 1.1 && Math.abs(h.z + 49) < 1.1, JSON.stringify(h))
+  assert.equal(more.length, 0)
 })
 
 test('better metal makes a better lock, and it is called by its metal', () => {
@@ -345,7 +358,7 @@ test('whoever may only look never writes, and a large island goes on several she
   const shelf = new Shelf(desk.as())
   const s = Array.from({ length: 60_000 }, (_, i) => String.fromCharCode(65 + ((i * 7919) % 57))).join('')
   const big = s.repeat(10)
-  await shelf.put({ turn: 4, at: 5, day: 6, last: ['솔'], folk: [['v-a', '솔', '떠돌이']], s: big })
+  await shelf.put({ turn: 4, at: 5, day: 6, last: ['솔'], folk: [['v-a', '솔', '떠돌이', 5.2, [1, 2, 3, 0, -1]]], s: big })
   const k = (await shelf.look())!
   assert.equal(k.s.length, big.length)
   assert.ok(k.s === big && k.turn === 4)

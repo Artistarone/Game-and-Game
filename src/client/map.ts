@@ -4,6 +4,7 @@ import { clamp, hash2, lerp, mulberry, smoothstep } from '../sim/rng.ts'
 import { HALF, SIZE, WORLD, type Land, type LandId } from '../sim/land.ts'
 import { LANDS, PLACES, type PlaceId } from '../sim/places.ts'
 import { atOdds } from '../sim/company.ts'
+import { homes, nameFor } from '../sim/locks.ts'
 import { SAILED, SEEN, type Player, type World } from '../sim/world.ts'
 
 const N = 512
@@ -44,8 +45,10 @@ interface Mark {
   color: string
   name: string
   cross?: boolean
-  /** What this very one is called. */
+  house?: boolean
+  /** What this very one is called, and the colour that is written in. */
   who?: string
+  ink?: string
 }
 export type View = 'land' | 'sea'
 
@@ -209,6 +212,16 @@ export class MapPainter {
     }
     return best
   }
+  private homes: ReturnType<typeof homes> = []
+  private homesOf = ''
+  /** Houses of those who play, looked for anew when something has been built. */
+  private houses(): ReturnType<typeof homes> {
+    const { w } = this
+    const now = `${w.structs.size},${w.roofs.size}`
+    if (now !== this.homesOf) this.homes = homes(w)
+    this.homesOf = now
+    return this.homes
+  }
   /** What the first of the two maps is called. */
   title(p: Player): string {
     return LANDS[this.around(p).id].name
@@ -225,6 +238,11 @@ export class MapPainter {
     place(w.village, '#e0a02e', '마을')
     place(w.camp, '#6a3550', '약탈자 야영지')
     for (const q of w.players) if (q.mind?.with === p.id && !q.dead && q.aboard === null) list.push({ x: q.x, z: q.z, color: '#8db83a', name: '동행' })
+    for (const q of this.houses()) {
+      const l = w.terrain.over(q.x, q.z)
+      const seen = l && this.seen(p, l.id)
+      if (l && seen?.[Math.floor((q.z - l.oz + HALF) / c) * SEEN + Math.floor((q.x - l.ox + HALF) / c)]) list.push({ x: q.x, z: q.z, color: '#a8502e', house: true, name: '집', who: q.by === p.id ? '내 집' : `${nameFor(w, q.by)}의 집`, ink: '#6b2f1c' })
+    }
     if (p.home) list.push({ x: p.home.x, z: p.home.z, color: '#2f9a94', name: '잠자리' })
     for (const b of w.boats.values()) if (b.own === p.id && b.id !== p.aboard) list.push({ x: b.x, z: b.z, color: '#c98a4a', name: '내 배' })
     for (const a of w.animals) if (a.owner === p.id && a !== p.ride && (a.aboard ?? null) === null) list.push({ x: a.x, z: a.z, color: '#7a4a35', name: '길들인 짐승' })
@@ -240,7 +258,7 @@ export class MapPainter {
     return [['나', '#d4472c'], ...new Map(here.map((m) => [m.name, m.color]))] as [string, string][]
   }
 
-  private dot(c: CanvasRenderingContext2D, x: number, y: number, r: number, m: Pick<Mark, 'color' | 'cross'>) {
+  private dot(c: CanvasRenderingContext2D, x: number, y: number, r: number, m: Pick<Mark, 'color' | 'cross' | 'house'>) {
     c.save()
     if (m.cross) {
       c.lineCap = 'round'
@@ -256,12 +274,17 @@ export class MapPainter {
       }
     } else {
       c.beginPath()
-      c.arc(x, y, r, 0, 7)
+      if (m.house) for (const [i, k] of [[-1.25, 0], [0, -1.2], [1.25, 0], [0.86, 0], [0.86, 1], [-0.86, 1], [-0.86, 0]]) c.lineTo(x + i * r, y + k * r)
+      else c.arc(x, y, r, 0, 7)
+      c.closePath()
+      c.lineJoin = 'round'
       c.fillStyle = m.color
-      c.fill()
-      c.lineWidth = r * 0.42
+      c.lineWidth = r * (m.house ? 0.7 : 0.42)
       c.strokeStyle = '#fff'
-      c.stroke()
+      // The rim of a house lies around it, so that its corners stay sharp.
+      if (m.house) c.stroke()
+      c.fill()
+      if (!m.house) c.stroke()
     }
     c.restore()
   }
@@ -289,10 +312,10 @@ export class MapPainter {
     c.font = font
     c.lineWidth = 3.4 * r
     c.strokeStyle = 'rgba(244,230,200,.9)'
-    c.fillStyle = '#4a2b86'
     for (const m of this.marks(p)) {
       if (!m.who || !on(m.x, m.z)) continue
       const [x, y] = at(m.x, m.z)
+      c.fillStyle = m.ink ?? '#4a2b86'
       c.strokeText(m.who, x, y - 11 * r)
       c.fillText(m.who, x, y - 11 * r)
     }

@@ -448,6 +448,7 @@ class Game {
       isle: this.all ? ISLE : visit ? from.visit!.name : null,
       all: this.all,
       commons: () => (this.all ? null : door.all() || door.commons ? { open: door.all(), may: door.commons?.may ?? false } : null),
+      folk: () => door.commons?.kept?.folk ?? [],
       toAll: () => this.toAll(visit ? (from.name ?? p.name) : p.name, visit ? (from.look ?? p.look) : p.look),
       open: () => (visit ? true : door.public ? this.settings.guests : null),
       welcome: (on) => {
@@ -2167,7 +2168,7 @@ async function cross(door: Door, from: Next): Promise<Visit | null> {
   } }, '그만두기')
   document.getElementById('boot')!.append(stop)
   await progress(0.02, `${name}의 섬을 찾고 있습니다`)
-  const v = await door.visit(id, { soul: soul(), name: from.name ?? '', look: from.look ?? { skin: 1, hair: 0, hairColor: 1, build: 0 } }, (part) => void progress(0.03 + part * 0.07, part > 0 ? `${name}의 섬으로 건너가고 있습니다` : undefined), () => enough)
+  const v = await door.visit(id, { name: from.name ?? '', look: from.look ?? { skin: 1, hair: 0, hairColor: 1, build: 0 } }, (part) => void progress(0.03 + part * 0.07, part > 0 ? `${name}의 섬으로 건너가고 있습니다` : undefined), () => enough)
   stop.remove()
   return v
 }

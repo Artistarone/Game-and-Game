@@ -150,7 +150,8 @@ export class Hearth {
     }
   }
   private admit(peer: string, by: string | null, c: GuestCard): Guest | null {
-    const soul = (by ?? word(c.s, 24)).replace(/[^\w-]/g, '').slice(0, 40)
+    // The place vouches for some. All others are believed what they say.
+    const soul = (by ?? word(c.s, 40)).replace(/[^\w-]/g, '').slice(0, 40)
     if (!soul || c.v !== this.build) return null
     const id = `v-${soul}`
     // The one who looks after this island cannot be their own guest.

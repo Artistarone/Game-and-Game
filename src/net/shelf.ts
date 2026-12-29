@@ -33,8 +33,8 @@ export interface Kept {
   day: number
   /** Who was there at last. */
   last: string[]
-  /** Everybody who lives there. */
-  folk: [id: string, name: string, title: string][]
+  /** Everybody who lives there, with the day on which they were last seen and what they look like. */
+  folk: [id: string, name: string, title: string, left: number, look: number[]][]
   /** The world itself, packed. */
   s: string
 }
@@ -51,7 +51,7 @@ export const HELD = 18_000
 const line = (v: unknown, most: number, max: number) => (Array.isArray(v) ? v : []).slice(0, most).map((q) => word(q, max))
 const kept = (d: Body, s: string): Kept => ({
   turn: Math.max(0, Math.floor(num(d.turn))), at: num(d.at), day: Math.max(0, num(d.day)), last: line(d.last, 8, 12),
-  folk: (Array.isArray(d.folk) ? d.folk : []).filter(Array.isArray).slice(0, 200).map((q: unknown[]) => [word(q[0], 64), word(q[1], 12), word(q[2], 24)]), s,
+  folk: (Array.isArray(d.folk) ? d.folk : []).filter(Array.isArray).slice(0, 120).map((q: unknown[]) => [word(q[0], 64), word(q[1], 12), word(q[2], 24), num(q[3]), (Array.isArray(q[4]) ? q[4] : []).slice(0, 8).map((n) => num(n))]), s,
 })
 
 export class Shelf {

@@ -89,8 +89,12 @@ export class Door {
       console.debug('shelf', e)
     }
   }
+  private oneself: Promise<string> | null = null
   /** What one is known by to everybody else, on every device. */
-  private async self(): Promise<string> {
+  private self(): Promise<string> {
+    return (this.oneself ??= this.ask())
+  }
+  private async ask(): Promise<string> {
     const { claude } = window as { claude?: { use?(name: string): Promise<unknown> } }
     if (claude?.use) {
       const user = await claude.use('user').catch(() => null) as { id?(): Promise<string | null> } | null
@@ -126,7 +130,7 @@ export class Door {
   }
   private who(peer: string): string {
     const p = this.lobby?.peers().find((q) => q.id === peer)
-    return p ? clean(p.by ?? word((p.card as LobbyCard).s, 24)) : ''
+    return p ? clean(p.by ?? word((p.card as LobbyCard).s, 40)) : ''
   }
   private opened(): Isle[] {
     const out = new Map<string, Isle>()
@@ -173,7 +177,7 @@ export class Door {
   /** What everybody can read who has the game open: whose island this is, and how many are there. */
   private tell() {
     const h = this.hearth
-    const card = h ? { g: 'open', v: build, i: this.id, n: this.me!.name, c: h.people.length, d: this.w!.day + 1, s: this.id === ALL ? this.soul : null } : { g: null, v: null, i: null, n: null, c: null, d: null, s: null }
+    const card = h ? { g: 'open', v: build, i: this.id, n: this.me!.name, c: h.people.length, d: this.w!.day + 1, s: this.id === ALL ? this.me!.id.slice(2) : null } : { g: null, v: null, i: null, n: null, c: null, d: null, s: null }
     const s = JSON.stringify(card)
     if (s === this.said) return
     this.said = s
@@ -192,12 +196,13 @@ export class Door {
     return true
   }
   /** Goes over to somebody else's island. `null` if it cannot be reached. */
-  async visit(id: string, who: { soul: string; name: string; look: Look }, show: (part: number) => void, enough: () => boolean, sec = 40): Promise<Visit | null> {
+  async visit(id: string, who: { name: string; look: Look }, show: (part: number) => void, enough: () => boolean, sec = 40): Promise<Visit | null> {
     const lobby = await Promise.race([this.found, this.until(() => false, sec, enough).then(() => null)])
     // Whose window it is one learns where everybody meets. Whoever else claims it in there is not believed.
     let isle: Isle | undefined
     if (!lobby || !(await this.until(() => !!(isle = this.opened().find((q) => q.id === id)), sec, enough))) return null
-    const v = new Visit(lobby.join(roomOf(id)), isle!.peer, build, who)
+    const soul = (await this.self()).slice(2)
+    const v = new Visit(lobby.join(roomOf(id)), isle!.peer, build, { ...who, soul })
     let was = performance.now()
     // Goes on while the island is being drawn, until the game itself takes over.
     const beat = setInterval(() => {
@@ -227,7 +232,7 @@ export class Door {
     let near = from
     let odd = 0
     let heir = false
-    const card = (g: 'way' | 'heir') => this.lobby?.show({ g, v: build, i: ALL, n: who.name, c: may === false ? 0 : 1, s: this.soul })
+    const card = (g: 'way' | 'heir') => this.lobby?.show({ g, v: build, i: ALL, n: who.name, c: may === false ? 0 : 1, s: id.slice(2) })
     const off = () => this.lobby?.show({ g: null, v: null, i: null, n: null, c: null, s: null })
     const no = (why: string): Way => {
       off()
@@ -245,7 +250,7 @@ export class Door {
         show('다른 창에서 이어받고 있습니다', 0)
       } else if (isle) {
         this.why = null
-        const v = await this.visit(ALL, { ...who, soul: this.soul }, (part) => show('모두의 섬으로 건너가고 있습니다', part), enough, 15)
+        const v = await this.visit(ALL, who, (part) => show('모두의 섬으로 건너가고 있습니다', part), enough, 15)
         if (v) {
           off()
           return { k: 'visit', visit: v }

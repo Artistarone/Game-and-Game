@@ -485,6 +485,7 @@ details > div { display: grid; gap: 12px; }
 .folk .with i.bad { color: #fff; background: var(--bad); }
 .folk .isle { grid-row: 1 / span 2; width: 42px; height: 42px; border-radius: 7px; display: block; }
 .folk .gone { opacity: 0.55; }
+.folk .away img { filter: saturate(0.45) brightness(1.06); }
 .tales { list-style: none; padding: 0; display: grid; gap: 5px; font-size: 13px; line-height: 1.45; color: var(--ink-2); }
 .tales b { font-weight: 600; color: var(--ink-3); margin-right: 7px; }
 .recipes small { font-size: 10.5px; color: var(--ink-3); }

@@ -2,7 +2,7 @@
 // node tools/duo.mjs <steps.mjs> <out-dir> [WxH] [touch]
 // ROOM=1 lets them meet in a stand-in for the place the game is shown in, as two people with a browser each.
 // What they keep there for each other lies in a stand-in, too. MAY=u-host lets only that person write it.
-// Somebody whose window has closed is seen for another second, with GHOST=1 for ever.
+// Somebody whose window has closed is seen for another second, with GHOST=1 for ever. With NOBY=1 nobody is vouched for.
 // Otherwise they are two windows of one browser.
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
@@ -22,7 +22,7 @@ const LAG = Number(process.env.LAG ?? 60)
 const rooms = new Map()
 let sent = 0
 const tellAll = (name) => {
-  const list = [...rooms.get(name).values()].map((q) => ({ peer: q.peer, by: q.by, presence: q.presence }))
+  const list = [...rooms.get(name).values()].map((q) => ({ peer: q.peer, by: process.env.NOBY ? null : q.by, presence: q.presence }))
   for (const q of rooms.get(name).values()) q.page.evaluate(([n, l]) => window.__seen?.(n, l), [name, list]).catch(() => {})
 }
 const due = new Set()
