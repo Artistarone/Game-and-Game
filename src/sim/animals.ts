@@ -1,0 +1,498 @@
+// Creatures. They eat, hunt, flee and breed whether or not anyone is watching.
+
+import { clamp, range, turn } from './rng.ts'
+import { SPECIES, NODES, type ItemId, type Species } from './data.ts'
+import { KEEPER_ROUTE, SPAWN } from './terrain.ts'
+import { makeNode } from './populate.ts'
+import type { Player, World } from './world.ts'
+
+export type AnimalState = 'idle' | 'graze' | 'walk' | 'flee' | 'hunt' | 'eat' | 'chase' | 'windup' | 'lunge' | 'recover' | 'rest'
+
+export interface Animal {
+  id: number
+  sp: Species
+  x: number
+  z: number
+  dir: number
+  hp: number
+  /** 0 newborn, 1 grown. */
+  age: number
+  st: AnimalState
+  /** Time left in this state. */
+  t: number
+  /** 0 full, 1 starving. */
+  hunger: number
+  tx: number
+  tz: number
+  prey: number | null
+  foe: string | null
+  /** Hit by a person, so no longer afraid of fire. */
+  angry: number
+  speed: number
+  hurt: number
+  struck: boolean
+  stuck: number
+  kx: number
+  kz: number
+  /** Colour variation. */
+  tint: number
+}
+
+export interface Keeper {
+  x: number
+  z: number
+  dir: number
+  /** Next waypoint. */
+  at: number
+  st: 'walk' | 'rest' | 'sleep'
+  t: number
+  speed: number
+  stride: number
+  look: number
+}
+
+function make(w: World, sp: Species, x: number, z: number, age = 1): Animal {
+  return {
+    id: w.nextId++, sp, x, z, dir: w.rng() * 6.28, hp: SPECIES[sp].hp * (0.4 + 0.6 * age), age, st: 'idle', t: range(w.rng, 0, 4),
+    hunger: w.rng() * 0.5, tx: x, tz: z, prey: null, foe: null, angry: 0, speed: 0, hurt: 0, struck: false, stuck: 0, kx: 0, kz: 0, tint: w.rng(),
+  }
+}
+
+/** A spot where a species lives, away from people. */
+function haunt(w: World, sp: Species, away: number): [number, number] | null {
+  const homes = SPECIES[sp].home as string[]
+  for (let k = 0; k < 240; k++) {
+    const x = range(w.rng, -95, 95)
+    const z = range(w.rng, -95, 95)
+    if (!homes.includes(w.terrain.biome(x, z)) || !w.terrain.canStand(x, z) || w.floorAt(x, z)) continue
+    if (w.players.some((p) => Math.hypot(p.x - x, p.z - z) < away)) continue
+    if (sp === 'wolf' && Math.hypot(x - SPAWN.x, z - SPAWN.z) < 70) continue
+    return [x, z]
+  }
+  return null
+}
+
+export function populateAnimals(w: World) {
+  for (const [sp, n] of [['rabbit', 13], ['deer', 7], ['boar', 5], ['wolf', 4]] as [Species, number][]) {
+    for (let i = 0; i < n; i++) {
+      const at = haunt(w, sp, 0)
+      if (at) w.animals.push(make(w, sp, at[0], at[1]))
+    }
+  }
+}
+
+function set(a: Animal, st: AnimalState, t: number) {
+  a.st = st
+  a.t = t
+}
+
+/** Walks towards a point; returns true once there. */
+function head(w: World, a: Animal, x: number, z: number, speed: number, dt: number, near = 0.6): boolean {
+  const dx = x - a.x
+  const dz = z - a.z
+  const d = Math.hypot(dx, dz)
+  if (d < near) {
+    a.speed = 0
+    return true
+  }
+  // Turn like a body, not like a compass.
+  const want = Math.atan2(dx, dz) + (a.stuck > 0.25 ? 1.3 * Math.sign(a.tint - 0.5) : 0)
+  a.dir += clamp(turn(a.dir, want), -7 * dt, 7 * dt)
+  const v = speed * (0.55 + 0.45 * Math.max(0, Math.cos(turn(a.dir, want)))) * (0.75 + 0.25 * a.age)
+  const went = w.slide(a, Math.sin(a.dir) * v * dt, Math.cos(a.dir) * v * dt, SPECIES[a.sp].radius * 0.8, 'beast')
+  a.speed = dt > 0 ? went / dt : 0
+  if (went < v * dt * 0.3) a.stuck += dt
+  else a.stuck = Math.max(0, a.stuck - dt * 1.5)
+  return false
+}
+
+function wander(w: World, a: Animal, r: number) {
+  for (let k = 0; k < 12; k++) {
+    const g = a.dir + range(w.rng, -1.9, 1.9)
+    const d = range(w.rng, r * 0.35, r)
+    const x = a.x + Math.sin(g) * d
+    const z = a.z + Math.cos(g) * d
+    if (w.terrain.canStand(x, z) && w.terrain.h(x, z) > 0.25 && !w.floorAt(x, z)) {
+      a.tx = x
+      a.tz = z
+      set(a, 'walk', 9)
+      return
+    }
+  }
+  a.dir += Math.PI * range(w.rng, 0.6, 1.4)
+  set(a, 'idle', 1)
+}
+
+function away(a: Animal, x: number, z: number, w: World) {
+  const g = Math.atan2(a.x - x, a.z - z)
+  for (const off of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.4, -2.4]) {
+    const tx = a.x + Math.sin(g + off) * 10
+    const tz = a.z + Math.cos(g + off) * 10
+    if (w.terrain.canStand(tx, tz) && w.terrain.h(tx, tz) > 0.1) {
+      a.tx = tx
+      a.tz = tz
+      return
+    }
+  }
+  a.tx = a.x + Math.sin(g + 3) * 6
+  a.tz = a.z + Math.cos(g + 3) * 6
+}
+
+function nearestPerson(w: World, a: Animal): [Player | null, number] {
+  let best: Player | null = null
+  let bd = Infinity
+  for (const p of w.players) {
+    if (p.dead) continue
+    const d = Math.hypot(p.x - a.x, p.z - a.z)
+    if (d < bd) {
+      bd = d
+      best = p
+    }
+  }
+  return [best, bd]
+}
+
+/** Fire keeps wolves off. */
+function fireNear(w: World, x: number, z: number, r: number): { x: number; z: number } | null {
+  for (const s of w.propsNear(x, z, r)) if ((s.piece === 'campfire' || s.piece === 'lamp') && Math.hypot(s.x - x, s.z - z) < (s.piece === 'lamp' ? r * 0.6 : r)) return s
+  for (const p of w.players) if (p.gear.hand?.id === 'torch' && Math.hypot(p.x - x, p.z - z) < r * 0.7) return p
+  return null
+}
+
+export function hurtAnimal(w: World, a: Animal, dmg: number, by: Player) {
+  const n = Math.round(dmg)
+  a.hp -= n
+  a.hurt = 1
+  const d = Math.hypot(a.x - by.x, a.z - by.z) || 1
+  const push = a.sp === 'boar' ? 2.2 : 4
+  a.kx = ((a.x - by.x) / d) * push
+  a.kz = ((a.z - by.z) / d) * push
+  w.emit({ t: 'hurt', who: 'animal', id: a.id, n, x: a.x, z: a.z })
+  if (a.hp <= 0) {
+    w.animals.splice(w.animals.indexOf(a), 1)
+    w.emit({ t: 'animalGone', id: a.id, sp: a.sp, x: a.x, z: a.z, by: 'player' })
+    const big = a.age > 0.7
+    for (const y of SPECIES[a.sp].drops) {
+      const k = big ? Math.round(range(w.rng, y.n[0], y.n[1])) : 1
+      w.give(by, { id: y.id as ItemId, n: k })
+    }
+    w.gain(by, 'fight', 2)
+    if (by.goal?.t === 'animal' && by.goal.id === a.id) by.goal = null
+    return
+  }
+  w.emit({ t: 'cry', sp: a.sp, x: a.x, z: a.z, mood: 'hurt' })
+  if (SPECIES[a.sp].dmg && a.age > 0.7) {
+    a.foe = by.id
+    a.angry = 14
+    if (a.st !== 'windup' && a.st !== 'lunge') set(a, 'chase', 12)
+    // Wolves hunt together.
+    if (a.sp === 'wolf') for (const q of w.animals) if (q !== a && q.sp === 'wolf' && !q.foe && Math.hypot(q.x - a.x, q.z - a.z) < 16) {
+      q.foe = by.id
+      q.angry = 10
+      set(q, 'chase', 12)
+    }
+  } else {
+    away(a, by.x, by.z, w)
+    set(a, 'flee', 5)
+  }
+}
+
+export function tickAnimals(w: World, dt: number) {
+  const day = (dt / 840)
+  for (const a of [...w.animals]) {
+    a.t -= dt
+    a.hurt = Math.max(0, a.hurt - dt * 4)
+    a.angry = Math.max(0, a.angry - dt)
+    a.hunger = clamp(a.hunger + day * (a.sp === 'wolf' ? 1.5 : 2.6))
+    if (a.age < 1) a.age = Math.min(1, a.age + day / 1.1)
+    if (Math.abs(a.kx) + Math.abs(a.kz) > 0.05) {
+      w.slide(a, a.kx * dt, a.kz * dt, SPECIES[a.sp].radius * 0.8, 'beast')
+      a.kx *= Math.exp(-9 * dt)
+      a.kz *= Math.exp(-9 * dt)
+    }
+    if (a.sp === 'rabbit' || a.sp === 'deer') tickPrey(w, a, dt)
+    else tickBeast(w, a, dt)
+  }
+  // The balance of the island, looked at a few times a day.
+  if (Math.floor(w.days * 9) !== Math.floor((w.days - day) * 9)) balance(w)
+}
+
+/**
+ * Creatures breed when there is room and food, and a few wander in when a kind
+ * runs low. That keeps heavy hunting felt for days without emptying the island.
+ */
+export function balance(w: World) {
+  for (const sp of Object.keys(SPECIES) as Species[]) {
+    const d = SPECIES[sp]
+    const all = w.animals.filter((a) => a.sp === sp)
+    if (all.length < d.floor) {
+      const at = haunt(w, sp, 34)
+      if (at) w.animals.push(make(w, sp, at[0], at[1]))
+      continue
+    }
+    const fed = all.filter((a) => a.age >= 1 && a.hunger < 0.62)
+    if (all.length < d.cap && fed.length > 1) {
+      const quick = sp === 'rabbit' ? 0.75 : 0.2
+      if (w.rng() < quick * (1 - all.length / d.cap)) {
+        const m = fed[Math.floor(w.rng() * fed.length)]
+        w.animals.push(make(w, sp, m.x + 0.4, m.z + 0.4, 0))
+        m.hunger = Math.min(1, m.hunger + 0.25)
+      }
+    }
+  }
+}
+
+function tickPrey(w: World, a: Animal, dt: number) {
+  const d = SPECIES[a.sp]
+  const [p, pd] = nearestPerson(w, a)
+  const shy = a.sp === 'deer' ? 7.5 : 4.6
+  // People who move slowly get closer.
+  const scare = p ? shy * (p.speed > 3 ? 1 : 0.62) : 0
+  let threat: { x: number; z: number } | null = p && pd < scare ? p : null
+  if (!threat) for (const q of w.animals) if (q.sp === 'wolf' && Math.hypot(q.x - a.x, q.z - a.z) < 8) {
+    threat = q
+    break
+  }
+  if (threat && a.st !== 'flee') {
+    away(a, threat.x, threat.z, w)
+    set(a, 'flee', range(w.rng, 2, 3.4))
+    if (a.sp === 'deer') w.emit({ t: 'cry', sp: a.sp, x: a.x, z: a.z, mood: 'alarm' })
+  }
+  switch (a.st) {
+    case 'flee':
+      if (head(w, a, a.tx, a.tz, d.speed, dt, 1.2) || a.stuck > 0.6) {
+        if (threat) away(a, threat.x, threat.z, w)
+        else set(a, 'idle', 1.2)
+        a.stuck = 0
+      }
+      if (a.t <= 0 && !threat) set(a, 'idle', range(w.rng, 0.8, 2))
+      break
+    case 'walk':
+      if (head(w, a, a.tx, a.tz, a.sp === 'rabbit' ? 2.1 : 1.35, dt) || a.t <= 0 || a.stuck > 0.8) {
+        a.stuck = 0
+        if (a.hunger > 0.25) set(a, 'graze', range(w.rng, 4, 8))
+        else set(a, 'idle', range(w.rng, 1.5, 5))
+      }
+      break
+    case 'graze':
+      a.speed = 0
+      a.hunger = Math.max(0, a.hunger - dt * 0.09)
+      if (a.t <= 0) set(a, 'idle', range(w.rng, 0.6, 2.5))
+      break
+    default:
+      a.speed = 0
+      if (a.t <= 0) {
+        if (w.night && w.rng() < 0.6) set(a, 'rest', range(w.rng, 5, 12))
+        else wander(w, a, a.sp === 'rabbit' ? 7 : 11)
+      }
+  }
+}
+
+function tickBeast(w: World, a: Animal, dt: number) {
+  const d = SPECIES[a.sp]
+  const wolf = a.sp === 'wolf'
+  const [p, pd] = nearestPerson(w, a)
+
+  // Notice people.
+  if (wolf && !a.foe && p && a.age > 0.7 && a.st !== 'lunge') {
+    const nerve = w.night ? 12 : 6.5
+    if (pd < nerve && !fireNear(w, p.x, p.z, 7) && w.sees('beast', a.x, a.z, p.x, p.z)) {
+      a.foe = p.id
+      set(a, 'chase', 12)
+      w.emit({ t: 'cry', sp: 'wolf', x: a.x, z: a.z, mood: 'attack' })
+    }
+  }
+  const foe = a.foe ? w.players.find((q) => q.id === a.foe && !q.dead) : undefined
+  if (a.foe && !foe) {
+    a.foe = null
+    set(a, 'idle', 1)
+  }
+  const fire = wolf && !a.angry ? fireNear(w, a.x, a.z, 7) : null
+  if (fire && a.st !== 'flee' && a.st !== 'lunge') {
+    away(a, fire.x, fire.z, w)
+    set(a, 'flee', 2.2)
+    a.foe = null
+  }
+
+  switch (a.st) {
+    case 'chase': {
+      if (!foe) return set(a, 'idle', 1)
+      const fd = Math.hypot(foe.x - a.x, foe.z - a.z)
+      if (fd > 24 || a.t <= 0) {
+        a.foe = null
+        return set(a, 'idle', 2)
+      }
+      const range_ = wolf ? 3.5 : 5.2
+      if (fd < range_ && w.sees('beast', a.x, a.z, foe.x, foe.z)) {
+        a.speed = 0
+        a.dir = Math.atan2(foe.x - a.x, foe.z - a.z)
+        a.struck = false
+        set(a, 'windup', wolf ? 0.6 : 0.8)
+        w.emit({ t: 'warn', x: a.x, z: a.z, dir: a.dir, len: wolf ? 4.6 : 7.5, width: wolf ? 0.9 : 1.15, time: a.t })
+        return
+      }
+      if (a.stuck > 0.5) {
+        const way = w.route('beast', a.x, a.z, foe.x, foe.z, 1.5)
+        const next = way[Math.min(1, way.length - 1)]
+        if (next) {
+          a.tx = next[0]
+          a.tz = next[1]
+        }
+        if (a.stuck > 3) {
+          a.foe = null
+          a.stuck = 0
+          return set(a, 'idle', 3)
+        }
+        head(w, a, a.tx, a.tz, d.speed, dt, 0.4)
+      } else head(w, a, foe.x, foe.z, d.speed, dt, 1)
+      return
+    }
+    case 'windup':
+      a.speed = 0
+      if (a.t <= 0) {
+        set(a, 'lunge', wolf ? 0.36 : 0.72)
+        w.emit({ t: 'cry', sp: a.sp, x: a.x, z: a.z, mood: 'attack' })
+      }
+      return
+    case 'lunge': {
+      const v = wolf ? 12.5 : 10.2
+      const went = w.slide(a, Math.sin(a.dir) * v * dt, Math.cos(a.dir) * v * dt, d.radius * 0.8, 'beast')
+      a.speed = dt > 0 ? went / dt : 0
+      if (!a.struck) for (const q of w.players) if (!q.dead && Math.hypot(q.x - a.x, q.z - a.z) < d.radius + 0.62) {
+        a.struck = true
+        w.hurt(q, d.dmg * range(w.rng, 0.85, 1.2))
+      }
+      if (a.t <= 0) set(a, 'recover', wolf ? 0.85 : 1.25)
+      return
+    }
+    case 'recover':
+      a.speed = 0
+      if (a.t <= 0) set(a, foe ? 'chase' : 'idle', foe ? 12 : 1.5)
+      return
+    case 'flee':
+      if (head(w, a, a.tx, a.tz, d.speed * 0.8, dt, 1) || a.t <= 0) set(a, 'idle', 1)
+      return
+    case 'hunt': {
+      const prey = w.animals.find((q) => q.id === a.prey)
+      if (!prey || a.t <= 0) {
+        a.prey = null
+        return set(a, 'rest', 5)
+      }
+      if (head(w, a, prey.x, prey.z, d.speed * 1.07, dt, 0.9)) {
+        w.animals.splice(w.animals.indexOf(prey), 1)
+        w.emit({ t: 'animalGone', id: prey.id, sp: prey.sp, x: prey.x, z: prey.z, by: 'wolf' })
+        a.prey = null
+        a.hunger = prey.sp === 'deer' ? 0 : 0.2
+        set(a, 'eat', 7)
+      }
+      return
+    }
+    case 'walk':
+      if (head(w, a, a.tx, a.tz, wolf ? 1.9 : 1.1, dt) || a.t <= 0 || a.stuck > 0.8) {
+        a.stuck = 0
+        set(a, !wolf && a.hunger > 0.2 ? 'graze' : 'idle', range(w.rng, 2, 6))
+      }
+      return
+    case 'graze':
+    case 'eat':
+      a.speed = 0
+      if (!wolf) a.hunger = Math.max(0, a.hunger - dt * 0.09)
+      if (a.t <= 0) set(a, 'idle', 1.5)
+      return
+    default:
+      a.speed = 0
+      if (a.t > 0) return
+      if (wolf && a.hunger > 0.7) {
+        let best: Animal | null = null
+        let bd = 30
+        for (const q of w.animals) if (q.sp === 'rabbit' || (q.sp === 'deer' && a.hunger > 0.85)) {
+          const e = Math.hypot(q.x - a.x, q.z - a.z)
+          if (e < bd) {
+            bd = e
+            best = q
+          }
+        }
+        if (best) {
+          a.prey = best.id
+          return set(a, 'hunt', 7)
+        }
+      }
+      if (wolf && w.night && w.rng() < 0.12) w.emit({ t: 'cry', sp: 'wolf', x: a.x, z: a.z, mood: 'call' })
+      wander(w, a, wolf ? 16 : 8)
+  }
+}
+
+// -------------------------------------------------------------------- the Keeper
+
+export function makeKeeper(): Keeper {
+  const i = 8
+  return { x: KEEPER_ROUTE[i][0], z: KEEPER_ROUTE[i][1], dir: 0, at: i + 1, st: 'walk', t: 0, speed: 0, stride: 0, look: 0 }
+}
+
+export function tickKeeper(w: World, dt: number) {
+  const k = w.keeper
+  k.t -= dt
+  const n = KEEPER_ROUTE.length
+  if (w.night && k.st !== 'sleep') {
+    k.st = 'sleep'
+    k.speed = 0
+  }
+  if (!w.night && k.st === 'sleep') {
+    k.st = 'walk'
+    w.emit({ t: 'cry', sp: 'keeper', x: k.x, z: k.z, mood: 'call' })
+  }
+  if (k.st === 'sleep') return
+  // It waits when someone stands in front of it.
+  let watching = 0
+  for (const p of w.players) {
+    const d = Math.hypot(p.x - k.x, p.z - k.z)
+    const side = turn(k.dir, Math.atan2(p.x - k.x, p.z - k.z))
+    if (d < 6.5 && Math.abs(side) < 1.5) watching = side
+    if (d < 5.2 && Math.abs(side) < 0.6 && k.st === 'walk') {
+      k.st = 'rest'
+      k.t = 3.5
+      w.emit({ t: 'cry', sp: 'keeper', x: k.x, z: k.z, mood: 'call' })
+    }
+  }
+  k.look += (clamp(watching, -0.9, 0.9) - k.look) * clamp(dt * 1.6)
+  if (k.st === 'rest') {
+    k.speed = Math.max(0, k.speed - dt * 0.8)
+    if (k.t <= 0) k.st = 'walk'
+    return
+  }
+  const [tx, tz] = KEEPER_ROUTE[k.at % n]
+  const d = Math.hypot(tx - k.x, tz - k.z)
+  if (d < 0.8) {
+    k.at = (k.at + 1) % n
+    if (w.rng() < 0.12) {
+      k.st = 'rest'
+      k.t = range(w.rng, 6, 13)
+    }
+    return
+  }
+  k.dir += clamp(turn(k.dir, Math.atan2(tx - k.x, tz - k.z)), -0.32 * dt, 0.32 * dt)
+  k.speed = Math.min(0.95, k.speed + dt * 0.5)
+  k.x += Math.sin(k.dir) * k.speed * dt
+  k.z += Math.cos(k.dir) * k.speed * dt
+  const was = Math.floor(k.stride)
+  k.stride += (k.speed * dt) / 1.35
+  if (Math.floor(k.stride) !== was) {
+    w.emit({ t: 'stomp', x: k.x, z: k.z })
+    // Flowers open where it has stepped.
+    if (Math.floor(k.stride) % 5 === 0) bloom(w, k)
+  }
+}
+
+function bloom(w: World, k: Keeper) {
+  const mine = [...w.nodes.values()].filter((n) => n.id > w.baseCount && n.kind.startsWith('flower') && !n.gone)
+  if (mine.length > 16) w.dropNode(mine[0])
+  const side = w.rng() < 0.5 ? 1 : -1
+  const x = k.x - Math.sin(k.dir) * 1.4 + Math.cos(k.dir) * 1.1 * side
+  const z = k.z - Math.cos(k.dir) * 1.4 - Math.sin(k.dir) * 1.1 * side
+  if (w.floorAt(x, z) || w.terrain.h(x, z) < 0.5) return
+  for (const n of w.nodesNear(x, z, 1)) if (!n.gone && Math.hypot(n.x - x, n.z - z) < 0.8 + NODES[n.kind].solid) return
+  const kind = (['flowerRed', 'flowerBlue', 'flowerYellow'] as const)[Math.floor(w.rng() * 3)]
+  const f = makeNode(w.nextId++, kind, x, z, w.rng, 1.1)
+  w.addNode(f)
+  w.emit({ t: 'bloom', id: f.id })
+}

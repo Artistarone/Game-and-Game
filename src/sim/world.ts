@@ -1,0 +1,1408 @@
+// The world's rules. No drawing here, so the same code can run on a server later.
+
+import { clamp, lerp, mulberry, range, segDist, smoothstep, type Rng } from './rng.ts'
+import { HALF, HUT, SIZE, SPAWN, Terrain } from './terrain.ts'
+import { makeNode, populate, type Node } from './populate.ts'
+import { clear, findPath, type Ground } from './path.ts'
+import {
+  DRIFT_NOTES, ITEMS, NODES, NOTES, PIECES, RECIPES, SKILL_IDS, SPECIES, item, statsOf, titleOf,
+  type GearSlot, type ItemId, type NodeKind, type PieceId, type SkillId, type Species, type Stack, type Station, type Tag,
+} from './data.ts'
+import { hurtAnimal, makeKeeper, populateAnimals, tickAnimals, tickKeeper, type Animal, type Keeper } from './animals.ts'
+
+export type { Node } from './populate.ts'
+export type { Animal, Keeper } from './animals.ts'
+
+/** Real seconds for one day on the island. */
+export const DAY_SECONDS = 840
+export const BAG_SLOTS = 20
+export const STACK_MAX = 99
+const RUN = 5.4
+
+export interface Look {
+  skin: number
+  hair: number
+  hairColor: number
+  build: number
+}
+export type Bag = (Stack | null)[]
+
+export interface Struct {
+  id: number
+  piece: PieceId
+  mat: ItemId
+  x: number
+  y: number
+  z: number
+  /** Quarter turns for props, 0 or 1 for the direction of an edge. */
+  r: number
+  tx: number
+  tz: number
+  paid: { id: ItemId; n: number }[]
+  box?: Bag
+  /** Time it was put down, for a small pop. */
+  born: number
+}
+export interface Pile {
+  id: number
+  kind: 'pile' | 'grave'
+  x: number
+  z: number
+  items: Stack[]
+  owner: string
+  until: number
+}
+
+export type Target = { t: 'node' | 'animal' | 'struct' | 'pile' | 'keeper'; id: number }
+export type Act =
+  | { k: 'idle' }
+  | { k: 'work'; id: number; t: number; len: number; hit: boolean; tool: 'axe' | 'pick' | 'hand' }
+  | { k: 'swing'; id: number; t: number; len: number; hit: boolean }
+  | { k: 'craft'; recipe: string; picks: ItemId[]; t: number; len: number }
+  | { k: 'roll'; t: number; len: number; dx: number; dz: number }
+  | { k: 'eat'; t: number; len: number }
+  | { k: 'sleep'; t: number; len: number }
+  | { k: 'wake'; t: number; len: number }
+
+export interface Player {
+  id: string
+  name: string
+  look: Look
+  x: number
+  y: number
+  z: number
+  dir: number
+  /** Metres per second right now. */
+  speed: number
+  hp: number
+  food: number
+  skills: Record<SkillId, number>
+  bag: Bag
+  gear: Record<GearSlot, Stack | null>
+  act: Act
+  goal: Target | null
+  path: [number, number][] | null
+  input: { x: number; z: number }
+  home: { x: number; z: number } | null
+  notes: string[]
+  dead: number
+  safe: number
+  rollWait: number
+  hurtAt: number
+  repath: number
+  /** Coarse grid of places seen, for the map. */
+  seen: Uint8Array
+}
+
+/** Things that happened, for the client to show and sound. */
+export type Ev =
+  | { t: 'hitNode'; id: number; x: number; z: number; kind: NodeKind; by: string }
+  | { t: 'nodeGone'; id: number; x: number; z: number; kind: NodeKind; by: string; dir: number }
+  | { t: 'nodeBack'; id: number }
+  | { t: 'gain'; by: string; id: ItemId; n: number; x: number; z: number; make?: Stack['make'] }
+  | { t: 'skill'; by: string; skill: SkillId; to: number; up: number }
+  | { t: 'title'; by: string; title: string }
+  | { t: 'say'; by: string; text: string }
+  | { t: 'made'; by: string; stack: Stack }
+  | { t: 'built'; id: number; piece: PieceId; x: number; y: number; z: number }
+  | { t: 'removed'; id: number; piece: PieceId; x: number; y: number; z: number }
+  | { t: 'hurt'; who: 'player' | 'animal'; id: string | number; n: number; x: number; z: number }
+  | { t: 'animalGone'; id: number; sp: Species; x: number; z: number; by: 'player' | 'wolf' }
+  | { t: 'cry'; sp: Species | 'keeper'; x: number; z: number; mood: 'call' | 'alarm' | 'attack' | 'hurt' }
+  | { t: 'warn'; x: number; z: number; dir: number; len: number; width: number; time: number }
+  | { t: 'stomp'; x: number; z: number }
+  | { t: 'bloom'; id: number }
+  | { t: 'died'; by: string; x: number; z: number; lost: boolean }
+  | { t: 'woke'; by: string }
+  | { t: 'read'; by: string; title: string; text: string }
+  | { t: 'open'; by: string; id: number }
+  | { t: 'tide'; phase: 'in' | 'out' }
+  | { t: 'dawn'; day: number }
+  | { t: 'ate'; by: string; id: ItemId }
+  | { t: 'dyed'; by: string; color: number }
+  | { t: 'roll'; by: string }
+  | { t: 'swing'; by: string }
+
+export const SEEN = 64
+const tileKey = (tx: number, tz: number) => `${tx},${tz}`
+const edgeKey = (tx: number, tz: number, r: number) => `${tx},${tz},${r}`
+export const tileOf = (v: number) => Math.floor(v / 2)
+
+export class World implements Ground {
+  readonly terrain: Terrain
+  readonly rng: Rng
+  /** Days since the beginning; the fraction is the time of day. */
+  days = 6.3 / 24
+  nodes = new Map<number, Node>()
+  animals: Animal[] = []
+  keeper: Keeper
+  structs = new Map<number, Struct>()
+  piles = new Map<number, Pile>()
+  players: Player[] = []
+  events: Ev[] = []
+  nextId = 100000
+  floors = new Map<string, Struct>()
+  edges = new Map<string, Struct>()
+  roofs = new Map<string, Struct>()
+  readonly baseCount: number
+  private readonly gone = new Set<number>()
+  private readonly nodeCells = new Map<number, Node[]>()
+  private readonly solid = new Uint8Array(SIZE * SIZE)
+  private readonly wallN = new Uint8Array(SIZE * SIZE)
+  private readonly wallW = new Uint8Array(SIZE * SIZE)
+  /** Who is asking for a path right now: people may use doors. */
+  private walker: 'person' | 'beast' = 'person'
+  private tideWas = 0
+  private clock = 0
+
+  constructor(seed = 7) {
+    this.terrain = new Terrain(seed)
+    this.rng = mulberry(seed * 31 + 1)
+    for (const n of populate(this.terrain)) this.addNode(n)
+    this.baseCount = this.nodes.size
+    populateAnimals(this)
+    this.keeper = makeKeeper()
+    this.oldHut()
+    this.events = []
+  }
+
+  // ---------------------------------------------------------------- time
+
+  get hour() {
+    return (this.days % 1) * 24
+  }
+  get day() {
+    return Math.floor(this.days)
+  }
+  get night() {
+    const h = this.hour
+    return h < 5.2 || h > 20
+  }
+  /** Water level. The sea comes in before dawn and leaves things behind. */
+  tide(hour = this.hour): number {
+    const dawn = smoothstep(2.6, 4.6, hour) * (1 - smoothstep(5.4, 7.2, hour))
+    const dusk = smoothstep(15.5, 17.5, hour) * (1 - smoothstep(18.5, 20.5, hour))
+    return -0.05 + 0.4 * dawn + 0.16 * dusk
+  }
+
+  emit(e: Ev) {
+    this.events.push(e)
+  }
+
+  tick(dt: number) {
+    this.clock += dt
+    // Nights pass a little faster than days.
+    const h = this.hour
+    const pace = h > 20.5 || h < 4.8 ? 1.9 : 0.78
+    const before = this.hour
+    this.days += (dt / DAY_SECONDS) * pace
+    if (before < 5 && this.hour >= 5) {
+      this.emit({ t: 'dawn', day: this.day })
+      this.bringTide()
+    }
+    const level = this.tide()
+    if (this.tideWas < 0.1 && level >= 0.1 && this.hour < 12) this.emit({ t: 'tide', phase: 'in' })
+    if (this.tideWas >= 0.1 && level < 0.1 && this.hour < 12) this.emit({ t: 'tide', phase: 'out' })
+    this.tideWas = level
+
+    for (const id of this.gone) {
+      const n = this.nodes.get(id)
+      if (!n) this.gone.delete(id)
+      else if (n.back && this.days >= n.back && !this.players.some((p) => Math.hypot(p.x - n.x, p.z - n.z) < 1.2)) {
+        n.gone = false
+        n.hp = NODES[n.kind].hp
+        n.bare = 0
+        this.gone.delete(id)
+        this.block(n, 1)
+        this.emit({ t: 'nodeBack', id })
+      }
+    }
+    for (const [id, p] of this.piles) if (this.days > p.until) this.piles.delete(id)
+    for (const p of this.players) this.tickPlayer(p, dt)
+    tickAnimals(this, dt)
+    tickKeeper(this, dt)
+  }
+
+  // ---------------------------------------------------------------- ground
+
+  private cell(i: number, j: number) {
+    return i < 0 || j < 0 || i >= SIZE || j >= SIZE ? -1 : j * SIZE + i
+  }
+  open(i: number, j: number): boolean {
+    const k = this.cell(i, j)
+    return k >= 0 && (this.terrain.walk[k] === 1 || this.floors.has(tileKey(tileOf(i - HALF), tileOf(j - HALF)))) && this.solid[k] === 0
+  }
+  link(i: number, j: number, di: number, dj: number): boolean {
+    const pass = (v: number) => v === 0 || (v === 2 && this.walker === 'person')
+    const h = (a: number, b: number, d: number) => pass(this.wallW[this.cell(d > 0 ? a + 1 : a, b)] ?? 1)
+    const v = (a: number, b: number, d: number) => pass(this.wallN[this.cell(a, d > 0 ? b + 1 : b)] ?? 1)
+    if (di && !h(i, j, di)) return false
+    if (dj && !v(i, j, dj)) return false
+    if (di && dj) return h(i, j + dj, di) && v(i + di, j, dj)
+    return true
+  }
+  floorAt(x: number, z: number): Struct | undefined {
+    return this.floors.get(tileKey(tileOf(x), tileOf(z)))
+  }
+  /** Height one stands at. */
+  groundY(x: number, z: number): number {
+    return this.floorAt(x, z)?.y ?? this.terrain.h(x, z)
+  }
+  /** How deep the water is here, 0 on dry ground. */
+  wet(x: number, z: number): number {
+    if (this.floorAt(x, z)) return 0
+    return Math.max(0, this.tide() - this.terrain.h(x, z))
+  }
+  route(who: 'person' | 'beast', ax: number, az: number, bx: number, bz: number, near: number) {
+    this.walker = who
+    return findPath(this, ax, az, bx, bz, near)
+  }
+  sees(who: 'person' | 'beast', ax: number, az: number, bx: number, bz: number) {
+    this.walker = who
+    return clear(this, ax, az, bx, bz)
+  }
+
+  /** Moves a body, sliding along whatever is in the way. Returns how far it really went. */
+  slide(b: { x: number; z: number }, dx: number, dz: number, r: number, who: 'person' | 'beast'): number {
+    const ox = b.x
+    const oz = b.z
+    const t = this.terrain
+    const ok = (x: number, z: number) => t.canStand(x, z) || this.floorAt(x, z) !== undefined
+    const stuck = !ok(ox, oz)
+    let x = ox + dx
+    let z = oz + dz
+    if (!stuck && !ok(x, z)) {
+      if (ok(x, oz)) z = oz
+      else if (ok(ox, z)) x = ox
+      else return 0
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (const n of this.nodesNear(x, z, 2)) {
+        const s = NODES[n.kind].solid
+        if (n.gone || s === 0) continue
+        const min = s * n.s + r
+        const d = Math.hypot(x - n.x, z - n.z)
+        if (d < min && d > 1e-4) {
+          x = n.x + ((x - n.x) / d) * min
+          z = n.z + ((z - n.z) / d) * min
+        }
+      }
+      const tx = tileOf(x)
+      const tz = tileOf(z)
+      for (let i = tx - 1; i <= tx + 1; i++) {
+        for (let j = tz - 1; j <= tz + 1; j++) {
+          for (let e = 0; e < 2; e++) {
+            const w = this.edges.get(edgeKey(i, j, e))
+            if (!w || (w.piece === 'door' && who === 'person')) continue
+            const ax = i * 2
+            const az = j * 2
+            const bx = e === 0 ? ax + 2 : ax
+            const bz = e === 0 ? az : az + 2
+            const [d, along] = segDist(x, z, ax, az, bx, bz)
+            const min = r + 0.12
+            if (d < min) {
+              const cx = lerp(ax, bx, along)
+              const cz = lerp(az, bz, along)
+              // Stay on the side one came from.
+              let nx = x - cx
+              let nz = z - cz
+              const side = e === 0 ? Math.sign(oz - az) : Math.sign(ox - ax)
+              if (along > 0 && along < 1) {
+                if (e === 0) {
+                  nx = 0
+                  nz = side || 1
+                } else {
+                  nx = side || 1
+                  nz = 0
+                }
+              } else {
+                const l = Math.hypot(nx, nz) || 1
+                nx /= l
+                nz /= l
+              }
+              x = cx + nx * min
+              z = cz + nz * min
+            }
+          }
+        }
+      }
+      for (const s of this.propsNear(x, z, 2)) {
+        const rad = PIECES[s.piece].solid
+        if (!rad) continue
+        const min = rad + r * 0.8
+        const d = Math.hypot(x - s.x, z - s.z)
+        if (d < min && d > 1e-4) {
+          x = s.x + ((x - s.x) / d) * min
+          z = s.z + ((z - s.z) / d) * min
+        }
+      }
+    }
+    const k = this.keeper
+    if (k) {
+      const d = Math.hypot(x - k.x, z - k.z)
+      if (d < 1.9 + r && d > 1e-4) {
+        x = k.x + ((x - k.x) / d) * (1.9 + r)
+        z = k.z + ((z - k.z) / d) * (1.9 + r)
+      }
+    }
+    if (!stuck && !ok(x, z)) return 0
+    b.x = x
+    b.z = z
+    return Math.hypot(x - ox, z - oz)
+  }
+
+  // ---------------------------------------------------------------- things that grow
+
+  private cellKey(x: number, z: number) {
+    return Math.floor((x + HALF) / 4) * 100 + Math.floor((z + HALF) / 4)
+  }
+  addNode(n: Node) {
+    this.nodes.set(n.id, n)
+    const k = this.cellKey(n.x, n.z)
+    const list = this.nodeCells.get(k)
+    if (list) list.push(n)
+    else this.nodeCells.set(k, [n])
+    if (n.gone) this.gone.add(n.id)
+    else this.block(n, 1)
+  }
+  dropNode(n: Node) {
+    if (!n.gone) this.block(n, -1)
+    this.nodes.delete(n.id)
+    this.gone.delete(n.id)
+    const list = this.nodeCells.get(this.cellKey(n.x, n.z))
+    if (list) list.splice(list.indexOf(n), 1)
+  }
+  private block(n: Node, by: number) {
+    const s = NODES[n.kind].solid
+    if (s) this.blockDisc(n.x, n.z, s * n.s, by)
+  }
+  private blockDisc(x: number, z: number, r: number, by: number) {
+    const R = r + 0.28
+    for (let i = Math.floor(x - R + HALF); i <= Math.floor(x + R + HALF); i++)
+      for (let j = Math.floor(z - R + HALF); j <= Math.floor(z + R + HALF); j++) {
+        const k = this.cell(i, j)
+        if (k >= 0 && Math.hypot(i + 0.5 - HALF - x, j + 0.5 - HALF - z) < R) this.solid[k] += by
+      }
+  }
+  *nodesNear(x: number, z: number, r: number): Generator<Node> {
+    const a = Math.floor((x - r + HALF) / 4)
+    const b = Math.floor((x + r + HALF) / 4)
+    const c = Math.floor((z - r + HALF) / 4)
+    const d = Math.floor((z + r + HALF) / 4)
+    for (let i = a; i <= b; i++)
+      for (let j = c; j <= d; j++) {
+        const list = this.nodeCells.get(i * 100 + j)
+        if (list) yield* list
+      }
+  }
+  private finishNode(n: Node, by: string, dir: number) {
+    n.gone = true
+    this.block(n, -1)
+    this.emit({ t: 'nodeGone', id: n.id, x: n.x, z: n.z, kind: n.kind, by, dir })
+    const re = NODES[n.kind].regrow
+    if (!re || n.tide) {
+      this.nodes.delete(n.id)
+      const list = this.nodeCells.get(this.cellKey(n.x, n.z))!
+      list.splice(list.indexOf(n), 1)
+    } else {
+      n.back = this.days + re * range(this.rng, 0.85, 1.25)
+      this.gone.add(n.id)
+    }
+  }
+
+  /** What the sea brings each dawn. */
+  bringTide() {
+    for (const n of [...this.nodes.values()]) if (n.tide) this.dropNode(n)
+    const spots: [number, number][] = []
+    for (let tries = 0; tries < 4000 && spots.length < 9; tries++) {
+      const a = range(this.rng, 0.12, Math.PI - 0.12)
+      const r = range(this.rng, 60, 125)
+      const x = Math.cos(a) * r
+      const z = Math.sin(a) * r
+      const h = this.terrain.h(x, z)
+      if (h < 0.12 || h > 0.5 || this.terrain.biome(x, z) !== 'beach') continue
+      if (this.floorAt(x, z) || spots.some((s) => Math.hypot(s[0] - x, s[1] - z) < 7)) continue
+      spots.push([x, z])
+    }
+    spots.forEach(([x, z], i) => {
+      const kind: NodeKind = i === 0 ? 'crate' : i === 1 ? 'bottle' : i === 2 && this.rng() < 0.4 ? 'crate' : 'driftwood'
+      const n = makeNode(this.nextId++, kind, x, z, this.rng)
+      n.tide = true
+      if (kind === 'bottle') n.note = `d${Math.floor(this.rng() * DRIFT_NOTES.length)}`
+      this.addNode(n)
+    })
+  }
+
+  // ---------------------------------------------------------------- people
+
+  addPlayer(id: string, name: string, look: Look): Player {
+    const p: Player = {
+      id, name, look, x: SPAWN.x, z: SPAWN.z, y: 0, dir: Math.PI, speed: 0, hp: 100, food: 70,
+      skills: Object.fromEntries(SKILL_IDS.map((s) => [s, 0])) as Record<SkillId, number>,
+      bag: Array(BAG_SLOTS).fill(null),
+      gear: { hand: null, body: null, head: null, back: null, pack: null },
+      act: { k: 'idle' }, goal: null, path: null, input: { x: 0, z: 0 }, home: null, notes: [],
+      dead: 0, safe: 0, rollWait: 0, hurtAt: -99, repath: 0, seen: new Uint8Array(SEEN * SEEN),
+    }
+    p.y = this.groundY(p.x, p.z)
+    this.players.push(p)
+    return p
+  }
+
+  gain(p: Player, skill: SkillId, amount = 1) {
+    const s = p.skills[skill]
+    if (s >= 100) return
+    const chance = clamp(1.02 - s / 105, 0.05, 1)
+    if (this.rng() > chance) return
+    const up = Math.round((0.2 + this.rng() * 0.6) * amount * (s < 15 ? 1.6 : 1) * 10) / 10
+    const was = titleOf(p.skills)
+    p.skills[skill] = Math.min(100, Math.round((s + up) * 10) / 10)
+    this.emit({ t: 'skill', by: p.id, skill, to: p.skills[skill], up })
+    const now = titleOf(p.skills)
+    if (now !== was) this.emit({ t: 'title', by: p.id, title: now })
+  }
+
+  say(p: Player, text: string) {
+    this.emit({ t: 'say', by: p.id, text })
+  }
+
+  count(p: Player, id: ItemId): number {
+    let n = 0
+    for (const s of p.bag) if (s?.id === id) n += s.n
+    return n
+  }
+  /** Puts things in a bag. Whatever does not fit is left on the ground. */
+  give(p: Player, stack: Stack, quiet = false) {
+    let left = stack.n
+    const total = left
+    if (!stack.make) {
+      for (const s of p.bag) {
+        if (left && s && s.id === stack.id && !s.make && s.n < STACK_MAX) {
+          const k = Math.min(left, STACK_MAX - s.n)
+          s.n += k
+          left -= k
+        }
+      }
+    }
+    while (left > 0) {
+      const i = p.bag.indexOf(null)
+      if (i < 0) break
+      const k = Math.min(left, stack.make ? 1 : STACK_MAX)
+      p.bag[i] = { ...stack, n: k }
+      left -= k
+    }
+    if (!quiet && total > left) this.emit({ t: 'gain', by: p.id, id: stack.id, n: total - left, x: p.x, z: p.z, make: stack.make })
+    if (left > 0) {
+      this.say(p, '가방이 가득 찼습니다')
+      this.leave(p.x + 0.6, p.z + 0.4, [{ ...stack, n: left }], p.id)
+    }
+  }
+  take(p: Player, id: ItemId, n: number): boolean {
+    if (this.count(p, id) < n) return false
+    for (let i = p.bag.length - 1; i >= 0 && n > 0; i--) {
+      const s = p.bag[i]
+      if (s?.id !== id) continue
+      const k = Math.min(n, s.n)
+      s.n -= k
+      n -= k
+      if (s.n === 0) p.bag[i] = null
+    }
+    return true
+  }
+  leave(x: number, z: number, items: Stack[], owner: string, kind: Pile['kind'] = 'pile') {
+    if (kind === 'pile') {
+      for (const q of this.piles.values()) {
+        if (q.kind === 'pile' && Math.hypot(q.x - x, q.z - z) < 1.4) {
+          q.items.push(...items)
+          q.until = this.days + 1
+          return q
+        }
+      }
+    }
+    const pile: Pile = { id: this.nextId++, kind, x, z, items, owner, until: this.days + (kind === 'grave' ? 3 : 1) }
+    this.piles.set(pile.id, pile)
+    return pile
+  }
+
+  // What a person asks for ------------------------------------------------
+
+  steer(p: Player, x: number, z: number) {
+    const l = Math.hypot(x, z)
+    p.input = l > 0.01 ? { x: x / Math.max(1, l), z: z / Math.max(1, l) } : { x: 0, z: 0 }
+    if (l > 0.01 && !p.dead) {
+      p.goal = null
+      p.path = null
+      if (p.act.k === 'work' || p.act.k === 'craft' || p.act.k === 'eat' || (p.act.k === 'swing' && p.act.hit)) p.act = { k: 'idle' }
+    }
+  }
+  goTo(p: Player, x: number, z: number) {
+    if (p.dead || p.act.k === 'sleep' || p.act.k === 'wake') return
+    p.goal = null
+    p.path = this.route('person', p.x, p.z, x, z, 0.6)
+    if (p.act.k !== 'roll') p.act = { k: 'idle' }
+  }
+  use(p: Player, target: Target) {
+    if (p.dead || p.act.k === 'sleep' || p.act.k === 'wake') return
+    if (p.goal && p.goal.t === target.t && p.goal.id === target.id && p.act.k !== 'idle') return
+    p.goal = target
+    p.path = null
+    p.repath = 0
+    if (p.act.k !== 'roll' && p.act.k !== 'swing') p.act = { k: 'idle' }
+  }
+  halt(p: Player) {
+    p.goal = null
+    p.path = null
+    if (p.act.k !== 'roll' && p.act.k !== 'sleep' && p.act.k !== 'wake') p.act = { k: 'idle' }
+  }
+  roll(p: Player, dx: number, dz: number) {
+    if (p.dead || p.rollWait > 0 || p.act.k === 'sleep' || p.act.k === 'wake') return
+    const l = Math.hypot(dx, dz)
+    if (l < 0.01) {
+      dx = Math.sin(p.dir)
+      dz = Math.cos(p.dir)
+    } else {
+      dx /= l
+      dz /= l
+    }
+    p.act = { k: 'roll', t: 0, len: 0.46, dx, dz }
+    p.dir = Math.atan2(dx, dz)
+    p.path = null
+    p.rollWait = 0.85
+    p.safe = Math.max(p.safe, 0.4)
+    this.emit({ t: 'roll', by: p.id })
+  }
+
+  stations(p: Player): Set<Station> {
+    const out = new Set<Station>()
+    for (const s of this.propsNear(p.x, p.z, 4.5)) {
+      if (Math.hypot(s.x - p.x, s.z - p.z) > 4.2) continue
+      if (s.piece === 'campfire') out.add('fire')
+      if (s.piece === 'bench') out.add('bench')
+      if (s.piece === 'furnace') {
+        out.add('furnace')
+        out.add('fire')
+      }
+    }
+    return out
+  }
+  craft(p: Player, recipeId: string, picks: ItemId[]): string | null {
+    const r = RECIPES.find((q) => q.id === recipeId)
+    if (!r || p.dead) return '지금은 만들 수 없습니다'
+    if (r.station && !this.stations(p).has(r.station)) return `${{ fire: '모닥불', bench: '작업대', furnace: '화덕' }[r.station]} 가까이에서 만들 수 있습니다`
+    const need = new Map<ItemId, number>()
+    r.slots.forEach((s, i) => {
+      const id = picks[i]
+      need.set(id, (need.get(id) ?? 0) + s.n)
+    })
+    for (const [i, s] of r.slots.entries()) {
+      const d = ITEMS[picks[i]] as { tags?: Tag[] } | undefined
+      if (!d || (s.id && s.id !== picks[i]) || (s.tag && !d.tags?.includes(s.tag))) return '재료가 맞지 않습니다'
+    }
+    for (const [id, n] of need) if (this.count(p, id) < n) return '재료가 모자랍니다'
+    p.goal = null
+    p.path = null
+    p.act = { k: 'craft', recipe: r.id, picks, t: 0, len: r.time * (1 - p.skills[r.skill] / 250) }
+    return null
+  }
+  private finishCraft(p: Player, recipeId: string, picks: ItemId[]) {
+    const r = RECIPES.find((q) => q.id === recipeId)!
+    const need = new Map<ItemId, number>()
+    r.slots.forEach((s, i) => need.set(picks[i], (need.get(picks[i]) ?? 0) + s.n))
+    for (const [id, n] of need) if (this.count(p, id) < n) return
+    for (const [id, n] of need) this.take(p, id, n)
+    let out = r.out as ItemId
+    if (r.id === 'dye') out = ({ flowerRed: 'dyeRed', flowerBlue: 'dyeBlue', flowerYellow: 'dyeYellow' } as Partial<Record<ItemId, ItemId>>)[picks[0]] ?? 'dyeRed'
+    const stack: Stack = { id: out, n: r.n ?? 1 }
+    if (item(out).kind === 'gear' || out === 'skewer') {
+      const s = p.skills[r.skill]
+      const roll = this.rng() * 100 + s * 0.8
+      stack.make = { parts: picks, q: roll > 128 ? 3 : roll > 86 ? 2 : roll < 14 ? 0 : 1, by: p.name }
+    }
+    this.give(p, stack, true)
+    this.emit({ t: 'made', by: p.id, stack })
+    this.gain(p, r.skill, 1.6)
+    // The first tool of a kind goes straight to the hand.
+    const slot = item(out).slot
+    if (slot && !p.gear[slot]) {
+      const i = p.bag.findIndex((q) => q?.id === out && q.make === stack.make)
+      if (i >= 0) this.useSlot(p, i)
+    }
+  }
+
+  /** Uses, wears or eats what is in a bag slot. */
+  useSlot(p: Player, i: number) {
+    const s = p.bag[i]
+    if (!s || p.dead) return
+    const d = item(s.id)
+    if (d.slot) {
+      const old = p.gear[d.slot]
+      if (d.slot === 'pack' && old) {
+        p.gear.pack = { ...s, n: 1 }
+        p.bag[i] = old
+        return
+      }
+      p.gear[d.slot] = { ...s, n: 1 }
+      p.bag[i] = old
+      if (d.slot === 'pack') while (p.bag.length < BAG_SLOTS + 8) p.bag.push(null)
+      return
+    }
+    const st = statsOf(s)
+    if (st.fill || st.heal) {
+      if (d.kind === 'food' && p.food > 98 && p.hp > 99) return this.say(p, '배가 부릅니다')
+      if (d.kind !== 'food' && p.hp > 99) return this.say(p, '다친 곳이 없습니다')
+      p.food = Math.min(100, p.food + (st.fill ?? 0))
+      p.hp = Math.min(100, p.hp + (st.heal ?? 0))
+      if (--s.n <= 0) p.bag[i] = null
+      this.halt(p)
+      p.act = { k: 'eat', t: 0, len: 0.8 }
+      this.emit({ t: 'ate', by: p.id, id: s.id })
+      return
+    }
+    if (d.dye !== undefined && d.kind === 'use') {
+      const worn = p.gear.body ?? p.gear.back ?? p.gear.head
+      if (!worn) return this.say(p, '물들일 옷을 입고 있지 않습니다')
+      this.dye(p, i, p.gear.body ? 'body' : p.gear.back ? 'back' : 'head')
+    }
+  }
+  dye(p: Player, i: number, slot: GearSlot) {
+    const s = p.bag[i]
+    const worn = p.gear[slot]
+    if (!s || !worn?.make || item(s.id).dye === undefined) return
+    worn.make = { ...worn.make, dye: item(s.id).dye }
+    if (--s.n <= 0) p.bag[i] = null
+    this.emit({ t: 'dyed', by: p.id, color: worn.make.dye! })
+  }
+  takeOff(p: Player, slot: GearSlot) {
+    const g = p.gear[slot]
+    if (!g) return
+    if (slot === 'pack') {
+      if (p.bag.slice(BAG_SLOTS).some(Boolean) || !p.bag.slice(0, BAG_SLOTS).includes(null)) return this.say(p, '배낭을 비워야 벗을 수 있습니다')
+      p.bag.length = BAG_SLOTS
+    }
+    const i = p.bag.indexOf(null)
+    if (i < 0) return this.say(p, '가방이 가득 찼습니다')
+    p.bag[i] = g
+    p.gear[slot] = null
+  }
+  putDown(p: Player, i: number) {
+    const s = p.bag[i]
+    if (!s || p.dead) return
+    p.bag[i] = null
+    this.leave(p.x + Math.sin(p.dir) * 0.8, p.z + Math.cos(p.dir) * 0.8, [s], p.id)
+  }
+  move(p: Player, from: number, to: number, box?: Bag, way: 'bag' | 'in' | 'out' = 'bag') {
+    const a = way === 'out' ? box! : p.bag
+    const b = way === 'in' ? box! : p.bag
+    const s = a[from]
+    const q = b[to]
+    if (!s || (a === b && from === to)) return
+    if (q && q.id === s.id && !q.make && !s.make) {
+      const k = Math.min(s.n, STACK_MAX - q.n)
+      q.n += k
+      s.n -= k
+      if (s.n === 0) a[from] = null
+    } else {
+      a[from] = q ?? null
+      b[to] = s
+    }
+  }
+  /** Sends a whole stack to the other side. */
+  shift(p: Player, from: number, box: Bag, way: 'in' | 'out') {
+    const a = way === 'out' ? box : p.bag
+    const b = way === 'in' ? box : p.bag
+    const s = a[from]
+    if (!s) return
+    if (!s.make) for (const q of b) {
+      if (q && q.id === s.id && !q.make && q.n < STACK_MAX) {
+        const k = Math.min(s.n, STACK_MAX - q.n)
+        q.n += k
+        s.n -= k
+        if (s.n === 0) {
+          a[from] = null
+          return
+        }
+      }
+    }
+    const i = b.indexOf(null)
+    if (i >= 0) {
+      b[i] = s
+      a[from] = null
+    }
+  }
+
+  /** Swaps in the best tool one carries for a job. */
+  private ready(p: Player, stat: 'chop' | 'mine' | 'dmg'): number {
+    let best = p.gear.hand ? (statsOf(p.gear.hand)[stat] ?? 0) : 0
+    let at = -1
+    p.bag.forEach((s, i) => {
+      if (!s || item(s.id).slot !== 'hand') return
+      const v = statsOf(s)[stat] ?? 0
+      if (v > best + 0.01) {
+        best = v
+        at = i
+      }
+    })
+    if (at >= 0) this.useSlot(p, at)
+    return best
+  }
+
+  // A person's moment to moment -------------------------------------------
+
+  private tickPlayer(p: Player, dt: number) {
+    p.safe = Math.max(0, p.safe - dt)
+    p.rollWait = Math.max(0, p.rollWait - dt)
+    if (p.dead > 0) {
+      p.dead -= dt
+      p.speed = 0
+      if (p.dead <= 0) this.wake(p)
+      return
+    }
+    p.food = Math.max(0, p.food - dt * 0.075 * (p.gear.head?.id === 'hat' ? 0.7 : 1))
+    if (p.food > 0 && this.clock - p.hurtAt > 5) p.hp = Math.min(100, p.hp + dt * (p.food > 60 ? 1.1 : 0.55))
+    this.look(p)
+
+    const a = p.act
+    let vx = 0
+    let vz = 0
+    if (a.k === 'roll') {
+      a.t += dt
+      const v = 9.5 * (1 - (a.t / a.len) * 0.55)
+      vx = a.dx * v
+      vz = a.dz * v
+      if (a.t >= a.len) p.act = { k: 'idle' }
+    } else if (a.k === 'sleep') {
+      a.t += dt
+      if (a.t >= a.len) {
+        const h = this.hour
+        const skip = h < 6 ? 6 - h : 30 - h
+        const crossed = h >= 5
+        this.days += skip / 24
+        if (crossed || h < 5) {
+          this.bringTide()
+          this.emit({ t: 'dawn', day: this.day })
+        }
+        p.food = Math.max(12, p.food - 14)
+        p.hp = 100
+        p.act = { k: 'wake', t: 0, len: 1.2 }
+      }
+    } else if (a.k === 'wake') {
+      a.t += dt
+      if (a.t >= a.len) {
+        p.act = { k: 'idle' }
+        this.emit({ t: 'woke', by: p.id })
+      }
+    } else if (a.k === 'craft') {
+      a.t += dt
+      if (a.t >= a.len) {
+        p.act = { k: 'idle' }
+        this.finishCraft(p, a.recipe, a.picks)
+      }
+    } else if (a.k === 'eat') {
+      a.t += dt
+      if (a.t >= a.len) p.act = { k: 'idle' }
+    } else if (a.k === 'work') this.tickWork(p, a, dt)
+    else if (a.k === 'swing') this.tickSwing(p, a, dt)
+
+    if (p.act.k === 'idle' || p.act.k === 'eat') {
+      if (p.input.x || p.input.z) {
+        vx = p.input.x * RUN
+        vz = p.input.z * RUN
+      } else if (p.goal) [vx, vz] = this.pursue(p, dt)
+      else if (p.path) [vx, vz] = this.follow(p, RUN)
+    }
+    const moving = Math.hypot(vx, vz)
+    if (moving > 0.01) {
+      const wade = 1 - 0.45 * clamp(this.wet(p.x, p.z) / 0.6)
+      const went = this.slide(p, vx * dt * wade, vz * dt * wade, 0.3, 'person')
+      p.speed = lerp(p.speed, dt > 0 ? went / dt : 0, 0.4)
+      if (a.k !== 'roll') p.dir = Math.atan2(vx, vz)
+    } else p.speed = lerp(p.speed, 0, 0.5)
+    p.y = lerp(p.y, this.groundY(p.x, p.z), clamp(dt * 18))
+  }
+
+  private look(p: Player) {
+    const c = SIZE / SEEN
+    const R = 17
+    for (let i = Math.floor((p.x - R + HALF) / c); i <= (p.x + R + HALF) / c; i++)
+      for (let j = Math.floor((p.z - R + HALF) / c); j <= (p.z + R + HALF) / c; j++) {
+        if (i < 0 || j < 0 || i >= SEEN || j >= SEEN) continue
+        if (Math.hypot((i + 0.5) * c - HALF - p.x, (j + 0.5) * c - HALF - p.z) < R) p.seen[j * SEEN + i] = 1
+      }
+  }
+
+  private follow(p: Player, speed: number): [number, number] {
+    while (p.path && p.path.length) {
+      const [x, z] = p.path[0]
+      const d = Math.hypot(x - p.x, z - p.z)
+      if (d < (p.path.length > 1 ? 0.35 : 0.12)) {
+        p.path.shift()
+        continue
+      }
+      return [((x - p.x) / d) * speed, ((z - p.z) / d) * speed]
+    }
+    p.path = null
+    return [0, 0]
+  }
+
+  /** Walks up to whatever was asked for and starts on it. */
+  private pursue(p: Player, dt: number): [number, number] {
+    const g = p.goal!
+    let tx = 0
+    let tz = 0
+    let reach = 1
+    if (g.t === 'node') {
+      const n = this.nodes.get(g.id)
+      if (!n || n.gone) return this.forget(p)
+      ;[tx, tz] = [n.x, n.z]
+      reach = NODES[n.kind].solid ? NODES[n.kind].solid * n.s + 0.85 : 0.95
+    } else if (g.t === 'animal') {
+      const n = this.animals.find((q) => q.id === g.id)
+      if (!n) return this.forget(p)
+      ;[tx, tz] = [n.x, n.z]
+      reach = SPECIES[n.sp].radius + (p.gear.hand ? (statsOf(p.gear.hand).reach ?? 1.2) : 1.1) * 0.85
+    } else if (g.t === 'struct') {
+      const s = this.structs.get(g.id)
+      if (!s) return this.forget(p)
+      ;[tx, tz] = [s.x, s.z]
+      reach = 1.5
+    } else if (g.t === 'pile') {
+      const s = this.piles.get(g.id)
+      if (!s) return this.forget(p)
+      ;[tx, tz] = [s.x, s.z]
+      reach = 1.1
+    } else {
+      ;[tx, tz] = [this.keeper.x, this.keeper.z]
+      reach = 3.4
+    }
+    const d = Math.hypot(tx - p.x, tz - p.z)
+    if (d <= reach) {
+      p.path = null
+      p.dir = Math.atan2(tx - p.x, tz - p.z)
+      this.arrive(p, g)
+      return [0, 0]
+    }
+    p.repath -= dt
+    if (!p.path || (g.t === 'animal' && p.repath <= 0)) {
+      p.repath = 0.35
+      p.path = this.route('person', p.x, p.z, tx, tz, reach)
+      const end = p.path[p.path.length - 1]
+      if (!end || (Math.hypot(end[0] - tx, end[1] - tz) > reach + 1.5 && Math.hypot(end[0] - p.x, end[1] - p.z) < 0.8)) {
+        this.say(p, '그쪽으로는 갈 수 없습니다')
+        return this.forget(p)
+      }
+    }
+    const v = this.follow(p, RUN)
+    if (!p.path && d > reach) {
+      // Close, but something is in the way.
+      if (this.sees('person', p.x, p.z, tx, tz) || d < reach + 0.7) return [((tx - p.x) / d) * RUN, ((tz - p.z) / d) * RUN]
+      return this.forget(p)
+    }
+    return v
+  }
+  private forget(p: Player): [number, number] {
+    p.goal = null
+    p.path = null
+    return [0, 0]
+  }
+
+  private arrive(p: Player, g: Target) {
+    if (g.t === 'node') {
+      const n = this.nodes.get(g.id)!
+      const d = NODES[n.kind]
+      let tool: 'axe' | 'pick' | 'hand' = 'hand'
+      if (d.tool) {
+        const v = this.ready(p, d.tool === 'axe' ? 'chop' : 'mine')
+        if (v > 0) tool = d.tool
+        else if (!d.bare) {
+          this.say(p, '맨손으로는 캘 수 없습니다')
+          this.forget(p)
+          return
+        } else if (n.bare >= 2) {
+          this.say(p, '손으로 딸 만한 것이 더 없습니다')
+          this.forget(p)
+          return
+        }
+      }
+      const speed = tool === 'hand' ? 1 : (statsOf(p.gear.hand!).speed ?? 1)
+      const len = (tool === 'hand' ? (d.tool ? 0.9 : 0.55) : 0.86) / (speed * (1 + p.skills[d.skill] / 220))
+      p.act = { k: 'work', id: n.id, t: 0, len, hit: false, tool }
+    } else if (g.t === 'animal') {
+      this.ready(p, 'dmg')
+      const s = p.gear.hand ? (statsOf(p.gear.hand).speed ?? 1) : 1.15
+      p.act = { k: 'swing', id: g.id, t: 0, len: 0.8 / (s * (1 + p.skills.fight / 300)), hit: false }
+      this.emit({ t: 'swing', by: p.id })
+    } else if (g.t === 'pile') {
+      const q = this.piles.get(g.id)!
+      this.piles.delete(q.id)
+      for (const s of q.items) this.give(p, s)
+      p.goal = null
+      p.act = { k: 'eat', t: 0, len: 0.45 }
+    } else if (g.t === 'keeper') {
+      p.goal = null
+      this.emit({ t: 'cry', sp: 'keeper', x: this.keeper.x, z: this.keeper.z, mood: 'call' })
+    } else {
+      const s = this.structs.get(g.id)!
+      p.goal = null
+      if (s.piece === 'bed') {
+        p.home = { x: s.x, z: s.z }
+        if (!this.night && this.hour < 18.5) this.say(p, '이제 여기서 깨어납니다. 아직은 잠이 오지 않습니다')
+        else if (this.animals.some((q) => q.sp === 'wolf' && q.foe === p.id)) this.say(p, '쫓기는 동안에는 잘 수 없습니다')
+        else {
+          p.x = s.x
+          p.z = s.z
+          p.dir = s.r * (Math.PI / 2)
+          p.act = { k: 'sleep', t: 0, len: 2.2 }
+        }
+      } else this.emit({ t: 'open', by: p.id, id: s.id })
+    }
+  }
+
+  private tickWork(p: Player, a: Extract<Act, { k: 'work' }>, dt: number) {
+    a.t += dt
+    const n = this.nodes.get(a.id)
+    if (!n || n.gone) {
+      p.act = { k: 'idle' }
+      return
+    }
+    p.dir = Math.atan2(n.x - p.x, n.z - p.z)
+    const d = NODES[n.kind]
+    if (!a.hit && a.t >= a.len * 0.55) {
+      a.hit = true
+      this.emit({ t: 'hitNode', id: n.id, x: n.x, z: n.z, kind: n.kind, by: p.id })
+      const skill = p.skills[d.skill]
+      if (a.tool === 'hand' && d.tool) {
+        n.bare++
+        const b = d.bare!
+        this.give(p, { id: b.id, n: Math.round(range(this.rng, b.n[0], b.n[1])) })
+        this.gain(p, 'forage', 0.5)
+      } else if (d.tool) {
+        const power = statsOf(p.gear.hand!)[d.tool === 'axe' ? 'chop' : 'mine'] ?? 5
+        n.hp -= power * (1 + skill / 160)
+        this.gain(p, d.skill, 0.8)
+        if (n.hp <= 0) this.reap(p, n)
+      } else {
+        this.gain(p, 'forage', 1)
+        this.reap(p, n)
+      }
+    }
+    if (a.t >= a.len) {
+      p.act = { k: 'idle' }
+      if (this.nodes.get(a.id)?.gone !== false) {
+        p.goal = null
+        this.nextNode(p, n)
+      } else if (a.tool === 'hand' && n.bare >= 2) p.goal = null
+    }
+  }
+  /** Keeps going with the next one nearby, so one click is enough. */
+  private nextNode(p: Player, n: Node) {
+    if (n.kind === 'crate' || n.kind === 'bottle') return
+    let best: Node | null = null
+    let bd = NODES[n.kind].solid ? 7.5 : 5.5
+    for (const q of this.nodesNear(p.x, p.z, bd)) {
+      if (q.gone || q.kind !== n.kind) continue
+      const d = Math.hypot(q.x - p.x, q.z - p.z)
+      if (d < bd) {
+        bd = d
+        best = q
+      }
+    }
+    if (best && p.bag.includes(null)) {
+      p.goal = { t: 'node', id: best.id }
+      p.path = null
+    }
+  }
+  private reap(p: Player, n: Node) {
+    const d = NODES[n.kind]
+    if (n.kind === 'bottle') {
+      const drift = n.note!.startsWith('d')
+      const note = drift ? null : NOTES.find((q) => q.id === n.note)!
+      if (!p.notes.includes(n.note!)) p.notes.push(n.note!)
+      this.emit({ t: 'read', by: p.id, title: note?.title ?? '병에 든 쪽지', text: note?.text ?? DRIFT_NOTES[Number(n.note!.slice(1))] })
+      this.finishNode(n, p.id, p.dir)
+      return
+    }
+    if (n.kind === 'crate') {
+      const pool: [ItemId, number][] = [['dyeWhite', 1], ['dyeInk', 1], ['dyeJade', 1], ['copper', 2], ['obsidian', 2], ['fiber', 12], ['hideDeer', 3], ['coconut', 4]]
+      const a = pool.splice(Math.floor(this.rng() * 3), 1)[0]
+      const b = pool[2 + Math.floor(this.rng() * (pool.length - 2))]
+      this.give(p, { id: a[0], n: a[1] })
+      this.give(p, { id: b[0], n: b[1] })
+      this.finishNode(n, p.id, p.dir)
+      return
+    }
+    const more = 1 + p.skills[d.skill] / 130
+    for (const y of d.yields) {
+      if (y.chance !== undefined && this.rng() > y.chance) continue
+      const k = Math.round(range(this.rng, y.n[0], y.n[1]) * more * (d.solid ? n.s : 1))
+      if (k > 0) this.give(p, { id: y.id, n: k })
+    }
+    this.gain(p, d.skill, 1.2)
+    this.finishNode(n, p.id, p.dir)
+  }
+
+  private tickSwing(p: Player, a: Extract<Act, { k: 'swing' }>, dt: number) {
+    a.t += dt
+    const n = this.animals.find((q) => q.id === a.id)
+    if (n) p.dir = Math.atan2(n.x - p.x, n.z - p.z)
+    if (!a.hit && a.t >= a.len * 0.42) {
+      a.hit = true
+      const st = p.gear.hand ? statsOf(p.gear.hand) : {}
+      if (n && Math.hypot(n.x - p.x, n.z - p.z) < SPECIES[n.sp].radius + (st.reach ?? 1.2) + 0.55) {
+        const dmg = (st.dmg ?? 5) * (1 + p.skills.fight / 120) * range(this.rng, 0.88, 1.14)
+        hurtAnimal(this, n, dmg, p)
+        this.gain(p, 'fight', 1)
+      }
+    }
+    if (a.t >= a.len) p.act = { k: 'idle' }
+  }
+
+  armor(p: Player): number {
+    let v = 0
+    for (const s of Object.values(p.gear)) if (s) v += statsOf(s).armor ?? 0
+    return v
+  }
+  hurt(p: Player, dmg: number) {
+    if (p.dead || p.safe > 0) return
+    const v = this.armor(p)
+    const n = Math.max(1, Math.round(dmg * (1 - v / (v + 30))))
+    p.hp -= n
+    p.hurtAt = this.clock
+    this.emit({ t: 'hurt', who: 'player', id: p.id, n, x: p.x, z: p.z })
+    if (p.act.k === 'craft' || p.act.k === 'work' || p.act.k === 'eat') p.act = { k: 'idle' }
+    if (p.hp <= 0) this.die(p)
+  }
+  /** The bag stays where one fell. What one wears and knows does not. */
+  die(p: Player) {
+    const items = p.bag.filter((s): s is Stack => s !== null)
+    p.bag = p.bag.map(() => null)
+    if (items.length) this.leave(p.x, p.z, items, p.id, 'grave')
+    p.hp = 0
+    p.dead = 4.2
+    p.goal = null
+    p.path = null
+    p.act = { k: 'idle' }
+    for (const a of this.animals) if (a.foe === p.id) a.foe = null
+    this.emit({ t: 'died', by: p.id, x: p.x, z: p.z, lost: items.length > 0 })
+  }
+  private wake(p: Player) {
+    const h = p.home && [...this.structs.values()].some((s) => s.piece === 'bed' && Math.hypot(s.x - p.home!.x, s.z - p.home!.z) < 0.5) ? p.home : null
+    p.home = h
+    p.x = h?.x ?? SPAWN.x
+    p.z = h?.z ?? SPAWN.z
+    p.y = this.groundY(p.x, p.z)
+    p.dir = h ? p.dir : Math.PI
+    p.dead = 0
+    p.hp = 70
+    p.food = Math.max(45, p.food)
+    p.safe = 4
+    p.act = { k: 'wake', t: 0, len: 2.4 }
+  }
+
+  // ---------------------------------------------------------------- building
+
+  *propsNear(x: number, z: number, r: number): Generator<Struct> {
+    for (const s of this.propList) if (Math.abs(s.x - x) < r && Math.abs(s.z - z) < r) yield s
+  }
+  private propList: Struct[] = []
+
+  private floorHeight(tx: number, tz: number): { y: number } | string {
+    const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => this.floors.get(tileKey(tx + a, tz + b))).find(Boolean)
+    let lo = Infinity
+    let hi = -Infinity
+    for (let i = 0; i <= 2; i++)
+      for (let j = 0; j <= 2; j++) {
+        const h = this.terrain.h(tx * 2 + i, tz * 2 + j)
+        lo = Math.min(lo, h)
+        hi = Math.max(hi, h)
+      }
+    if (lo < -1.1) return '물이 너무 깊습니다'
+    const y = near?.y ?? Math.max(0.5, hi + 0.14)
+    if (hi > y + 0.03) return '땅이 바닥보다 높습니다'
+    if (y - lo > 1.7) return '땅이 너무 가파릅니다'
+    return { y }
+  }
+  private blockers(tx: number, tz: number, pad = 0.15): Node[] {
+    const out: Node[] = []
+    for (const n of this.nodesNear(tx * 2 + 1, tz * 2 + 1, 3)) {
+      const r = NODES[n.kind].solid * n.s + pad
+      if (n.x > tx * 2 - r && n.x < tx * 2 + 2 + r && n.z > tz * 2 - r && n.z < tz * 2 + 2 + r) out.push(n)
+    }
+    return out
+  }
+  /** Why a piece cannot go here, or where exactly it would sit. */
+  canPlace(piece: PieceId, x: number, z: number, r: number): { ok: true; x: number; y: number; z: number; tx: number; tz: number; r: number } | { ok: false; why: string; x: number; y: number; z: number; tx: number; tz: number; r: number } {
+    const layer = PIECES[piece].layer
+    let tx = tileOf(x)
+    let tz = tileOf(z)
+    if (layer === 'floor') {
+      const at = { x: tx * 2 + 1, z: tz * 2 + 1, tx, tz, r: 0 }
+      const y = this.floorHeight(tx, tz)
+      const gy = typeof y === 'string' ? this.terrain.h(at.x, at.z) + 0.1 : y.y
+      const no = (why: string) => ({ ok: false as const, why, ...at, y: gy })
+      if (this.floors.has(tileKey(tx, tz))) return no('이미 바닥이 있습니다')
+      if (typeof y === 'string') return no(y)
+      const b = this.blockers(tx, tz).find((n) => !n.gone && NODES[n.kind].solid > 0)
+      if (b) return no(`${NODES[b.kind].name}${josa(NODES[b.kind].name, '이', '가')} 막고 있습니다`)
+      return { ok: true, ...at, y: gy }
+    }
+    if (layer === 'roof') {
+      const f = this.floors.get(tileKey(tx, tz))
+      const at = { x: tx * 2 + 1, z: tz * 2 + 1, tx, tz, r: 0, y: (f?.y ?? this.terrain.h(tx * 2 + 1, tz * 2 + 1)) + 2.5 }
+      if (!f) return { ok: false, why: '지붕 아래에는 바닥이 있어야 합니다', ...at }
+      if (this.roofs.has(tileKey(tx, tz))) return { ok: false, why: '이미 지붕이 있습니다', ...at }
+      const held =
+        [this.edges.get(edgeKey(tx, tz, 0)), this.edges.get(edgeKey(tx, tz, 1)), this.edges.get(edgeKey(tx, tz + 1, 0)), this.edges.get(edgeKey(tx + 1, tz, 1))].some((e) => e && e.piece !== 'fence') ||
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => this.roofs.has(tileKey(tx + a, tz + b)))
+      if (!held) return { ok: false, why: '벽이 받쳐 주어야 합니다', ...at }
+      return { ok: true, ...at }
+    }
+    if (layer === 'edge') {
+      // Nearest edge of the tile under the pointer.
+      const fx = x - tx * 2
+      const fz = z - tz * 2
+      const d = [fz, fx, 2 - fz, 2 - fx]
+      const k = d.indexOf(Math.min(...d))
+      let e = 0
+      if (k === 1) e = 1
+      if (k === 2) tz++
+      if (k === 3) {
+        tx++
+        e = 1
+      }
+      const f1 = this.floors.get(tileKey(tx, tz))
+      const f2 = this.floors.get(e === 0 ? tileKey(tx, tz - 1) : tileKey(tx - 1, tz))
+      const f = f1 ?? f2
+      const at = { x: tx * 2 + (e === 0 ? 1 : 0), z: tz * 2 + (e === 0 ? 0 : 1), tx, tz, r: e }
+      const y = f?.y ?? this.terrain.h(at.x, at.z)
+      if (piece !== 'fence' && !f) return { ok: false, why: '벽은 바닥 가장자리에 세웁니다', ...at, y }
+      const old = this.edges.get(edgeKey(tx, tz, e))
+      if (old?.piece === piece) return { ok: false, why: '이미 있습니다', ...at, y }
+      if (!f) {
+        if (this.terrain.h(at.x, at.z) < -0.6) return { ok: false, why: '물이 너무 깊습니다', ...at, y }
+        for (const n of this.nodesNear(at.x, at.z, 2)) {
+          const [dist] = segDist(n.x, n.z, tx * 2, tz * 2, tx * 2 + (e === 0 ? 2 : 0), tz * 2 + (e === 0 ? 0 : 2))
+          if (!n.gone && NODES[n.kind].solid && dist < NODES[n.kind].solid * n.s) return { ok: false, why: `${NODES[n.kind].name}${josa(NODES[n.kind].name, '이', '가')} 막고 있습니다`, ...at, y }
+        }
+      }
+      return { ok: true, ...at, y }
+    }
+    // Furniture snaps to half metres.
+    const px = Math.round(x * 2) / 2
+    const pz = Math.round(z * 2) / 2
+    tx = tileOf(px)
+    tz = tileOf(pz)
+    const at = { x: px, z: pz, tx, tz, r, y: this.groundY(px, pz) }
+    const no = (why: string) => ({ ok: false as const, why, ...at })
+    if (!this.floorAt(px, pz) && (!this.terrain.canStand(px, pz) || this.terrain.h(px, pz) < 0.05)) return no('여기에는 놓을 수 없습니다')
+    if (!this.floorAt(px, pz) && this.terrain.slope(px, pz) > 0.5) return no('땅이 너무 가파릅니다')
+    const rad = Math.max(0.3, PIECES[piece].solid ?? 0.4)
+    for (const n of this.nodesNear(px, pz, 2)) if (!n.gone && NODES[n.kind].solid && Math.hypot(n.x - px, n.z - pz) < NODES[n.kind].solid * n.s + rad) return no(`${NODES[n.kind].name}${josa(NODES[n.kind].name, '이', '가')} 막고 있습니다`)
+    for (const s of this.propsNear(px, pz, 2)) {
+      const flat = piece === 'rug' || s.piece === 'rug'
+      if (Math.hypot(s.x - px, s.z - pz) < (flat ? (s.piece === piece ? 0.9 : 0) : rad * 0.8 + (PIECES[s.piece].solid ?? 0.4) * 0.8)) return no('다른 것이 놓여 있습니다')
+    }
+    for (let e = 0; e < 2; e++) for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const w = this.edges.get(edgeKey(tx + i, tz + j, e))
+      if (!w) continue
+      const [dist] = segDist(px, pz, w.tx * 2, w.tz * 2, w.tx * 2 + (e === 0 ? 2 : 0), w.tz * 2 + (e === 0 ? 0 : 2))
+      if (dist < (piece === 'rug' ? 0.2 : Math.min(rad, 0.45))) return no('벽에 너무 가깝습니다')
+    }
+    return { ok: true, ...at }
+  }
+
+  costOf(piece: PieceId, mat: ItemId): { id: ItemId; n: number; tag?: Tag }[] {
+    return PIECES[piece].cost.map((c, i) => ({ id: i === 0 && c.tag ? mat : (c.id ?? mat), n: c.n, tag: c.tag }))
+  }
+  /** Materials a piece could be made from. */
+  matsFor(piece: PieceId): ItemId[] {
+    const c = PIECES[piece].cost[0]
+    if (c.id) {
+      const other = PIECES[piece].cost.find((q) => q.tag)
+      if (!other) return [c.id]
+      return (Object.keys(ITEMS) as ItemId[]).filter((i) => item(i).tags?.includes(other.tag!))
+    }
+    return (Object.keys(ITEMS) as ItemId[]).filter((i) => item(i).tags?.includes(c.tag!))
+  }
+  bill(piece: PieceId, mat: ItemId): { id: ItemId; n: number }[] {
+    return PIECES[piece].cost.map((c) => ({ id: c.id ?? mat, n: c.n }))
+  }
+  place(p: Player, piece: PieceId, x: number, z: number, r: number, mat: ItemId): string | null {
+    const at = this.canPlace(piece, x, z, r)
+    if (!at.ok) return at.why
+    if (Math.hypot(at.x - p.x, at.z - p.z) > 18) return '너무 멉니다'
+    const bill = this.bill(piece, mat)
+    for (const b of bill) if (this.count(p, b.id) < b.n) return `${item(b.id).name}${josa(item(b.id).name, '이', '가')} 모자랍니다`
+    for (const b of bill) this.take(p, b.id, b.n)
+    if (PIECES[piece].layer === 'edge') {
+      const old = this.edges.get(edgeKey(at.tx, at.tz, at.r))
+      if (old) this.remove(old, p)
+    }
+    const s: Struct = { id: this.nextId++, piece, mat, x: at.x, y: at.y, z: at.z, r: at.r, tx: at.tx, tz: at.tz, paid: bill, born: this.clock }
+    if (piece === 'chest') s.box = Array(16).fill(null)
+    this.addStruct(s)
+    this.emit({ t: 'built', id: s.id, piece, x: s.x, y: s.y, z: s.z })
+    this.gain(p, 'build', PIECES[piece].layer === 'prop' ? 1.4 : 0.8)
+    if (piece === 'bed') p.home = { x: s.x, z: s.z }
+    return null
+  }
+  addStruct(s: Struct) {
+    this.structs.set(s.id, s)
+    const layer = PIECES[s.piece].layer
+    if (layer === 'floor') {
+      this.floors.set(tileKey(s.tx, s.tz), s)
+      for (const n of this.blockers(s.tx, s.tz, 0.1)) if (n.gone || !NODES[n.kind].solid) this.dropNode(n)
+    } else if (layer === 'roof') this.roofs.set(tileKey(s.tx, s.tz), s)
+    else if (layer === 'edge') {
+      this.edges.set(edgeKey(s.tx, s.tz, s.r), s)
+      this.setWall(s, s.piece === 'door' ? 2 : 1)
+    } else {
+      this.propList.push(s)
+      const r = PIECES[s.piece].solid
+      if (r && r > 0.3) this.blockDisc(s.x, s.z, r - 0.1, 1)
+      for (const n of [...this.nodesNear(s.x, s.z, 1.5)]) if (!NODES[n.kind].solid && n.kind !== 'bottle' && Math.hypot(n.x - s.x, n.z - s.z) < 0.7) this.dropNode(n)
+    }
+  }
+  private setWall(s: Struct, v: number) {
+    const i = s.tx * 2 + HALF
+    const j = s.tz * 2 + HALF
+    for (let k = 0; k < 2; k++) {
+      const c = s.r === 0 ? this.cell(i + k, j) : this.cell(i, j + k)
+      if (c < 0) continue
+      if (s.r === 0) this.wallN[c] = v
+      else this.wallW[c] = v
+    }
+  }
+  /** Takes a piece apart. Everything that went into it comes back. */
+  dismantle(p: Player, id: number): string | null {
+    const s = this.structs.get(id)
+    if (!s) return null
+    if (Math.hypot(s.x - p.x, s.z - p.z) > 18) return '너무 멉니다'
+    if (s.box?.some(Boolean)) return '상자가 비어 있지 않습니다'
+    if (PIECES[s.piece].layer === 'floor') {
+      const on = this.propList.find((q) => tileOf(q.x) === s.tx && tileOf(q.z) === s.tz && q.piece !== 'rug')
+      if (on) return `위에 ${PIECES[on.piece].name}${josa(PIECES[on.piece].name, '이', '가')} 있습니다`
+      const roof = this.roofs.get(tileKey(s.tx, s.tz))
+      if (roof) this.remove(roof, p)
+      for (const [x, z, e, ox, oz] of [[s.tx, s.tz, 0, 0, -1], [s.tx, s.tz, 1, -1, 0], [s.tx, s.tz + 1, 0, 0, 1], [s.tx + 1, s.tz, 1, 1, 0]]) {
+        const w = this.edges.get(edgeKey(x, z, e))
+        if (w && w.piece !== 'fence' && !this.floors.has(tileKey(s.tx + ox, s.tz + oz))) this.remove(w, p)
+      }
+    }
+    this.remove(s, p)
+    return null
+  }
+  private remove(s: Struct, p: Player | null) {
+    this.structs.delete(s.id)
+    const layer = PIECES[s.piece].layer
+    if (layer === 'floor') this.floors.delete(tileKey(s.tx, s.tz))
+    else if (layer === 'roof') this.roofs.delete(tileKey(s.tx, s.tz))
+    else if (layer === 'edge') {
+      this.edges.delete(edgeKey(s.tx, s.tz, s.r))
+      this.setWall(s, 0)
+    } else {
+      this.propList.splice(this.propList.indexOf(s), 1)
+      const r = PIECES[s.piece].solid
+      if (r && r > 0.3) this.blockDisc(s.x, s.z, r - 0.1, -1)
+    }
+    this.emit({ t: 'removed', id: s.id, piece: s.piece, x: s.x, y: s.y, z: s.z })
+    if (p) for (const b of s.paid) this.give(p, { id: b.id, n: b.n }, true)
+  }
+
+  /** A house someone left behind. It shows what can be done here. */
+  private oldHut() {
+    const tx = tileOf(HUT.x)
+    const tz = tileOf(HUT.z)
+    const put = (piece: PieceId, x: number, z: number, mat: ItemId, r = 0) => {
+      const layer = PIECES[piece].layer
+      const y = 1.62
+      const s: Struct = {
+        id: this.nextId++, piece, mat, y, r, tx: layer === 'prop' ? tileOf(x) : x, tz: layer === 'prop' ? tileOf(z) : z,
+        x: layer === 'prop' ? x : x * 2 + (layer === 'edge' ? (r === 0 ? 1 : 0) : 1),
+        z: layer === 'prop' ? z : z * 2 + (layer === 'edge' ? (r === 0 ? 0 : 1) : 1),
+        paid: this.bill(piece, mat), born: -99,
+      }
+      if (layer === 'roof') s.y = y + 2.5
+      if (piece === 'chest') s.box = Array(16).fill(null)
+      this.addStruct(s)
+      return s
+    }
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) if (!(i === 1 && j === 1)) put('floor', tx + i, tz + j, (i + j) % 2 ? 'oak' : 'pine')
+    put('wall', tx - 1, tz - 1, 'oak', 0)
+    put('window', tx, tz - 1, 'pine', 0)
+    put('wall', tx + 1, tz - 1, 'oak', 0)
+    put('wall', tx - 1, tz - 1, 'oak', 1)
+    put('window', tx - 1, tz, 'oak', 1)
+    put('wall', tx + 2, tz - 1, 'pine', 1)
+    put('door', tx, tz + 2, 'pine', 0)
+    put('wall', tx - 1, tz + 2, 'oak', 0)
+    put('roof', tx - 1, tz - 1, 'fiber')
+    put('roof', tx, tz - 1, 'fiber')
+    put('roof', tx + 1, tz - 1, 'fiber')
+    put('roof', tx - 1, tz, 'fiber')
+    const c = put('chest', tx * 2 + 3, tz * 2 - 1, 'oak', 0)
+    c.box![0] = { id: 'birch', n: 8 }
+    c.box![1] = { id: 'fiber', n: 10 }
+    c.box![2] = { id: 'coconut', n: 2 }
+    c.box![3] = { id: 'dyeJade', n: 1 }
+    put('table', tx * 2 - 1, tz * 2 - 1, 'pine', 0)
+  }
+
+  // ---------------------------------------------------------------- saving
+
+  save() {
+    const changed: [number, number, number][] = []
+    const lost: number[] = []
+    for (let id = 1; id <= this.baseCount; id++) {
+      const n = this.nodes.get(id)
+      if (!n) lost.push(id)
+      else if (n.gone || n.bare) changed.push([id, n.gone ? n.back : 0, n.bare])
+    }
+    return {
+      v: 1, seed: this.terrain.seed, days: this.days, nextId: this.nextId, changed, lost,
+      extra: [...this.nodes.values()].filter((n) => n.id > this.baseCount),
+      structs: [...this.structs.values()].map((s) => ({ ...s, born: -99 })), piles: [...this.piles.values()],
+      animals: this.animals.map((a) => ({ ...a, foe: null, prey: null, st: 'idle' as const, t: 1 })),
+      keeper: this.keeper,
+      players: this.players.map((p) => ({ ...p, act: { k: 'idle' }, goal: null, path: null, input: { x: 0, z: 0 }, dead: 0, hp: p.dead ? 70 : p.hp, hurtAt: -99, seen: [...p.seen].join('') })),
+    }
+  }
+  static load(d: ReturnType<World['save']>): World {
+    const w = new World(d.seed)
+    for (const s of [...w.structs.values()]) w.remove(s, null)
+    w.days = d.days
+    for (const id of d.lost) {
+      const n = w.nodes.get(id)
+      if (n) w.dropNode(n)
+    }
+    for (const [id, back, bare] of d.changed) {
+      const n = w.nodes.get(id)
+      if (!n) continue
+      n.bare = bare
+      if (back) {
+        w.block(n, -1)
+        n.gone = true
+        n.back = back
+        w.gone.add(id)
+      }
+    }
+    for (const n of d.extra) w.addNode({ ...n })
+    for (const s of d.structs) w.addStruct({ ...s })
+    for (const p of d.piles) w.piles.set(p.id, p)
+    w.animals = d.animals.map((a) => ({ ...a }))
+    Object.assign(w.keeper, d.keeper)
+    w.nextId = d.nextId
+    for (const p of d.players) {
+      const seen = Uint8Array.from(p.seen as unknown as string, (c) => Number(c))
+      w.players.push({ ...(p as unknown as Player), seen })
+    }
+    w.events = []
+    w.tideWas = w.tide()
+    return w
+  }
+}
+
+/** Korean particles depend on whether the last syllable is closed. */
+export function josa(word: string, closed: string, openEnd: string): string {
+  const c = word.charCodeAt(word.length - 1) - 0xac00
+  return c >= 0 && c < 11172 && c % 28 > 0 ? closed : openEnd
+}
