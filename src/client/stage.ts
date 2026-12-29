@@ -53,7 +53,7 @@ export class Stage {
   /** Overrides the usual angle, for the title screen. */
   pitch: number | null = null
   private readonly dome: THREE.Mesh
-  private readonly domeUni = { uLow: { value: new THREE.Color() }, uHigh: { value: new THREE.Color() } }
+  private readonly domeUni = { uLow: { value: new THREE.Color() }, uHigh: { value: new THREE.Color() }, uPuff: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uSunAt: { value: new THREE.Vector3() }, uCloud: U.uCloud, uTime: U.uTime }
   private shadowSize = 2048
   private ratio = 1
   shake = 0
@@ -70,11 +70,20 @@ export class Stage {
     this.sun.shadow.normalBias = 0.045
     this.scene.add(this.sun, this.sun.target, this.sky, this.camera)
     this.dome = new THREE.Mesh(
-      new THREE.SphereGeometry(400, 24, 12),
+      new THREE.SphereGeometry(400, 32, 24),
       new THREE.ShaderMaterial({
         side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.domeUni,
-        vertexShader: 'varying float vY; void main() { vY = normalize( position ).y; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
-        fragmentShader: `uniform vec3 uLow; uniform vec3 uHigh; varying float vY; void main() { gl_FragColor = vec4( mix( uLow, uHigh, smoothstep( 0.0, 0.42, vY ) ), 1.0 );
+        vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
+        fragmentShader: `uniform vec3 uLow; uniform vec3 uHigh; uniform vec3 uPuff; uniform vec3 uGlow; uniform vec3 uSunAt; uniform sampler2D uCloud; uniform float uTime; varying vec3 vDir;
+        void main() {
+          vec3 d = normalize( vDir );
+          float up = max( d.y, 0.0 );
+          vec3 c = mix( uLow, uHigh, smoothstep( 0.0, 0.4, up ) );
+          vec2 p = d.xz / ( up + 0.2 );
+          float n = texture2D( uCloud, p * 0.13 + uTime * vec2( 0.0011, 0.0004 ) ).r * 0.7 + texture2D( uCloud, p * 0.41 + uTime * vec2( 0.0016, 0.0 ) ).r * 0.3;
+          c = mix( c, uPuff, smoothstep( 0.5, 0.63, n ) * smoothstep( 0.015, 0.14, up ) * 0.85 );
+          c += uGlow * pow( max( dot( d, uSunAt ), 0.0 ), 10.0 );
+          gl_FragColor = vec4( c, 1.0 );
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -132,6 +141,9 @@ export class Stage {
     const az = up ? lerp(1.15, -1.15, day) : -0.75
     const el = up ? 0.42 + Math.sin(day * Math.PI) * 0.56 : 0.92
     this.sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el) * 0.8 + 0.08).normalize()
+    this.domeUni.uSunAt.value.copy(this.sunDir)
+    this.domeUni.uGlow.value.copy(this.sun.color).multiplyScalar(0.2 * (1 - this.dark))
+    this.domeUni.uPuff.value.copy(this.sun.color).lerp(ca.setRGB(1, 1, 1), 0.6).multiplyScalar(lerp(1.05, 0.2, this.dark))
     this.waterLight.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.19).add(ca.copy(this.sky.color).multiplyScalar(this.sky.intensity * 0.235))
     U.uRim.value.copy(this.sky.color).multiplyScalar(0.55).lerp(this.sun.color, 0.35)
     U.uCloudy.value = cloudy * (1 - this.dark * 0.7)

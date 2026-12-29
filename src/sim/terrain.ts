@@ -61,6 +61,15 @@ export const RUIN_STONES: { x: number; z: number; r: number; w: number; h: numbe
   const fallen = i === 3 || i === 8
   return { x: RUINS.x + Math.cos(a) * d, z: RUINS.z + Math.sin(a) * d, r: Math.PI / 2 - a + Math.PI + (hash2(i, 7) - 0.5) * 0.3, w: 1.15 + hash2(i, 9) * 0.5, h: 1.6 + hash2(i, 11) * 1.7, fallen }
 })
+/** The broken boat on the beach, with its bow turned inland. */
+export const WRECK = { x: 14.2, z: 83.4, r: 2.62 }
+/** Round things that stand in the way: x, z, radius. */
+export const OLD_THINGS: [number, number, number][] = [
+  ...RUIN_STONES.map((s): [number, number, number] => [s.x, s.z, s.fallen ? 0.8 : 0.62]),
+  [RUINS.x - 1.65, RUINS.z - 8.6, 0.6],
+  [RUINS.x + 1.65, RUINS.z - 8.6, 0.6],
+  ...[[0.5, 0.95], [1.7, 1], [2.9, 0.85], [3.9, 0.5]].map(([d, r]): [number, number, number] => [WRECK.x + Math.cos(WRECK.r) * d, WRECK.z - Math.sin(WRECK.r) * d, r]),
+]
 const RAMPS = [
   { x: 28, z: -19, r: 13 },
   { x: -63, z: -17, r: 13 },

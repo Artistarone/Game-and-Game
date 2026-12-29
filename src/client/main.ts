@@ -19,7 +19,7 @@ import { Pins } from './pins.ts'
 import { Sound } from './sound.ts'
 import { Stage, type Quality } from './stage.ts'
 import { dropSave, readSave, readSettings, writeSave, writeSettings } from './store.ts'
-import { U } from './style.ts'
+import { markFloors, U } from './style.ts'
 import { showTitle } from './title.ts'
 import { UI, h, type Host, type Settings } from './ui.ts'
 
@@ -79,6 +79,7 @@ class Game {
   private steps = 0
   private zoomIn = 0
   private titleYaw = 0
+  private readonly titleHour = 14.8
   private slow = { t: 0, n: 0, wait: 4 }
   private saveOk = true
   private lastSkillLog = 0
@@ -103,6 +104,7 @@ class Game {
     this.nodes = new NodeView(this.w)
     for (const p of this.nodes.build()) await progress(0.6 + p * 0.2)
     this.houses = new HouseView(this.w)
+    markFloors(this.w.floors.keys())
     this.beasts = new BeastView(this.w)
     await progress(0.82, '짐승을 깨우고 있습니다')
     for (const p of this.beasts.build()) await progress(0.82 + p * 0.1)
@@ -112,6 +114,7 @@ class Game {
     document.getElementById('app')!.append(this.tip)
     await progress(0.95, '아침이 옵니다')
     this.makeMan(this.me?.look ?? this.look)
+    st.yaw = st.yawTo = -1.95
     this.listen()
     if (!this.me && this.w.hour < 7) this.w.days = 7.4 / 24
     this.frame(performance.now(), true)
@@ -135,7 +138,7 @@ class Game {
 
   private title() {
     const p = this.me
-    this.stage.pitch = 0.2
+    this.stage.pitch = 0.1
     this.stage.distTo = 7.4
     showTitle({
       saved: p ? { name: p.name, title: titleOf(p.skills), day: this.w.day + 1 } : null,
@@ -525,7 +528,7 @@ class Game {
 
   /** Glow and name of what the pointer is on. */
   private point() {
-    const f = this.playing && this.me && this.me.dead <= 0 && this.mouse.over && !this.mouse.down ? this.found : null
+    const f = this.playing && this.me && this.me.dead <= 0 && !this.asleep && this.mouse.over && !this.mouse.down ? this.found : null
     const id = f?.target.t === 'node' ? f.target.id : -1
     if (id !== this.nodes.hover) {
       this.nodes.hover = id
@@ -635,7 +638,7 @@ class Game {
       case 'skill': {
         if (!mine) break
         // One line per skill at a time, as numbers creep up.
-        ui.log(`${SKILLS[e.skill].name} ${e.to.toFixed(1)}`, { skill: true })
+        ui.log(`${SKILLS[e.skill].name} ${e.to.toFixed(1)}`, { skill: true, key: `skill:${e.skill}` })
         if (Math.floor(e.to) > Math.floor(e.to - e.up) && this.clock - this.lastSkillLog > 1) {
           this.lastSkillLog = this.clock
           sound.skill()
@@ -663,12 +666,14 @@ class Game {
       }
       case 'built':
         houses.built(e.id)
+        if (PIECES[e.piece].layer === 'floor') markFloors(w.floors.keys())
         this.nodes.dirty = true
         sound.place(w.structs.get(e.id)?.mat === 'stone' || e.piece === 'furnace' || e.piece === 'campfire')
         fx.dust(e.x, e.z, 6, EARTH, 0.55, 1.4)
         break
       case 'removed':
         houses.changed()
+        if (PIECES[e.piece].layer === 'floor') markFloors(w.floors.keys())
         sound.undo()
         fx.dust(e.x, e.z, 6, EARTH, 0.6, 1.2)
         break
@@ -855,7 +860,7 @@ class Game {
     // Camera.
     const focus = new THREE.Vector3(spot.x, spot.y, spot.z)
     if (!this.playing) {
-      this.titleYaw = Math.sin(this.clock * 0.1) * 0.22
+      this.titleYaw = -1.95 + Math.sin(this.clock * 0.12) * 0.05
       const wide = st.camera.aspect > 1.05
       st.yawTo = this.titleYaw
       st.distTo = wide ? 7.2 : 8.4
@@ -865,7 +870,7 @@ class Game {
       focus.z -= Math.sin(a) * side
       focus.y += wide ? 0.1 : -1.15
     } else if (this.zoomIn > 0) this.zoomIn -= dt
-    st.paintHour(w.hour)
+    st.paintHour(this.playing ? w.hour : this.titleHour)
     st.update(this.zoomIn > 0 ? dt * 0.34 : dt, focus, snap || this.snap)
     this.snap = false
 

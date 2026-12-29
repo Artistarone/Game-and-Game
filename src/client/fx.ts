@@ -302,6 +302,8 @@ export class Fx {
   readonly light = { value: new THREE.Color(1, 1, 1) }
   private readonly lamps: THREE.PointLight[] = []
   private readonly halos: THREE.Sprite[] = []
+  /** Eyes used to the dark: what is close can be made out. */
+  private readonly eyes = new THREE.PointLight(0xb9ccff, 0, 12, 1.1)
   private readonly fireflies: THREE.Points
   private readonly flySeeds: number[] = []
   private readonly butterflies: THREE.InstancedMesh
@@ -325,6 +327,7 @@ export class Fx {
       this.lamps.push(l)
       this.group.add(l)
     }
+    this.group.add(this.eyes)
     for (let i = 0; i < 10; i++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffa04a, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0 }))
       s.renderOrder = 4
@@ -450,6 +453,8 @@ export class Fx {
       l.color.set(a.c)
       l.intensity = a.k * lerp(0.1, 1, dark) * flick
     })
+    this.eyes.position.set(focus.x, focus.y + 3.4, focus.z)
+    this.eyes.intensity = dark * 9
     this.halos.forEach((s, i) => {
       const a = all[i]
       s.visible = !!a

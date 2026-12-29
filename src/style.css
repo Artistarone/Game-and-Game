@@ -67,10 +67,6 @@ canvas:focus-visible { outline: none; }
 .soft.danger { color: var(--bad); }
 .line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
-/* Top left: who one is */
-#who { position: absolute; left: 18px; top: 14px; color: #fff; text-shadow: 0 1px 3px rgba(4, 28, 30, 0.75), 0 0 14px rgba(4, 28, 30, 0.45); pointer-events: none; }
-#who b { font: 700 18px/1.3 var(--serif); display: block; }
-#who span { font-size: 13px; }
 
 /* Bottom middle: life, food and the first pockets */
 #base { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: grid; gap: 7px; justify-items: stretch; }
@@ -142,7 +138,7 @@ canvas:focus-visible { outline: none; }
 #tip span { opacity: 0.8; margin-left: 6px; }
 
 /* Windows */
-.panel { position: absolute; right: 16px; top: 14px; bottom: 84px; width: 372px; display: flex; flex-direction: column; z-index: 8; background: var(--glass); border-radius: 16px; box-shadow: var(--shadow); max-height: 760px; height: fit-content; }
+.panel { position: absolute; right: 16px; top: 14px; bottom: 84px; width: 388px; display: flex; flex-direction: column; z-index: 8; background: var(--glass); border-radius: 16px; box-shadow: var(--shadow); max-height: min(760px, calc(100% - 98px)); height: fit-content; }
 .panel > header { display: flex; align-items: center; gap: 10px; padding: 13px 10px 9px 17px; }
 .panel > header h2 { font: 700 18px/1.3 var(--serif); flex: 1; }
 .close { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; }
@@ -154,7 +150,7 @@ canvas:focus-visible { outline: none; }
 .wear .side { display: grid; gap: 14px; justify-items: center; }
 .wear .side div { display: grid; justify-items: center; font-size: 11px; color: var(--ink-2); gap: 2px; }
 .wear .slot { background: rgba(255, 255, 255, 0.72); }
-.grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; }
 .grid .slot { width: 100%; height: auto; aspect-ratio: 1; }
 .info { min-height: 74px; padding: 11px 13px; border-radius: 11px; background: rgba(255, 255, 255, 0.62); display: grid; gap: 7px; }
 .info h3 { font-size: 15px; font-weight: 600; line-height: 1.35; }
@@ -176,6 +172,7 @@ canvas:focus-visible { outline: none; }
 .make { display: grid; gap: 11px; }
 .make .top { display: grid; grid-template-columns: 78px 1fr; gap: 12px; align-items: center; }
 .make .top img { width: 78px; height: 78px; background: rgba(255, 255, 255, 0.62); border-radius: 12px; padding: 5px; }
+.make > .go { position: sticky; bottom: 0; box-shadow: 0 0 0 8px var(--glass-2); }
 .make h3 { font-size: 16px; font-weight: 600; line-height: 1.35; }
 .part { display: grid; gap: 5px; }
 .part > p { font-size: 13px; color: var(--ink-2); display: flex; justify-content: space-between; }
@@ -268,7 +265,6 @@ details > div { display: grid; gap: 12px; }
   #mini, #mini button { width: 104px; }
   #mini button { height: 104px; }
   #mini { right: 12px; top: 12px; }
-  #who { left: 13px; top: 10px; }
   #base { bottom: 72px; gap: 5px; }
   .belt { padding: 5px; gap: 4px; }
   .belt .slot { width: 40px; height: 40px; }
@@ -278,10 +274,9 @@ details > div { display: grid; gap: 12px; }
   #hint { bottom: 152px; }
   #say { bottom: 152px; }
   #rollbtn { bottom: 152px; width: 60px; height: 60px; right: 12px; }
-  .panel { left: 8px; right: 8px; top: auto; bottom: 66px; width: auto; max-height: 62vh; max-height: 62dvh; }
+  .panel { left: 8px; right: 8px; top: auto; bottom: 66px; width: auto; max-height: 62%; }
   .wear canvas { height: 150px; }
   .wear .side { gap: 6px; }
-  .grid { grid-template-columns: repeat(7, 1fr); }
   .recipes { grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); }
   #build { bottom: 66px; }
   #build .head .text { order: 5; flex-basis: 100%; }

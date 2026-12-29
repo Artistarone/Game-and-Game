@@ -122,8 +122,9 @@ export class Ground {
           vec3 rock = mix( hex( 0x9a978c ), hex( 0xb5b1a3 ), n2 );
           rock = mix( rock, hex( 0x86857f ), smoothstep( 0.55, 0.7, n3 ) * 0.5 );
           c = mix( c, rock, cut( a.a, n2, 0.12 ) );
-          vec3 dirt = mix( hex( 0xb08d5e ), hex( 0xcdab78 ), n2 );
-          dirt = mix( dirt, hex( 0xdcc08f ), smoothstep( 0.62, 0.8, n3 ) * 0.6 );
+          vec3 dirt = mix( hex( 0xa8926c ), hex( 0xc3ad84 ), n2 );
+          dirt = mix( dirt, hex( 0xd6c59c ), smoothstep( 0.6, 0.78, n3 ) * 0.65 );
+          dirt = mix( dirt, hex( 0x94805c ), smoothstep( 0.42, 0.3, n3 ) * 0.45 );
           float dm = cut( a.b, n3 * 0.6 + n2 * 0.4, 0.1 );
           c = mix( c, c * vec3( 0.8, 0.82, 0.72 ), cut( a.b + 0.16, n3 * 0.6 + n2 * 0.4, 0.12 ) );
           c = mix( c, dirt, dm );

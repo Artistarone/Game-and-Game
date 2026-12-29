@@ -13,6 +13,24 @@ export const U = {
   uCloudy: { value: 0.32 },
   uRim: { value: new THREE.Color(0.35, 0.42, 0.5) },
   uGlowColor: { value: new THREE.Color(1, 0.93, 0.7) },
+  /** Which 2 m tiles have a floor on them. */
+  uBuilt: { value: floorMask() },
+}
+function floorMask() {
+  const t = new THREE.DataTexture(new Uint8Array(128 * 128), 128, 128, THREE.RedFormat)
+  t.needsUpdate = true
+  return t
+}
+/** Clears plants away from under what is built. */
+export function markFloors(tiles: Iterable<string>) {
+  const t = U.uBuilt.value
+  const d = t.image.data as Uint8Array
+  d.fill(0)
+  for (const k of tiles) {
+    const [x, z] = k.split(',').map(Number)
+    d[(z + 64) * 128 + x + 64] = 255
+  }
+  t.needsUpdate = true
 }
 
 THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
@@ -66,6 +84,8 @@ export interface StyleOptions {
   sway?: boolean
   /** Has per-instance shake and glow (aFx: time of last knock, glow, fade). */
   fx?: boolean
+  /** Is not drawn where a floor has been laid. */
+  clear?: boolean
   /** Opens up where it would hide the player. */
   hole?: boolean
   rim?: number
@@ -88,7 +108,7 @@ float bayer4( vec2 p ) {
 }`
 
 export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}): T {
-  const flags = [o.sway && 'STYLE_SWAY', o.fx && 'STYLE_FX', o.hole && 'STYLE_HOLE'].filter(Boolean) as string[]
+  const flags = [o.sway && 'STYLE_SWAY', o.fx && 'STYLE_FX', o.hole && 'STYLE_HOLE', o.clear && 'STYLE_CLEAR'].filter(Boolean) as string[]
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U, o.uniforms ?? {})
     const defs = flags.map((f) => `#define ${f}\n`).join('')
@@ -100,6 +120,9 @@ export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}):
         varying float vLeaf;
         #ifdef STYLE_SWAY
           attribute float aSway;
+        #endif
+        #ifdef STYLE_CLEAR
+          uniform sampler2D uBuilt;
         #endif
         #ifdef STYLE_FX
           attribute vec3 aFx;
@@ -114,6 +137,9 @@ export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}):
           styled = instanceMatrix * styled;
         #endif
         styled = modelMatrix * styled;
+        #ifdef STYLE_CLEAR
+          styled.y -= 60.0 * step( 0.5, textureLod( uBuilt, ( instanceMatrix[ 3 ].xz + 128.0 ) / 256.0, 0.0 ).r );
+        #endif
         vLeaf = 0.0;
         #ifdef STYLE_SWAY
           vLeaf = clamp( aSway * 4.0, 0.0, 1.0 );

@@ -69,7 +69,6 @@ export interface Host {
 const SLOTS_LEFT: GearSlot[] = ['head', 'body', 'hand']
 const SLOTS_RIGHT: GearSlot[] = ['back', 'pack']
 const fmt = (v: number) => (Math.abs(v) < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString())
-const GROUPS = [...new Set(RECIPES.map((r) => r.group))]
 
 export interface BuildState {
   on: boolean
@@ -100,7 +99,7 @@ export class UI {
   private sayEl: HTMLElement | null = null
   private readonly map: MapPainter
   private sig = ''
-  private readonly el = {} as Record<'who' | 'base' | 'hp' | 'food' | 'hpT' | 'foodT' | 'belt' | 'menu' | 'mini' | 'log' | 'news' | 'hint' | 'veil' | 'flash' | 'time', HTMLElement>
+  private readonly el = {} as Record<'base' | 'hp' | 'food' | 'hpT' | 'foodT' | 'belt' | 'menu' | 'mini' | 'log' | 'news' | 'hint' | 'veil' | 'flash' | 'time', HTMLElement>
   private miniC!: HTMLCanvasElement
   private miniDue = 0
   private newsTimer = 0
@@ -128,7 +127,6 @@ export class UI {
       this.menuBtns.set(id, b)
       return b
     }
-    e.who = h('div', { id: 'who' }, h('b'), h('span'))
     e.hp = h('span')
     e.food = h('span')
     e.hpT = h('em', { class: 'num' })
@@ -151,7 +149,7 @@ export class UI {
     e.veil = h('div', { id: 'veil' })
     e.flash = h('div', { id: 'flash' })
     const roll = h('button', { id: 'rollbtn', onpointerdown: (ev: Event) => { ev.preventDefault(); this.onRoll() } }, '구르기')
-    this.hud.append(e.flash, e.who, e.log, e.base, e.menu, e.mini, e.news, e.hint, roll, e.veil)
+    this.hud.append(e.flash, e.log, e.base, e.menu, e.mini, e.news, e.hint, roll, e.veil)
   }
   show(on: boolean) {
     document.getElementById('app')!.classList.toggle('quiet', !on)
@@ -215,9 +213,6 @@ export class UI {
     return s
   }
   private redraw() {
-    const { me } = this.host
-    this.el.who.children[0].textContent = me.name
-    this.el.who.children[1].textContent = titleOf(me.skills)
     if (this.win) this.drawWin()
     if (this.build.on) this.drawBuild()
   }
@@ -233,9 +228,9 @@ export class UI {
     if (o.key) {
       const had = [...box.children].find((c) => (c as HTMLElement).dataset.key === o.key && !c.classList.contains('old')) as HTMLElement | undefined
       if (had) {
-        const n = Number(had.dataset.n) + (o.n ?? 1)
+        const n = Number(had.dataset.n) + (o.n ?? 0)
         had.dataset.n = String(n)
-        had.querySelector('span')!.textContent = `${text} ${n}`
+        had.querySelector('span')!.textContent = o.n === undefined ? text : `${text} ${n}`
         box.append(had)
         this.fade(had)
         return
@@ -616,13 +611,13 @@ export class UI {
     const slot = item(out.id).slot
     const worn = slot ? me.gear[slot] : null
     this.shell('만들기',
-      GROUPS.map((g) => h('div', { class: 'recipes', role: 'group', 'aria-label': g }, RECIPES.filter((q) => q.group === g).map((q) => {
+      h('div', { class: 'recipes', role: 'group', 'aria-label': '만들 것' }, RECIPES.map((q) => {
         const pk = this.choose(q)
         const can = (!q.station || here.has(q.station)) && this.enough(q, pk)
         const o = this.outcome(q, pk)
         const name = q.id === 'dye' ? '염료' : q.id === 'leather' ? '가죽옷' : item(q.out).name
         return h('button', { 'aria-pressed': String(q === r), class: can ? '' : 'cannot', onclick: () => { this.recipe = q; sound.tick(); this.sig = '' } }, h('img', { src: icons.item(o), alt: '' }), name)
-      }))),
+      })),
       h('div', { class: 'make' },
         h('div', { class: 'top' }, h('img', { src: icons.item(out), alt: '' }), h('div', null, h('h3', null, nameOf(out)), this.statLine(statsOf(out), worn ? statsOf(worn) : undefined), h('p', { class: 'empty' }, item(out.id).desc))),
         r.slots.map((sl, k) => {

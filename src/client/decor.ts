@@ -8,6 +8,7 @@ import { C, Geo, lum, mix, type V3 } from './geo.ts'
 import { stonePaint, stonePoints } from './flora.ts'
 import { lambert, stylize, U } from './style.ts'
 import { soilAt, type Ground } from './ground.ts'
+import { bindweed, litter, rosette, seaweed, twigs, wreck } from './beach.ts'
 
 const span = (r: Rng, a: number, b: number) => a + (b - a) * r()
 const _m = new THREE.Matrix4()
@@ -45,6 +46,8 @@ export class Decor {
     this.grass(t, ground, grassiness)
     this.cliffs(t)
     this.shore(t)
+    this.small(t, grassiness)
+    this.group.add(wreck(t))
     this.fall = this.waterfall(t)
     this.runes = this.ruins(t)
     this.bake()
@@ -117,7 +120,7 @@ export class Decor {
       return g
     }
     const mat = stylize(lambert({ side: THREE.DoubleSide }), {
-      sway: true, rim: 0, key: 'grass', uniforms: { uPaint: { value: ground.painting.texture }, uFeet },
+      sway: true, clear: true, rim: 0, key: 'grass', uniforms: { uPaint: { value: ground.painting.texture }, uFeet },
       edit: (s) => {
         s.vertexShader = s.vertexShader
           .replace('#include <common>', `#include <common>
@@ -136,14 +139,14 @@ export class Decor {
     })
     const short = this.bunch(tuft(8, 0.1, 0.23, 0.031, 0.2, 0.7), mat, false)
     const tall = this.bunch(tuft(10, 0.2, 0.42, 0.036, 0.17, 0.6), mat, false)
-    const daisies = [[C(0xffffff), C(0xf6c945)], [C(0xffe9a8), C(0xe08a3c)], [C(0xf3c6e0), C(0xf6dc7a)]].map(([petal, eye]) => this.bunch(this.daisy(petal, eye), stylize(lambert({ side: THREE.DoubleSide }), { sway: true, rim: 0 }), false))
+    const daisies = [[C(0xffffff), C(0xf6c945)], [C(0xffe9a8), C(0xe08a3c)], [C(0xf3c6e0), C(0xf6dc7a)]].map(([petal, eye]) => this.bunch(this.daisy(petal, eye), stylize(lambert({ side: THREE.DoubleSide }), { sway: true, clear: true, rim: 0 }), false))
     const gravel = [0, 1].map((v) => {
       const g = new Geo()
       for (let i = 0; i < 4; i++) {
         const s = span(rng, 0.04, 0.095)
         g.hull(stonePoints(rng, [s, s * 0.6, s * 0.9], 9, 0.85).map((p) => [p[0] + Math.cos(i * 1.7 + v) * 0.22 * (i ? 1 : 0), p[1] + s * 0.3, p[2] + Math.sin(i * 1.7 + v) * 0.2 * (i ? 1 : 0)]), stonePaint(i % 2 ? 0xb9ae98 : 0xa39c8e))
       }
-      return this.bunch(g, stylize(lambert(), { rim: 0.2 }))
+      return this.bunch(g, stylize(lambert(), { clear: true, rim: 0.2 }))
     })
     for (let i = 0; i < 118000 * amount; i++) {
       const x = span(rng, -106, 106)
@@ -261,8 +264,8 @@ export class Decor {
 
   private shore(t: Terrain) {
     const rng = this.rng
-    const sway = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, rim: 0.2 })
-    const hard = stylize(lambert(), { rim: 0.4 })
+    const sway = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, clear: true, rim: 0.2 })
+    const hard = stylize(lambert(), { clear: true, rim: 0.4 })
     // Reeds.
     const reeds = [0, 1].map(() => {
       const g = new Geo()
@@ -357,6 +360,44 @@ export class Decor {
       const b = t.biome(x, z)
       if (b === 'beach' && h > 0.05 && h < 0.7 && rng() < 0.09) this.put(rng() < 0.7 ? shells : stars, x, z, place(x, h, z, rng() * 6.28, span(rng, 0.7, 1.3)))
       if ((b === 'oak' || b === 'pine') && t.trailAt(x, z) > 2 && noise2(x * 0.12, z * 0.12, 81) > 0.05 && rng() < 0.42 && t.slope(x, z) < 0.6) this.put(ferns, x, z, place(x, h, z, rng() * 6.28, span(rng, 0.8, 1.5)))
+    }
+  }
+
+  /** Little things that keep the ground from looking swept. */
+  private small(t: Terrain, amount: number) {
+    const rng = mulberry(808)
+    const leaf = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, clear: true, rim: 0.1 })
+    const flat = stylize(lambert({ side: THREE.DoubleSide }), { clear: true, rim: 0.1 })
+    const weeds = [rosette(1, 0x5f9444, 0x8db855), rosette(2, 0x4f8a4c, 0x7fae5e), rosette(3, 0x86a34a, 0xb0c264)].map((g) => this.bunch(g, leaf, false))
+    const vines = [bindweed(4), bindweed(5)].map((g) => this.bunch(g, leaf, false))
+    const wrack = [seaweed(6), seaweed(7)].map((g) => this.bunch(g, flat, false))
+    const sticks = [twigs(8), twigs(9)].map((g) => this.bunch(g, stylize(lambert(), { clear: true, rim: 0.2 })))
+    const gold = this.bunch(litter(10, [0xe3b83f, 0xd19a35, 0xb8bf4e]), flat, false)
+    const brown = this.bunch(litter(11, [0x9a7440, 0xb58a4a, 0x7f8a45]), flat, false)
+    const needles = this.bunch(litter(12, [0x8a6a44, 0x6f7f4c, 0xa07c50]), flat, false)
+    for (let i = 0; i < 30000 * amount; i++) {
+      const x = span(rng, -106, 106)
+      const z = span(rng, -106, 106)
+      const h = t.h(x, z)
+      if (h < 0.03 || t.slope(x, z) > 0.7) continue
+      const b = t.biome(x, z)
+      const v = i % 2
+      const turn = rng() * 6.283
+      const roll = rng()
+      if (b === 'beach') {
+        const patch = noise2(x * 0.13, z * 0.13, 121)
+        if (h > 0.42 && patch > 0.1 && roll < 0.42) this.put(vines[v], x, z, place(x, h, z, turn, span(rng, 0.9, 1.5)))
+        else if (h > 0.1 && h < 0.24 && noise2(x * 0.2, z * 0.2, 122) > -0.1 && roll < 0.55) this.put(wrack[v], x, z, place(x, h, z, turn, span(rng, 0.7, 1.4)))
+        else if (roll > 0.94) this.put(sticks[v], x, z, place(x, h, z, turn, span(rng, 0.7, 1.3)))
+        continue
+      }
+      if (t.trailAt(x, z) < 1.7) continue
+      if (b === 'meadow' || b === 'birch') {
+        if (noise2(x * 0.1, z * 0.1, 123) > 0 && roll < 0.36) this.put(weeds[i % 3], x, z, place(x, h, z, turn, span(rng, 0.8, 1.5)))
+      }
+      if (b === 'birch' && roll > 0.6) this.put(gold, x, z, place(x, h, z, turn, span(rng, 0.8, 1.3)))
+      if (b === 'oak' && roll > 0.55) this.put(brown, x, z, place(x, h, z, turn, span(rng, 0.8, 1.3)))
+      if (b === 'pine' && roll > 0.7) this.put(needles, x, z, place(x, h, z, turn, span(rng, 0.8, 1.3)))
     }
   }
 

@@ -1,7 +1,7 @@
 // The world's rules. No drawing here, so the same code can run on a server later.
 
 import { clamp, lerp, mulberry, range, segDist, smoothstep, type Rng } from './rng.ts'
-import { HALF, HUT, RUINS, RUIN_STONES, SIZE, SPAWN, Terrain } from './terrain.ts'
+import { HALF, HUT, OLD_THINGS, RUINS, SIZE, SPAWN, Terrain } from './terrain.ts'
 import { makeNode, populate, type Node } from './populate.ts'
 import { clear, findPath, type Ground } from './path.ts'
 import {
@@ -15,7 +15,7 @@ export type { Animal, Keeper } from './animals.ts'
 
 /** Real seconds for one day on the island. */
 export const DAY_SECONDS = 840
-export const BAG_SLOTS = 20
+export const BAG_SLOTS = 24
 export const STACK_MAX = 99
 const RUN = 5.4
 
@@ -155,11 +155,7 @@ export class World implements Ground {
   private tideWas = 0
   private clock = 0
   /** Old stones that never move. */
-  private readonly stones = [
-    ...RUIN_STONES.map((s) => ({ x: s.x, z: s.z, r: s.fallen ? 0.8 : 0.62 })),
-    { x: RUINS.x - 1.65, z: RUINS.z - 8.6, r: 0.6 },
-    { x: RUINS.x + 1.65, z: RUINS.z - 8.6, r: 0.6 },
-  ]
+  private readonly stones = OLD_THINGS.map(([x, z, r]) => ({ x, z, r }))
 
   constructor(seed = 7) {
     this.terrain = new Terrain(seed)
@@ -1253,7 +1249,7 @@ export class World implements Ground {
       if (old) this.remove(old, p)
     }
     const s: Struct = { id: this.nextId++, piece, mat, x: at.x, y: at.y, z: at.z, r: at.r, tx: at.tx, tz: at.tz, paid: bill, born: this.clock }
-    if (piece === 'chest') s.box = Array(16).fill(null)
+    if (piece === 'chest') s.box = Array(BAG_SLOTS).fill(null)
     this.addStruct(s)
     this.emit({ t: 'built', id: s.id, piece, x: s.x, y: s.y, z: s.z })
     this.gain(p, 'build', PIECES[piece].layer === 'prop' ? 1.4 : 0.8)
@@ -1337,7 +1333,7 @@ export class World implements Ground {
         paid: this.bill(piece, mat), born: -99,
       }
       if (layer === 'roof') s.y = y + 2.5
-      if (piece === 'chest') s.box = Array(16).fill(null)
+      if (piece === 'chest') s.box = Array(BAG_SLOTS).fill(null)
       this.addStruct(s)
       return s
     }
