@@ -15,7 +15,7 @@ import type { Animal, Player, World } from './world.ts'
 export type ArtId =
   // The hand.
   | 'cutIn' | 'parry' | 'moonfall' | 'twice' | 'shadow' | 'petals' | 'shove' | 'tremor' | 'rift' | 'pierce' | 'harpoon' | 'gallop'
-  | 'chop' | 'boomerang' | 'whirl' | 'fan' | 'hopShot' | 'arrowRain' | 'orb' | 'ripple' | 'firePillar' | 'iceField' | 'lightning' | 'soulWalk' | 'meteor'
+  | 'chop' | 'boomerang' | 'whirl' | 'fan' | 'hopShot' | 'arrowRain' | 'orb' | 'ripple' | 'firePillar' | 'iceField' | 'lightning' | 'soulWalk' | 'meteor' | 'haze' | 'sunrise'
   | 'jabs' | 'kick' | 'grit' | 'torchSwing' | 'scatter' | 'flare'
   // What one wears.
   | 'breathe' | 'hide' | 'lightFeet' | 'beastBlood' | 'brace' | 'drink' | 'deftHands' | 'howlMask' | 'resolve' | 'glide'
@@ -25,6 +25,7 @@ export type ArtId =
   // Those across the sea.
   | 'talons' | 'pincer' | 'sting' | 'dive' | 'gulp' | 'spit' | 'sandBreath' | 'tusks' | 'trample' | 'stampede' | 'lunge'
   | 'snowball' | 'crush' | 'frostBreath' | 'iceRain' | 'leapCrush' | 'whiteout'
+  | 'rootSnare' | 'rootLine' | 'trunkSlam' | 'hornSweep' | 'sunCharge' | 'sunfall' | 'daybreak' | 'noon'
   // Ships.
   | 'whaler' | 'fullSail' | 'firepots' | 'paddle' | 'spray' | 'surge' | 'fluke'
 
@@ -243,6 +244,14 @@ export const ARTS: Record<ArtId, Art> = {
   meteor: {
     name: '별똥별', text: '하늘에서 별을 끌어내립니다. 떨어지는 데 시간이 걸리지만, 그 자리에 남는 것은 없습니다.', cd: 20, aim: 'spot', range: 13, len: 0.95, bar: 0.55, use: [3, 12], tone: 'star',
     steps: [[0.55, (w, b, c) => { mark(w, b, 'disc', c.x, c.z, 0, 4.4, 0, 1.15); zone(w, b, 'fall', c.x, c.z, { r: 4.4, life: 1.15, mul: 4.4, el: 'star', blow: { kind: 'star', air: 0.9, push: 2.2, stop: true } }) }]],
+  },
+  haze: {
+    name: '달안개', text: '정한 자리에 달빛 어린 안개를 깝니다. 우리 편은 그 안에서 숨을 고르고 눈에 띄지 않으며, 상대는 느려지고 기운이 빠집니다.', cd: 18, aim: 'spot', range: 10.5, len: 0.7, bar: 0.4, use: [0, 9], when: 'hurt', tone: 'moon',
+    steps: [[0.4, (w, b, c) => { fx(w, b, 'nova', { x: c.x, z: c.z, r: 4.8, el: 'moon' }); zone(w, b, 'haze', c.x, c.z, { r: 4.8, life: 6.5, tick: 0.5, mul: 0.2, el: 'moon', blow: { kind: 'moon', slow: [0.35, 0.9], push: 0 } }) }]],
+  },
+  sunrise: {
+    name: '해맞이', text: '정한 자리에서 작은 해가 떠오릅니다. 높이 뜰수록 넓고 뜨겁게 비춥니다. 숨은 것이 드러납니다.', cd: 18, aim: 'spot', range: 11, len: 0.8, bar: 0.5, use: [2, 11], tone: 'sun',
+    steps: [[0.5, (w, b, c) => { fx(w, b, 'nova', { x: c.x, z: c.z, r: 3, el: 'sun' }); zone(w, b, 'sun', c.x, c.z, { r: 4.4, life: 3.8, tick: 0.4, mul: 0.4, el: 'sun', blow: { kind: 'sun', push: 0.05 } }) }]],
   },
   // ------------------------------------------------------------------ hands and torch
   jabs: {
@@ -512,6 +521,49 @@ export const ARTS: Record<ArtId, Art> = {
     name: '눈보라', text: '', cd: 24, aim: 'self', len: 2, bar: 1.4, rest: 0.4, use: [0, 16], when: 'hurt', tone: 'frost',
     steps: [[1.4, (w, b) => { w.emit({ t: 'cry', sp: (b as Animal).sp, x: b.x, z: b.z, mood: 'call' }); fx(w, b, 'nova', { r: 9, el: 'frost' }); zone(w, b, 'wave', b.x, b.z, { r: 14, life: 1.1, v: 13, mul: 0.6, el: 'frost', blow: { kind: 'frost', slow: [0.45, 4], stop: true, push: 1 } }); put(w, b, 'might', 14, 0.25) }]],
   },
+  // ----------------------------------------------------------------- the island in the mist
+  rootSnare: {
+    name: '옭아매기', text: '', cd: 8, aim: 'spot', range: 9, len: 1.6, rest: 0.7, use: [0, 9], tone: 'life',
+    start: (w, b, c) => { mark(w, b, 'disc', c.x, c.z, 0, 2.5, 0, 0.95); fx(w, b, 'rumble', { x: c.x, z: c.z, r: 2.5, time: 0.95 }) },
+    steps: [[0.95, (w, b, c) => { fx(w, b, 'snare', { x: c.x, z: c.z, r: 2.5, time: 1.7 }); disc(w, b, c.x, c.z, 2.5, 0.7, { root: 1.7, push: 0, stop: true }) }]],
+  },
+  rootLine: {
+    name: '뿌리 뻗기', text: '', cd: 5, aim: 'way', len: 1.6, rest: 0.7, use: [2.6, 11], tone: 'life',
+    start: (w, b, c) => mark(w, b, 'line', ...ahead({ x: b.x, z: b.z, dir: c.dir }, 0.8), c.dir, 11, 1.9, 0.85),
+    steps: [[0.85, (w, b, c) => { fx(w, b, 'roots', { ...at(ahead({ x: b.x, z: b.z, dir: c.dir }, 0.8)), dir: c.dir, r: 11, time: 0.5 }); zone(w, b, 'quake', ...ahead({ x: b.x, z: b.z, dir: c.dir }, 0.8), { r: 11, w: 1.9, v: 22, life: 0.55, dir: c.dir, mul: 1, blow: { kind: 'big', air: 0.5, stop: true } }) }]],
+  },
+  trunkSlam: {
+    name: '몸통 찍기', text: '', cd: 2.6, aim: 'way', len: 1.35, rest: 0.6, use: [0, 3.6], tone: 'earth',
+    start: (w, b, c) => mark(w, b, 'disc', ...ahead({ x: b.x, z: b.z, dir: c.dir }, 1.5), 0, 2.9, 0, 0.75),
+    steps: [[0.75, (w, b) => { const [x, z] = ahead(b, 1.5); fx(w, b, 'slam', { x, z, r: 2.9 }); disc(w, b, x, z, 2.9, 1.1, { push: 1.8, kind: 'big' }) }]],
+  },
+  hornSweep: {
+    name: '뿔 쓸기', text: '', cd: 2.4, aim: 'way', len: 1.25, rest: 0.45, use: [0, 4.4], tone: 'gold',
+    start: (w, b, c) => mark(w, b, 'cone', b.x, b.z, c.dir, 5.2, 1.2, 0.68),
+    steps: [[0.68, (w, b) => { stroke(w, b, 5.2, 1.2, 1, { push: 3.2, el: 'sun', kind: 'sun' }, 7) }]],
+  },
+  sunCharge: {
+    name: '빛살 돌진', text: '', cd: 7.5, aim: 'way', len: 1.95, rest: 0.8, use: [5, 16], tone: 'gold',
+    start: (w, b, c) => mark(w, b, 'line', b.x, b.z, c.dir, 17, 2.7, 1),
+    flow: (_w, _b, c) => rush(c, 1, 1.8, 15.5),
+    // Where it has run the ground still burns with light.
+    steps: [[1, (w, b) => { w.emit({ t: 'cry', sp: (b as Animal).sp, x: b.x, z: b.z, mood: 'attack' }); fx(w, b, 'dash', { time: 0.8, n: 2 }) }], ...sweepSteps(1.02, 1.8, 9, (w, b, c) => {
+      bump(w, b, c, 1.4, 1.35, { air: 0.6, push: 2.6, kind: 'big' })
+      if (c.n++ % 2) zone(w, b, 'fire', b.x, b.z, { r: 1.7, life: 3.4, tick: 0.5, mul: 0.22, el: 'sun', blow: { kind: 'sun', push: 0 } })
+    })],
+  },
+  sunfall: {
+    name: '햇살비', text: '', cd: 11, aim: 'self', len: 1.95, bar: 0.8, rest: 0.5, use: [3, 20], tone: 'gold',
+    steps: [0.8, 1.15, 1.5].map((t): [number, (w: World, b: Body, c: Cast) => void] => [t, (w, b) => scatterAt(w, b, 4, 5.5, (x, z) => { mark(w, b, 'disc', x, z, 0, 2.1, 0, 1); zone(w, b, 'fall', x, z, { r: 2.1, life: 1, mul: 0.8, el: 'sun', blow: { kind: 'sun', push: 0.8, stop: true } }) })]),
+  },
+  daybreak: {
+    name: '해돋이', text: '', cd: 16, aim: 'self', len: 2.5, bar: 1.4, rest: 0.8, use: [0, 13], tone: 'gold',
+    steps: [1.4, 2].map((t): [number, (w: World, b: Body, c: Cast) => void] => [t, (w, b) => { fx(w, b, 'nova', { r: 9, el: 'sun' }); zone(w, b, 'wave', b.x, b.z, { r: 14, life: 1.25, v: 11.5, mul: 0.75, el: 'sun', blow: { kind: 'sun', push: 1.6, stop: true, weak: [0.2, 4] } }) }]),
+  },
+  noon: {
+    name: '한낮', text: '', cd: 28, aim: 'self', len: 7.2, bar: 1.2, rest: 1.1, use: [0, 14], when: 'hurt', tone: 'gold',
+    steps: [[1.2, (w, b) => { w.emit({ t: 'cry', sp: (b as Animal).sp, x: b.x, z: b.z, mood: 'call' }); zone(w, b, 'beams', b.x, b.z, { r: 13, w: 4, v: w.rng() < 0.5 ? 0.5 : -0.5, life: 5.6, tick: 0.4, mul: 0.5, el: 'sun', blow: { kind: 'sun', push: 0.2 } }) }]],
+  },
   // ------------------------------------------------------------------------ at sea
   lunge: {
     name: '물어뜯기', text: '', cd: 3.4, aim: 'way', len: 1.2, rest: 1.7, use: [0, 6.4], tone: 'blood',
@@ -577,7 +629,7 @@ const HAND: Partial<Record<ItemId, [ArtId, ArtId, ArtId]>> = {
   torch: ['torchSwing', 'scatter', 'flare'],
 }
 const FISTS: [ArtId, ArtId, ArtId] = ['jabs', 'kick', 'grit']
-const CALLS: Record<Element, ArtId> = { fire: 'firePillar', frost: 'iceField', storm: 'lightning', soul: 'soulWalk', star: 'meteor' }
+const CALLS: Record<Element, ArtId> = { fire: 'firePillar', frost: 'iceField', storm: 'lightning', soul: 'soulWalk', star: 'meteor', moon: 'haze', sun: 'sunrise' }
 const WORN: Partial<Record<ItemId, ArtId>> = {
   grass: 'hide', leather: 'lightFeet', fur: 'beastBlood', plate: 'brace', hat: 'drink', hood: 'deftHands', skull: 'howlMask', helm: 'resolve', cape: 'glide',
 }
@@ -606,7 +658,7 @@ export const SIGNS: Partial<Record<ArtId, ['disc' | 'cone' | 'line', number, num
   shove: ['cone', 3.4, 1.05, 'self', 0.27], tremor: ['disc', 5.2, 0, 'ahead', 0.42], rift: ['line', 10.5, 2.5, 'ahead', 0.56],
   harpoon: ['line', 11, 0.9, 'self', 0.3], gallop: ['line', 12, 1.8, 'self', 0.2], chop: ['cone', 2.9, 1.15, 'self', 0.22], whirl: ['disc', 3, 0, 'self', 0.2],
   fan: ['cone', 10, 0.32, 'self', 0.3], arrowRain: ['disc', 3.5, 0, 'spot', 0.8], ripple: ['disc', 4.6, 0, 'self', 0.15],
-  firePillar: ['disc', 2.6, 0, 'spot', 0.5], iceField: ['disc', 3.7, 0, 'spot', 0.45], lightning: ['disc', 4.6, 0, 'spot', 0.5],
+  firePillar: ['disc', 2.6, 0, 'spot', 0.5], iceField: ['disc', 3.7, 0, 'spot', 0.45], lightning: ['disc', 4.6, 0, 'spot', 0.5], haze: ['disc', 4.8, 0, 'spot', 0.4], sunrise: ['disc', 4.4, 0, 'spot', 0.5],
 }
 /** How much life someone is missing, 0 to 1. */
 export const wounded = (b: Body) => 1 - b.hp / maxHp(b)

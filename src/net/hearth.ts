@@ -82,7 +82,7 @@ interface Guest {
 /** Happenings that matter only to whoever they happen to. */
 const PRIVATE = new Set<Ev['t']>(['gain', 'skill', 'title', 'say', 'made', 'died', 'woke', 'place', 'read', 'open', 'ate', 'dyed', 'talk', 'pocket', 'feel', 'crime', 'fled', 'truce', 'deal', 'task', 'done', 'join', 'cross', 'dice', 'meet'])
 /** Happenings everybody hears of. */
-const PUBLIC = new Set<Ev['t']>(['dawn', 'tide', 'march', 'bell', 'news', 'pin', 'came', 'boss', 'personGone', 'animalGone', 'unmark'])
+const PUBLIC = new Set<Ev['t']>(['dawn', 'tide', 'march', 'bell', 'news', 'pin', 'came', 'boss', 'personGone', 'animalGone', 'unmark', 'gloom'])
 /** Metres at which something is still seen or heard. */
 const EAR = 75
 
@@ -441,7 +441,7 @@ export class Hearth {
     }
     const { whale } = w
     const all = this.things.news({
-      r: w.raid?.st ?? 0, p: w.plot, f: w.foul ?? -1, y: w.parley ? { ...w.parley, from: round(w.parley.from), until: round(w.parley.until) } : 0,
+      r: w.raid?.st ?? 0, p: w.plot, f: w.foul ?? -1, y: w.parley ? { ...w.parley, from: round(w.parley.from), until: round(w.parley.until) } : 0, G: w.door ?? 0, D: round(w.gloom, 1000),
       w: { up: round(whale.up, 20), sore: round(whale.sore), calm: round(whale.calm), f: Object.fromEntries(real.filter((id) => whale.friends[id]).map((id) => [id, whale.friends[id]])) },
     })
     if (all) out(['w', all])
@@ -473,6 +473,8 @@ export class Hearth {
   private worth(e: Ev, views: Player[]): boolean {
     const { w } = this
     if (e.t === 'land') return false
+    // Who has gone through a door is somewhere else by now.
+    if (e.t === 'gate') return views.some((v) => v.id === e.by || Math.min(Math.hypot(v.x - e.x, v.z - e.z), Math.hypot(v.x - e.tx, v.z - e.tz)) < EAR)
     if (PRIVATE.has(e.t)) return 'by' in e && views.some((v) => v.id === e.by)
     if (e.t === 'news' && e.to) return views.some((v) => v.id === e.to)
     if (PUBLIC.has(e.t)) return true

@@ -467,6 +467,7 @@ export const LOOT: NodeKind[] = ['crate', 'frozenCrate', 'barrel', 'flotsam', 's
 export type Species =
   | 'rabbit' | 'deer' | 'boar' | 'wolf' | 'moose' | 'bear' | 'golem' | 'sprite'
   | 'runner' | 'scorpion' | 'worm' | 'mammoth' | 'frostwolf' | 'seal' | 'giant' | 'shark'
+  | 'lurker' | 'fox' | 'hart' | 'hare'
 export interface SpeciesDef {
   name: string
   hp: number
@@ -512,6 +513,10 @@ export const SPECIES: Record<Species, SpeciesDef> = {
   seal: { name: '바다표범', hp: 70, speed: 3.4, dmg: 0, radius: 0.5, tall: 0.8, cap: 8, floor: 4, land: 'snow', home: ['beach'], drops: [{ id: 'meat', n: [2, 3] }, { id: 'hideSeal', n: [2, 2] }] },
   giant: { name: '흰거인', hp: 1900, speed: 3.6, dmg: 24, radius: 1.25, tall: 4.2, cap: 0, floor: 0, land: 'snow', home: [], armor: 12, mass: 1, fierce: true, boss: true, drops: [{ id: 'frostHeart', n: [2, 3] }, { id: 'frostIron', n: [4, 6] }, { id: 'crystal', n: [2, 4] }] },
   shark: { name: '상어', hp: 150, speed: 7.4, dmg: 17, radius: 0.75, tall: 0.9, cap: 0, floor: 0, land: 'sea', home: ['sea'], armor: 4, mass: 0.5, fierce: true, drops: [{ id: 'hideShark', n: [2, 3] }, { id: 'sharkTooth', n: [1, 3] }, { id: 'meat', n: [2, 4] }] },
+  lurker: { name: '등걸아비', hp: 230, speed: 4.1, dmg: 18, radius: 0.95, tall: 1.7, cap: 6, floor: 6, land: 'mist', home: ['stumps', 'dusk'], armor: 8, mass: 0.85, fierce: true, drops: [{ id: 'heartwood', n: [1, 2] }, { id: 'duskwood', n: [3, 4] }, { id: 'glowcap', n: [1, 2] }] },
+  fox: { name: '불꼬리', hp: 46, speed: 8.4, dmg: 0, radius: 0.35, tall: 0.95, cap: 3, floor: 3, land: 'mist', home: ['glow', 'dusk'], likes: ['nut', 'meat'], drops: [{ id: 'hideFox', n: [1, 2] }, { id: 'meat', n: [1, 1] }] },
+  hart: { name: '해뿔', hp: 2100, speed: 7.4, dmg: 24, radius: 1.05, tall: 3.6, cap: 0, floor: 0, land: 'mist', home: [], armor: 9, mass: 1, boss: true, drops: [{ id: 'sunhorn', n: [3, 4] }, { id: 'meat', n: [5, 7] }] },
+  hare: { name: '달토끼', hp: 14, speed: 6.8, dmg: 0, radius: 0.25, tall: 0.55, cap: 10, floor: 5, land: 'mist', home: ['glow', 'dusk', 'dawn'], likes: ['glowcap', 'nut'], drops: [{ id: 'meat', n: [1, 1] }, { id: 'hideRabbit', n: [1, 1] }] },
 }
 
 export interface Note {
@@ -532,6 +537,15 @@ export const NOTES: Note[] = [
   { id: 'n7', title: '광부의 메모', x: 42, z: -54, text: '검은 유리 같은 돌은 무엇보다 날카롭다. 붉은 줄이 든 바위는 화덕에 녹이면 단단해진다.\n\n좋은 것은 늘 높은 곳에 있다.' },
   { id: 'n8', title: '모래에 묻힌 편지', x: -22, z: 74, text: '어젯밤 나는 분명히 죽었다. 그런데 해변에서 다시 눈을 떴다.\n\n손에 익은 기술도, 입고 있던 옷도 그대로였다. 가방만 없었다. 쓰러진 자리에 푸른 빛이 남아 있다. 되찾으러 간다.' },
 ]
+/** What those left behind who have been on the island in the mist. Places count from its middle. */
+export const MIST_NOTES: Note[] = [
+  { id: 'm1', title: '선돌에 새긴 글', x: -13.5, z: -27.5, text: '사람들은 해가 바다에서 뜬다고 한다. 나는 보았다. 해는 뿔 사이에서 뜬다.\n\n보고 싶거든 해보다 먼저 와서, 손에 아무것도 쥐지 말고 가만히 서 있어라.' },
+  { id: 'm2', title: '숫자가 적힌 껍질', x: -31, z: 31, text: '그루터기를 셌다. 어제는 열하나, 오늘은 열둘.\n\n등을 돌린 채 세지 말 것. 불을 끄고 세지 말 것. 한 번에 세지 못했으면 그냥 갈 것.' },
+  { id: 'm3', title: '가지에 묶인 쪽지', x: 60, z: 33.5, text: '들어온 문으로 나가려 하지 마라. 나는 그 문을 아홉 번 지났고 아홉 번 다 이 숲이었다.\n\n아무도 걸어 나오지 않는 문이 하나 있다. 밤이면 거기서 솔바람 냄새가 난다.' },
+  { id: 'm4', title: '못가의 편지', x: 17.5, z: 11, text: '낮에는 꽃이 없다. 밤에는 꽃밭이다.\n\n그 꽃으로 물들인 옷을 입고 돌아갔더니, 다들 문을 열고 나와 등불인 줄 알았다고 했다.' },
+  { id: 'm5', title: '광부의 마지막 장', x: 45.5, z: -45, text: '안개가 바닥에 닿으면 돌이 된다. 그러니 이 골에서 오래 자지 마라.\n\n여우가 앞장서거든 뛰지 말고 따라가 볼 것. 그것은 사람이 무엇을 잃었는지 안다.' },
+]
+export const noteOf = (id: string): Note | undefined => NOTES.find((n) => n.id === id) ?? MIST_NOTES.find((n) => n.id === id)
 /** Bottles that drift in with the dawn tide, from other islands. */
 export const DRIFT_NOTES: string[] = [
   '우리 섬은 온통 눈이다. 거기는 따뜻한가?',

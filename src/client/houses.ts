@@ -832,8 +832,10 @@ export interface Light {
   x: number
   y: number
   z: number
-  kind: 'fire' | 'lamp' | 'furnace' | 'rune'
+  kind: 'fire' | 'lamp' | 'furnace' | 'rune' | 'sun' | 'moon' | 'glow' | 'ember' | 'gate'
   id: number
+  /** How much of its full strength it has, 1 if nothing else is said. */
+  k?: number
 }
 
 const CUT = {

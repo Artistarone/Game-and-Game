@@ -8,6 +8,7 @@ import { horn } from './gear.ts'
 import { ABROAD_FRAMES, buildMammoth, buildRunner, buildScorpion, buildSeal, buildShark } from './herds.ts'
 import { TACK, cloth, saddle, strapRing } from './tack.ts'
 import { buildGiant, buildWorm } from './titans.ts'
+import { SHADE_FRAMES, buildFox, buildHart, buildLurker } from './shades.ts'
 import { buildGolem, buildSprite } from './stones.ts'
 import { C, brushed, curve, mix, ramp, tufts, type Geo, type V3 } from './geo.ts'
 import { LEGS, Skin, eye, facePair, leg, on, ridge, ruff, trunk, type Bone, type Frame } from './skin.ts'
@@ -28,10 +29,12 @@ export const FRAMES: Record<Species | 'keeper', Frame> = {
     at: { fl: [0.33, 0.6, 0.02], flk: [0.41, 0.42, 0.05], fr: [-0.33, 0.6, 0.02], frk: [-0.41, 0.42, 0.05], bl: [0.14, 0.32, 0], blk: [0.16, 0.18, 0.02], br: [-0.14, 0.32, 0], brk: [-0.16, 0.18, 0.02] },
   },
   ...ABROAD_FRAMES,
+  ...SHADE_FRAMES,
   frostwolf: { h: 0.74, half: 0.43, wide: 0.14, knee: 0.38, foot: 0.075, neck: [0, 0.88, 0.5], head: [0, 1.05, 0.76], tail: [0, 0.82, -0.58] },
   keeper: { h: 1.35, half: 1.15, wide: 0.92, knee: 0.7, foot: 0.12, neck: [0, 1.35, 1.55], head: [0, 1.6, 2.35], tail: [0, 1.1, -1.75] },
 }
 const RABBIT = { a: C(0x9c6a48), b: C(0x6f4534), w: C(0xf0e0cc) }
+const HARE = { a: C(0xb7aef0), b: C(0x7f74d0), w: C(0xf6f2ff) }
 const DEER = { a: C(0xb0683a), b: C(0x7c412c), w: C(0xf2e2cc) }
 const BOAR = { a: C(0x5b3f3c), b: C(0x35252c), w: C(0x9a6a4e) }
 const WOLF = { a: C(0x5d566c), b: C(0x322c40), w: C(0xb8aab0) }
@@ -39,11 +42,10 @@ const FROST = { a: C(0xaebce6), b: C(0x6473b4), w: C(0xf3f6ff) }
 const BEAR = { a: C(0x70452f), b: C(0x3d2627), w: C(0xc29263) }
 const MOOSE = { a: C(0x3b323f), b: C(0x241d2a), w: C(0xe6d9d2) }
 
-export const BUILD: Record<Species, (tack?: boolean) => THREE.BufferGeometry> = {
-  rabbit() {
+/** The rabbit, and the pale one that comes out under the moon: longer in the ear, with light in it. */
+function leporine({ a, b, w }: typeof RABBIT, moon = false): THREE.BufferGeometry {
     const s = new Skin()
     const F = FRAMES.rabbit
-    const { a, b, w } = RABBIT
     s.part((_x, _y, z) => ['body', 'neck', smoothstep(0.1, 0.19, z) * 0.7], (g) => {
       trunk(g, [[-0.215, 0.17, 0.045, 0.06], [-0.18, 0.18, 0.095, 0.115], [-0.09, 0.195, 0.125, 0.145], [0.02, 0.195, 0.105, 0.125], [0.11, 0.21, 0.088, 0.112], [0.17, 0.25, 0.062, 0.078]], (i, k) => (k >= 4 ? w : k <= 1 || i === 0 ? b : a))
       ruff(g, [0, 0.215, 0.165], 0.06, 0.07, 0.3, 7, 0.07, 0.024, w, C(0xffffff), 2, [0.3, 0.7], 0.9)
@@ -53,11 +55,15 @@ export const BUILD: Record<Species, (tack?: boolean) => THREE.BufferGeometry> = 
       g.hull([[-0.013, 0.322, 0.283], [0.013, 0.322, 0.283], [0, 0.306, 0.293], [0, 0.32, 0.297]], C(0xc26a6a))
       eye(g, [0.066, 0.35, 0.215], 0.017, 0.015, 0, C(0x3a2018), 0, 1.1)
       for (const k of [-1, 1]) {
-        const tip: V3 = [k * 0.074, 0.6, 0.085]
-        g.hull([[k * 0.016, 0.4, 0.16], [k * 0.056, 0.395, 0.15], [k * 0.034, 0.4, 0.135], [k * 0.026, 0.5, 0.138], [k * 0.082, 0.49, 0.118], [k * 0.056, 0.5, 0.1], tip], (_x, y, _z, _nx, _ny, nz) => ramp(mix(a, b, smoothstep(0.42, 0.6, y)), 0.5 + nz * 0.2))
-        g.face([[k * 0.026, 0.41, 0.1585], [k * 0.05, 0.408, 0.1525], [k * 0.071, 0.49, 0.1255], [k * 0.071, 0.568, 0.0985], [k * 0.036, 0.5, 0.1395]], C(0xd99a86), [k * 0.05, 0.48, 0])
+        const up = moon ? 1.55 : 1
+        const y = (v: number) => 0.4 + (v - 0.4) * up
+        const tip: V3 = [k * 0.074, y(0.6), 0.085]
+        g.hull([[k * 0.016, 0.4, 0.16], [k * 0.056, 0.395, 0.15], [k * 0.034, 0.4, 0.135], [k * 0.026, y(0.5), 0.138], [k * 0.082, y(0.49), 0.118], [k * 0.056, y(0.5), 0.1], tip], (_x, h, _z, _nx, _ny, nz) => ramp(mix(a, b, smoothstep(0.42, y(0.6), h)), 0.5 + nz * 0.2))
+        g.finish(0, moon ? 1 : 0, () => g.face([[k * 0.026, 0.41, 0.1585], [k * 0.05, 0.408, 0.1525], [k * 0.071, y(0.49), 0.1255], [k * 0.071, y(0.568), 0.0985], [k * 0.036, y(0.5), 0.1395]], moon ? C(0x7fe4ff) : C(0xd99a86), [k * 0.05, 0.48, 0]))
       }
     })
+    // A sickle moon on its brow.
+    if (moon) s.part(on('head'), (g) => g.finish(0, 1.2, () => { for (const k of [-1, 1]) g.strand([[0, 0.392, 0.232], [k * 0.026, 0.402, 0.212], [k * 0.03, 0.424, 0.182]], 0.011, C(0xc8f6ff), C(0xffffff), { flat: 0.8, n: 3, root: 1 }) }))
     s.part(on('tail'), (g) => {
       for (const [x, y, z] of [[0, 0.05, -0.045], [0.034, 0.03, -0.035], [-0.034, 0.03, -0.035], [0, 0.0, -0.06], [0.02, 0.055, -0.02], [-0.02, 0.055, -0.02]]) g.strand([[x * 0.3, 0.215, -0.205], [x * 0.8, 0.215 + y * 0.7, -0.21 + z * 0.6], [x * 1.3, 0.215 + y * 1.2, -0.215 + z]], 0.026, ramp(w, 0.45), C(0xffffff), { flat: 0.7, n: 2, root: 0.9 })
     })
@@ -75,7 +81,14 @@ export const BUILD: Record<Species, (tack?: boolean) => THREE.BufferGeometry> = 
     }
     void F
     return s.build()
-  },
+}
+/** `v` is one of several looks, for those that have them. */
+export const BUILD: Record<Species, (tack?: boolean, v?: number) => THREE.BufferGeometry> = {
+  rabbit: () => leporine(RABBIT),
+  hare: () => leporine(HARE, true),
+  fox: () => buildFox(),
+  hart: () => buildHart(),
+  lurker: (_tack, v = 0) => buildLurker(v),
 
   deer() {
     const s = new Skin()

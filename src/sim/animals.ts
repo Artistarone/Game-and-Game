@@ -3,15 +3,16 @@
 import { clamp, range, turn } from './rng.ts'
 import { SPECIES, NODES, type ItemId, type Species } from './data.ts'
 import { KEEPER_ROUTE, RUINS, SPAWN } from './terrain.ts'
-import { HALL, RIBS } from './lands.ts'
+import { DAWN, HALL, MIST_GATES, MIST_SHORE, RIBS } from './lands.ts'
 import { makeNode } from './populate.ts'
 import { ARTS, type ArtId } from './arts.ts'
 import { aura, begin, bound, girth, heal, hostile, isPerson, maxHp, pace, tickAuras, tickCast, type Aura, type Body, type Cast, type Ref } from './fight.ts'
 import { felled, master, stir } from './law.ts'
 import { tickShark } from './sea.ts'
+import { darken, tickFox, tickHart, tickLurker, type Lead } from './mist.ts'
 import { josa, type Player, type World } from './world.ts'
 
-export type AnimalState = 'idle' | 'graze' | 'walk' | 'flee' | 'hunt' | 'eat' | 'chase' | 'cast' | 'recover' | 'rest'
+export type AnimalState = 'idle' | 'graze' | 'walk' | 'flee' | 'hunt' | 'eat' | 'chase' | 'cast' | 'recover' | 'rest' | 'bow'
 
 export interface Animal {
   id: number
@@ -55,6 +56,10 @@ export interface Animal {
   aboard?: number | null
   /** Seconds it stays beneath the sand, where nothing reaches it. */
   under?: number
+  /** Passes for something that does not live. */
+  guise?: boolean
+  /** Shows somebody the way. */
+  lead?: Lead | null
   auras: Aura[]
   cds: Record<string, number>
   cast: Cast | null
@@ -112,7 +117,8 @@ function haunt(w: World, sp: Species, away: number): [number, number] | null {
   return null
 }
 /** Places on the other islands that the fierce ones keep away from. */
-const LANDINGS: [number, number, number][] = [[480 - 93, 130 - 8, 30], [480 + 9, 130 - 6, 30], [480 + RIBS.x, 130 + RIBS.z, 26], [-90 + 8, -520 + 92, 34], [-90 + 24, -520 + 64, 24], [-90 + 47, -520 + 27, 16], [-90 + HALL.x, -520 + HALL.z, 26]]
+const LANDINGS: [number, number, number][] = [[480 - 93, 130 - 8, 30], [480 + 9, 130 - 6, 30], [480 + RIBS.x, 130 + RIBS.z, 26], [-90 + 8, -520 + 92, 34], [-90 + 24, -520 + 64, 24], [-90 + 47, -520 + 27, 16], [-90 + HALL.x, -520 + HALL.z, 26],
+  [-560 + MIST_SHORE.x, -260 + MIST_SHORE.z, 22], ...MIST_GATES.map((g): [number, number, number] => [-560 + g.x, -260 + g.z, 13])]
 /** Metres around the village that wild animals leave to people. */
 const YARD = 20
 /** Whether a step would take a wild one into the village, or no further out of it. */
@@ -131,7 +137,7 @@ export function shoo(w: World, x: number, z: number, r: number) {
   }
 }
 
-const HERDS: [Species, number][] = [['rabbit', 13], ['deer', 7], ['boar', 5], ['wolf', 5], ['moose', 3], ['runner', 5], ['scorpion', 6], ['mammoth', 4], ['frostwolf', 5], ['seal', 6]]
+const HERDS: [Species, number][] = [['rabbit', 13], ['deer', 7], ['boar', 5], ['wolf', 5], ['moose', 3], ['runner', 5], ['scorpion', 6], ['mammoth', 4], ['frostwolf', 5], ['seal', 6], ['lurker', 6], ['fox', 3], ['hare', 9]]
 /** Brings life to an island on which nothing lives yet. */
 export function populateAnimals(w: World, land = 'home') {
   for (const [sp, n] of HERDS) if ((SPECIES[sp].land ?? 'home') === land && !w.animals.some((a) => a.sp === sp && !a.owner)) {
@@ -140,6 +146,7 @@ export function populateAnimals(w: World, land = 'home') {
       if (at) w.animals.push(make(w, sp, at[0], at[1]))
     }
   }
+  for (const a of w.animals) if (a.sp === 'lurker') a.guise = true
   settleBeasts(w)
 }
 /** Lies in wait, or sits and dreams, in one place until somebody comes. */
@@ -149,6 +156,11 @@ function lair(w: World, sp: Species, x: number, z: number) {
   const a = make(w, sp, l.ox + x, l.oz + z)
   Object.assign(a, { home: [a.x, a.z], dir: 0, st: 'rest' })
   if (sp === 'worm') a.under = DEEP
+  // The one after the one that was struck down is young, and so is its sun.
+  if (sp === 'hart' && w.beastBack.hart) {
+    a.age = 0.1
+    a.hp = maxHp(a)
+  }
   w.animals.push(a)
 }
 /** Far down in the sand. */
@@ -157,6 +169,7 @@ export const DEEP = 9999
 export function settleBeasts(w: World) {
   lair(w, 'worm', RIBS.x, RIBS.z)
   lair(w, 'giant', HALL.x, HALL.z)
+  lair(w, 'hart', DAWN.x, DAWN.z)
   if (!w.animals.some((a) => a.sp === 'bear')) {
     const at = haunt(w, 'bear', 30)
     if (at) w.animals.push(make(w, 'bear', at[0], at[1]))
@@ -224,7 +237,7 @@ export function head(w: World, a: Animal, x: number, z: number, speed: number, d
   return false
 }
 
-function wander(w: World, a: Animal, r: number) {
+export function wander(w: World, a: Animal, r: number) {
   for (let k = 0; k < 12; k++) {
     const g = a.dir + range(w.rng, -1.9, 1.9)
     const d = range(w.rng, r * 0.35, r)
@@ -241,7 +254,7 @@ function wander(w: World, a: Animal, r: number) {
   set(a, 'idle', 1)
 }
 
-function away(a: Animal, x: number, z: number, w: World) {
+export function away(a: Animal, x: number, z: number, w: World) {
   const g = Math.atan2(a.x - x, a.z - z)
   for (const off of [0, 0.5, -0.5, 1, -1, 1.6, -1.6, 2.4, -2.4]) {
     const tx = a.x + Math.sin(g + off) * 10
@@ -272,13 +285,17 @@ function nearestPerson(w: World, a: Animal): [Player | null, number] {
 
 /** Fire keeps wolves off. */
 function fireNear(w: World, x: number, z: number, r: number): { x: number; z: number } | null {
-  for (const s of w.propsNear(x, z, r)) if ((s.piece === 'campfire' || s.piece === 'lamp') && Math.hypot(s.x - x, s.z - z) < (s.piece === 'lamp' ? r * 0.6 : r)) return s
+  for (const s of w.propsNear(x, z, r)) if ((s.piece === 'campfire' || s.piece === 'lamp' || s.piece === 'moonlamp') && Math.hypot(s.x - x, s.z - z) < (s.piece === 'lamp' ? r * 0.6 : r)) return s
   for (const p of w.players) if (p.gear.hand?.id === 'torch' && Math.hypot(p.x - x, p.z - z) < r * 0.7) return p
   return null
 }
 
 /** What a creature makes of being struck. */
 export function provoke(w: World, a: Animal, by: Body) {
+  if (a.guise) {
+    a.guise = false
+    w.emit({ t: 'fx', k: 'wakes', x: a.x, z: a.z, r: 1.8, who: a.id })
+  }
   if (!a.cast) w.emit({ t: 'cry', sp: a.sp, x: a.x, z: a.z, mood: 'hurt' })
   if (a.owner) {
     if (hostile(w, a, by) || by.id !== a.owner) a.foe = by.id
@@ -326,7 +343,7 @@ export function fellAnimal(w: World, a: Animal, by: Body | null) {
     felled(w, p, a.sp)
     const { boss, name } = SPECIES[a.sp]
     stir(p, { fame: boss ? 20 : a.sp === 'bear' || a.sp === 'mammoth' ? 4 : 0.1 })
-    if (boss) w.tell(`${p.name}${josa(p.name, '이', '가')} ${name}${josa(name, '을', '를')} 쓰러뜨렸다.`)
+    if (boss && a.sp !== 'hart') w.tell(`${p.name}${josa(p.name, '이', '가')} ${name}${josa(name, '을', '를')} 쓰러뜨렸다.`)
   }
   if (to) {
     w.gain(to, 'fight', 2)
@@ -336,13 +353,16 @@ export function fellAnimal(w: World, a: Animal, by: Body | null) {
   if (a.sp === 'golem') {
     w.stoneBack = w.days + 1.6
     for (const q of [...w.animals]) if (q.sp === 'sprite') fellAnimal(w, q, null)
-  } else if (SPECIES[a.sp].boss) w.beastBack[a.sp] = w.days + 1.8
+  } else if (a.sp === 'hart') darken(w, p)
+  else if (SPECIES[a.sp].boss) w.beastBack[a.sp] = w.days + 1.8
   if (SPECIES[a.sp].boss) w.emit({ t: 'boss', sp: a.sp, on: false, x: a.x, z: a.z })
 }
 /** Hunts in a pack, and shies away from fire. */
 const wolfish = (sp: Species) => sp === 'wolf' || sp === 'frostwolf'
 /** Runs before it fights. */
-const SHY: Partial<Record<Species, number>> = { rabbit: 4.6, deer: 7.5, seal: 5, runner: 6.5 }
+const SHY: Partial<Record<Species, number>> = { rabbit: 4.6, deer: 7.5, seal: 5, runner: 6.5, hare: 4.2 }
+/** Small ones that hop. */
+const hops = (sp: Species) => sp === 'rabbit' || sp === 'hare'
 
 export function tickAnimals(w: World, dt: number) {
   const day = (dt / 840)
@@ -353,7 +373,7 @@ export function tickAnimals(w: World, dt: number) {
     a.angry = Math.max(0, a.angry - dt)
     if (a.under) a.under = Math.max(0, a.under - dt)
     a.hunger = clamp(a.hunger + day * (wolfish(a.sp) || a.sp === 'bear' ? 1.5 : 2.6))
-    if (a.age < 1) a.age = Math.min(1, a.age + day / 1.1)
+    if (a.age < 1) a.age = Math.min(1, a.age + day / (a.sp === 'hart' ? 5 : 1.1))
     tickAuras(w, a, dt)
     if (a.hp <= 0) continue
     if (bound(a)) {
@@ -373,6 +393,9 @@ export function tickAnimals(w: World, dt: number) {
     else if (a.sp === 'shark') tickShark(w, a, dt)
     else if (a.sp === 'worm') tickWorm(w, a, dt)
     else if (a.owner) tickTame(w, a, dt)
+    else if (a.sp === 'lurker') tickLurker(w, a, dt)
+    else if (a.sp === 'fox') tickFox(w, a, dt)
+    else if (a.sp === 'hart') tickHart(w, a, dt)
     else if (SHY[a.sp] && a.foe === null) tickPrey(w, a, dt)
     else tickBeast(w, a, dt)
   }
@@ -394,11 +417,12 @@ export function balance(w: World) {
     if (all.length < d.floor) {
       const at = haunt(w, sp, 34)
       if (at) w.animals.push(make(w, sp, at[0], at[1]))
+      if (at && sp === 'lurker') w.animals.at(-1)!.guise = true
       continue
     }
     const fed = all.filter((a) => a.age >= 1 && a.hunger < 0.62)
-    if (all.length < d.cap && fed.length > 1) {
-      const quick = sp === 'rabbit' ? 0.75 : sp === 'mammoth' ? 0.08 : 0.2
+    if (all.length < d.cap && fed.length > 1 && sp !== 'lurker') {
+      const quick = hops(sp) ? 0.75 : sp === 'mammoth' ? 0.08 : 0.2
       if (w.rng() < quick * (1 - all.length / d.cap)) {
         const m = fed[Math.floor(w.rng() * fed.length)]
         w.animals.push(make(w, sp, m.x + 0.4, m.z + 0.4, 0))
@@ -414,7 +438,7 @@ function tickPrey(w: World, a: Animal, dt: number) {
   const shy = SHY[a.sp]!
   // People who move slowly get closer, and closer still those who hold something out to it.
   const kind = p?.goal?.t === 'animal' && p.goal.id === a.id && !p.goal.hit
-  const scare = !p || kind ? 0 : shy * (p.speed > 3 ? 1 : 0.62)
+  const scare = !p || kind || p.gear.head?.id === 'crown' ? 0 : shy * (p.speed > 3 ? 1 : 0.62)
   let threat: { x: number; z: number } | null = p && pd < scare ? p : null
   if (!threat) for (const q of w.animals) if (wolfish(q.sp) && !q.owner && Math.hypot(q.x - a.x, q.z - a.z) < 8) {
     threat = q
@@ -423,7 +447,7 @@ function tickPrey(w: World, a: Animal, dt: number) {
   if (threat && a.st !== 'flee') {
     away(a, threat.x, threat.z, w)
     set(a, 'flee', range(w.rng, 2, 3.4))
-    if (a.sp !== 'rabbit') w.emit({ t: 'cry', sp: a.sp, x: a.x, z: a.z, mood: 'alarm' })
+    if (!hops(a.sp)) w.emit({ t: 'cry', sp: a.sp, x: a.x, z: a.z, mood: 'alarm' })
   }
   switch (a.st) {
     case 'flee':
@@ -435,7 +459,7 @@ function tickPrey(w: World, a: Animal, dt: number) {
       if (a.t <= 0 && !threat) set(a, 'idle', range(w.rng, 0.8, 2))
       break
     case 'walk':
-      if (head(w, a, a.tx, a.tz, a.sp === 'rabbit' ? 2.1 : a.sp === 'runner' ? 1.9 : a.sp === 'seal' ? 0.8 : 1.35, dt) || a.t <= 0 || a.stuck > 0.8) {
+      if (head(w, a, a.tx, a.tz, hops(a.sp) ? 2.1 : a.sp === 'runner' ? 1.9 : a.sp === 'seal' ? 0.8 : 1.35, dt) || a.t <= 0 || a.stuck > 0.8) {
         a.stuck = 0
         if (a.hunger > 0.25) set(a, 'graze', range(w.rng, 4, 8))
         else set(a, 'idle', range(w.rng, 1.5, 5))
@@ -450,7 +474,7 @@ function tickPrey(w: World, a: Animal, dt: number) {
       a.speed = 0
       if (a.t <= 0) {
         if (w.night && w.rng() < 0.6) set(a, 'rest', range(w.rng, 5, 12))
-        else wander(w, a, a.sp === 'rabbit' ? 7 : a.sp === 'seal' ? 5 : 11)
+        else wander(w, a, hops(a.sp) ? 7 : a.sp === 'seal' ? 5 : 11)
       }
   }
 }
@@ -527,6 +551,8 @@ const MOVES: Partial<Record<Species, ArtId[]>> = {
   mammoth: ['trample', 'stampede', 'tusks'],
   frostwolf: ['howl', 'bite'],
   giant: ['whiteout', 'frostBreath', 'iceRain', 'leapCrush', 'snowball', 'crush'],
+  lurker: ['rootSnare', 'rootLine', 'trunkSlam'],
+  hart: ['noon', 'daybreak', 'sunfall', 'sunCharge', 'hornSweep'],
 }
 function choose(w: World, a: Animal, foe: Body): ArtId | null {
   const d = Math.hypot(foe.x - a.x, foe.z - a.z)
@@ -537,16 +563,16 @@ function choose(w: World, a: Animal, foe: Body): ArtId | null {
     if (d < lo || d > hi + girth(foe)) continue
     if (id === 'howl' && (left > 0.8 || w.animals.filter((q) => q.sp === a.sp && q.foe !== null && Math.hypot(q.x - a.x, q.z - a.z) < 14).length < 2)) continue
     if (id === 'bearRoar' && left > 0.7) continue
-    if ((id === 'gaze' || id === 'whiteout' || id === 'sandBreath') && left > 0.62) continue
+    if ((id === 'gaze' || id === 'whiteout' || id === 'sandBreath' || id === 'noon') && left > 0.62) continue
     // It does not go down again right away while someone is within reach of its jaws.
     if (id === 'dive' && d < 6 && w.rng() < 0.7) continue
     if (id === 'summon' && (left > 0.78 || w.animals.filter((q) => q.sp === 'sprite').length > 1)) continue
-    if ((id === 'stamp' || id === 'rings' || id === 'hail' || id === 'iceRain' || id === 'spit') && w.rng() < 0.35) continue
+    if ((id === 'stamp' || id === 'rings' || id === 'hail' || id === 'iceRain' || id === 'spit' || id === 'sunfall' || id === 'daybreak') && w.rng() < 0.35) continue
     return id
   }
   return null
 }
-function strikeOut(w: World, a: Animal, id: ArtId, foe: Body) {
+export function strikeOut(w: World, a: Animal, id: ArtId, foe: Body) {
   a.speed = 0
   a.stuck = 0
   a.cast = begin(w, a, id, foe.x, foe.z)
@@ -570,7 +596,7 @@ function tickArt(w: World, a: Animal, dt: number) {
   }
 }
 /** Closes in, circles, and strikes when it can. */
-function fight(w: World, a: Animal, foe: Body, dt: number) {
+export function fight(w: World, a: Animal, foe: Body, dt: number) {
   const d = SPECIES[a.sp]
   const fd = Math.hypot(foe.x - a.x, foe.z - a.z)
   if (a.st === 'recover') {
@@ -669,7 +695,7 @@ function tickBeast(w: World, a: Animal, dt: number) {
   // Notice people.
   if (d.fierce && a.foe === null && p && a.age > 0.7 && a.st !== 'flee') {
     const nerve = (NERVE[a.sp] ?? [8, 8])[w.night ? 1 : 0]
-    if (pd < nerve && !(wolf && fireNear(w, p.x, p.z, 7)) && (stone || w.sees('beast', a.x, a.z, p.x, p.z))) {
+    if (pd < nerve && !(wolf && fireNear(w, p.x, p.z, 7)) && !(p.gear.head?.id === 'crown' && !d.boss && a.sp !== 'sprite') && (stone || w.sees('beast', a.x, a.z, p.x, p.z))) {
       a.foe = p.id
       set(a, 'chase', 14)
       w.emit({ t: 'cry', sp: a.sp, x: a.x, z: a.z, mood: 'attack' })

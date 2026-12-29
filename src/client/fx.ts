@@ -242,6 +242,11 @@ class Cloud {
 }
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
+/** Each kind of light: how strong, its colour, how wide the glow round it is, and how far it reaches where that is not the usual. */
+const SHINE: Record<Light['kind'], [k: number, c: number, size: number, far?: number]> = {
+  lamp: [13, 0xffc070, 1.9], fire: [20, 0xff9440, 3], furnace: [9, 0xff9440, 3], rune: [7, 0x6ff5dc, 1.5],
+  sun: [150, 0xffb668, 0, 34], moon: [15, 0x9fc4ff, 2.2, 15], glow: [9, 0xb8d8ff, 1.7], ember: [6, 0xff8a3a, 1.2, 9], gate: [24, 0x9c80ff, 0, 17],
+}
 
 export class Fx {
   readonly group = new THREE.Group()
@@ -410,7 +415,7 @@ export class Fx {
     if (beat) this.due = 0
     const near = lights.filter((l) => Math.hypot(l.x - focus.x, l.z - focus.z) < radius + 6)
     if (beat) for (const l of near) {
-      if (l.kind === 'lamp' || l.kind === 'rune') continue
+      if (l.kind !== 'fire' && l.kind !== 'furnace') continue
       const big = l.kind === 'fire'
       for (let i = 0; i < (big ? 2 : 1); i++) this.add({ x: l.x + rnd(-0.12, 0.12), y: l.y - (big ? 0.32 : 0.12), z: l.z + rnd(-0.12, 0.12), vy: rnd(0.8, 1.7) * (big ? 1 : 0.6), vx: rnd(-0.1, 0.16), life: rnd(0.35, 0.65), size: rnd(0.3, 0.5) * (big ? 1 : 0.6), grow: 0.35, color: Math.random() < 0.4 ? C(0xffd257) : C(0xff7a2a), a: 0.85, shape: SHAPE.flame, add: true, lit: true, rise: 0.12 })
       if (Math.random() < 0.18) this.add({ x: l.x + rnd(-0.1, 0.1), y: l.y, z: l.z, vy: rnd(1, 2), vx: rnd(-0.3, 0.5), vz: rnd(-0.3, 0.3), life: rnd(0.8, 1.7), size: 0.055, color: C(0xffb648), shape: SHAPE.dot, add: true, lit: true, drag: 0.4 })
@@ -420,7 +425,7 @@ export class Fx {
       this.add({ x: torch.x, y: torch.y, z: torch.z, vy: rnd(0.6, 1.2), life: rnd(0.25, 0.42), size: rnd(0.22, 0.36), grow: 0.3, color: Math.random() < 0.4 ? C(0xffd257) : C(0xff7a2a), a: 0.9, shape: SHAPE.flame, add: true, lit: true, rise: 0.15 })
       if (Math.random() < 0.12) this.add({ x: torch.x, y: torch.y, z: torch.z, vy: rnd(0.8, 1.6), vx: rnd(-0.4, 0.4), life: 0.9, size: 0.05, color: C(0xffb648), shape: SHAPE.dot, add: true, lit: true })
     }
-    const all: { x: number; y: number; z: number; k: number; c: number; size: number }[] = near.map((l) => ({ x: l.x, y: l.y, z: l.z, k: { lamp: 13, fire: 20, furnace: 9, rune: 7 }[l.kind], c: { lamp: 0xffc070, fire: 0xff9440, furnace: 0xff9440, rune: 0x6ff5dc }[l.kind], size: { lamp: 1.9, fire: 3, furnace: 3, rune: 1.5 }[l.kind] }))
+    const all: { x: number; y: number; z: number; k: number; c: number; size: number; far?: number }[] = near.map((l) => ({ x: l.x, y: l.y, z: l.z, k: SHINE[l.kind][0] * (l.k ?? 1), c: SHINE[l.kind][1], size: SHINE[l.kind][2] * (l.k ?? 1), far: SHINE[l.kind][3] }))
     if (torch) all.push({ x: torch.x, y: torch.y, z: torch.z, k: 17, c: 0xffa04a, size: 2.2 })
     all.sort((a, b) => Math.hypot(a.x - focus.x, a.z - focus.z) - Math.hypot(b.x - focus.x, b.z - focus.z))
     let lit = 0
@@ -434,6 +439,7 @@ export class Fx {
       const l = this.lamps[3 - lit++]
       l.position.set(f.x, f.y, f.z)
       l.color.set(f.c)
+      l.distance = 13
       l.intensity = f.k * (1 - f.t / f.life) * lerp(0.55, 1, dark)
     }
     this.lamps.forEach((l, i) => {
@@ -446,13 +452,14 @@ export class Fx {
       const flick = 1 + Math.sin(t * 11 + i * 2) * 0.05 + Math.sin(t * 23 + i) * 0.04
       l.position.set(a.x, a.y + 0.35, a.z)
       l.color.set(a.c)
+      l.distance = a.far ?? 13
       l.intensity = a.k * lerp(0.1, 1, dark) * flick
     })
     this.eyes.position.set(focus.x, focus.y + 3.4, focus.z)
     this.eyes.intensity = dark * 9
     this.halos.forEach((s, i) => {
       const a = all[i]
-      s.visible = !!a
+      s.visible = !!a && a.size > 0
       if (!a) return
       s.position.set(a.x, a.y, a.z)
       s.scale.setScalar(a.size * (1 + Math.sin(t * 9 + i) * 0.04))

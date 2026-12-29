@@ -46,6 +46,9 @@ export class Sound {
   private rain!: GainNode
   private gale!: GainNode
   private grit!: GainNode
+  private hum!: GainNode
+  private hush!: GainNode
+  private nextDrop = 2
   private nextCreak = 3
   private nextBird = 2
   private nextTune = 6
@@ -101,6 +104,8 @@ export class Sound {
     this.rain = this.bed(this.white, 'highpass', 2100, 0.3, 0.13, 0.18)
     this.gale = this.bed(this.white, 'bandpass', 520, 3.4, 0.19, 0.7)
     this.grit = this.bed(this.white, 'bandpass', 3100, 0.5, 0.31, 0.5)
+    this.hum = this.choir([[73.5, 0.5, 0.13, 0], [110.2, 0.3, 0.21, -0.4], [109.3, 0.3, 0.17, 0.4], [220.6, 0.1, 0.29, 0.2], [311.3, 0.055, 0.37, -0.3], [466, 0.03, 0.23, 0.5]], 900)
+    this.hush = this.choir([[220.4, 0.09, 0.05, 0.3], [329.4, 0.07, 0.07, -0.6], [493.5, 0.045, 0.11, 0.6], [740, 0.026, 0.09, 0.1], [987.4, 0.016, 0.15, -0.3]], 2200)
   }
   setVolume(v: number) {
     this.volume = v
@@ -169,6 +174,35 @@ export class Sound {
     lfo.start()
     return g
   }
+  /** Voices that swell and fall against one another and never quite agree. */
+  private choir(list: [f: number, v: number, rate: number, pan: number][], low: number) {
+    const c = this.ctx!
+    const g = c.createGain()
+    g.gain.value = 0
+    const flt = c.createBiquadFilter()
+    flt.type = 'lowpass'
+    flt.frequency.value = low
+    flt.connect(g)
+    for (const [f, v, rate, p] of list) {
+      const o = c.createOscillator()
+      o.type = 'triangle'
+      o.frequency.value = f
+      const a = c.createGain()
+      a.gain.value = v * 0.55
+      const l = c.createOscillator()
+      l.frequency.value = rate
+      const lg = c.createGain()
+      lg.gain.value = v * 0.45
+      l.connect(lg).connect(a.gain)
+      const pan = c.createStereoPanner()
+      pan.pan.value = p
+      o.connect(a).connect(pan).connect(flt)
+      o.start()
+      l.start()
+    }
+    g.connect(this.amb)
+    return g
+  }
   private chirpBed() {
     const c = this.ctx!
     const g = c.createGain()
@@ -203,7 +237,7 @@ export class Sound {
   }
 
   /** Where the listener stands and what is around. */
-  ambience(dt: number, at: { x: number; z: number; yaw: number; sea: number; high: number; fall: number; fire: number; dark: number; indoors: boolean; fight: number; land: LandId | null; sky: Sky; boat: number }) {
+  ambience(dt: number, at: { x: number; z: number; yaw: number; sea: number; high: number; fall: number; fire: number; dark: number; indoors: boolean; fight: number; land: LandId | null; sky: Sky; boat: number; gate: number }) {
     const c = this.ctx
     if (!c || c.state !== 'running') return
     this.ear = at
@@ -219,7 +253,10 @@ export class Sound {
     set(this.grit, sky.sand * 0.17 * room)
     set(this.fall, smoothstep(26, 4, at.fall) * 0.3 * room)
     set(this.fire, smoothstep(9, 1.5, at.fire) * 0.55)
-    set(this.crickets, cold || !at.land ? 0 : smoothstep(0.4, 1, at.dark) * (0.35 + 0.65 * smoothstep(4, 20, at.sea)) * room * (1 - sky.rain))
+    // A door of mist hums, and one hears it long before one sees it.
+    set(this.hum, smoothstep(46, 3, at.gate) * 0.55)
+    set(this.hush, at.land === 'mist' ? lerp(0.5, 0.85, at.dark) * room : 0)
+    set(this.crickets, cold || !at.land || at.land === 'mist' ? 0 : smoothstep(0.4, 1, at.dark) * (0.35 + 0.65 * smoothstep(4, 20, at.sea)) * room * (1 - sky.rain))
     this.nextBird -= dt
     if (this.nextBird < 0) {
       this.nextBird = 1.6 + Math.random() * 5
@@ -227,6 +264,17 @@ export class Sound {
       if (calm && at.sea > 9 && (at.land === 'home' || (at.land === 'port' && Math.random() < 0.4))) this.bird()
       else if (calm && at.land === 'red' && at.sea > 9 && Math.random() < 0.25) this.kite()
       else if (calm && at.sea < 6 && Math.random() < (at.land === 'port' ? 0.8 : 0.4)) this.gull()
+    }
+    // On the misty island dew falls on crystal, and wood that stands alone turns round.
+    this.nextDrop -= at.land === 'mist' ? dt : 0
+    if (this.nextDrop < 0) {
+      this.nextDrop = 0.8 + Math.random() * 4
+      const [x, z] = [at.x + Math.random() * 20 - 10, at.z + Math.random() * 20 - 10]
+      if (at.dark > 0.5 && Math.random() < 0.16) this.creak(x, z, 0.8)
+      else {
+        const to = this.dest(x, z, 0.32, 20, 1)
+        if (to) this.bells(to, [[1175, 1397, 1760, 2093, 2349][Math.floor(Math.random() * 5)]], 0.1, 0.7 + Math.random() * 0.8)
+      }
     }
     // Rigging and planks are never quite silent.
     this.nextCreak -= dt * (1 + sky.storm * 2)
@@ -392,6 +440,15 @@ export class Sound {
     } else if (el === 'soul') {
       for (const f of [196, 233, 294]) this.tone(to, { f, f2: f * 0.7, d: 0.7, v: 0.2 * v, a: 0.03, vib: 7, vibRate: 5, at })
       this.hiss(to, { f: 900, f2: 300, q: 2, d: 0.45, v: 0.32 * v, at })
+    } else if (el === 'moon') {
+      // Cool and soft, like a glass that somebody strokes.
+      this.bells(to, [784, 1175, 1480, 2217], 0.12 * v, 1.1, at, 0.025)
+      this.hiss(to, { f: 1500, f2: 520, q: 1.6, d: 0.55, v: 0.32 * v, a: 0.05, at })
+      this.tone(to, { f: 196, f2: 147, d: 0.5, v: 0.24 * v, a: 0.04, type: 'triangle', at })
+    } else if (el === 'sun') {
+      this.bells(to, [660, 990, 1320, 1980], 0.11 * v, 0.7, at, 0.012)
+      this.hiss(to, { f: 420, f2: 2600, q: 0.5, d: 0.5, v: 0.6 * v, a: 0.05, at })
+      this.boom(to, 0.5 * v, 110, 0.36, at)
     } else if (el === 'star') {
       this.boom(to, 0.8 * v, 84, 0.6, at)
       this.bells(to, [1175, 1568, 1976, 2637], 0.12 * v, 0.9, at, 0.03)
@@ -650,9 +707,17 @@ export class Sound {
     } else if (k === 'storm') this.hiss(to, { f: 130, q: 0.8, d: life + 0.8, v: 0.8, a: 0.2, hold: life })
     else if (k === 'drain') for (const f of [110, 164.8, 220.5]) this.tone(to, { f, d: life + 0.6, v: 0.13, a: 0.5, hold: life, vib: 3, vibRate: 4.2, type: 'triangle' })
     else if (k === 'beams') for (const [f, v] of [[98, 0.3], [147.5, 0.18], [587, 0.05], [592, 0.05]]) this.tone(to, { f, d: life + 0.4, v, a: 0.5, hold: life, type: f < 200 ? 'sawtooth' : 'sine', low: 900, vib: f * 0.01, vibRate: 7 })
-    else if (k === 'fall') {
+    else if (k === 'haze') {
+      for (const [f, v] of [[146.8, 0.12], [220.4, 0.09], [440, 0.05], [659, 0.03]]) this.tone(to, { f, d: life + 0.8, v, a: 0.7, hold: life, vib: f * 0.006, vibRate: 2.6 })
+      this.hiss(to, { f: 700, q: 1.2, d: life + 0.6, v: 0.2, a: 0.7, hold: life })
+    } else if (k === 'sun') {
+      for (const [f, v] of [[165, 0.16], [330, 0.1], [495, 0.06], [990, 0.02]]) this.tone(to, { f, d: life + 0.5, v, a: 0.25, hold: life, vib: f * 0.01, vibRate: 6 })
+      this.hiss(to, { f: 900, q: 0.5, d: life + 0.5, v: 0.24, a: 0.2, hold: life })
+      this.crackle(to, 0.16, life)
+    } else if (k === 'fall') {
       this.tone(to, { f: el === 'star' ? 1900 : 1300, f2: el === 'star' ? 240 : 420, d: life + 0.02, v: el === 'star' ? 0.2 : 0.06, a: life * 0.6, hold: life * 0.92 })
       this.hiss(to, { f: 2600, f2: 500, q: 1, d: life + 0.02, v: el === 'star' ? 0.4 : 0.12, a: life * 0.8, hold: life * 0.92 })
+      if (el === 'sun') this.tone(to, { f: 330, f2: 1320, d: life, v: 0.05, a: life * 0.7 })
     }
   }
   /** Somebody begins an art. `sp` is the kind of beast, `at` how long until it starts. */
@@ -660,8 +725,8 @@ export class Sound {
     if (sp) return this.cry(sp, 'wind', x, z)
     const to = this.dest(x, z, 0.7, 24, 0.2)
     if (!to) return
-    if (['firePillar', 'iceField', 'lightning', 'meteor', 'soulWalk'].includes(id)) {
-      const f = { fire: 180, frost: 420, storm: 300, soul: 130, star: 250 }[el ?? 'frost']
+    if (['firePillar', 'iceField', 'lightning', 'meteor', 'soulWalk', 'haze', 'sunrise'].includes(id)) {
+      const f = { fire: 180, frost: 420, storm: 300, soul: 130, star: 250, moon: 370, sun: 220 }[el ?? 'frost']
       this.tone(to, { f, f2: f * 2.6, d: 0.56, v: 0.24, a: 0.36, type: 'triangle', vib: f * 0.05, vibRate: 13, at })
       this.hiss(to, { f: 700, f2: 3600, q: 2.4, d: 0.56, v: 0.3, a: 0.4, at })
       if (el === 'storm') for (let i = 0; i < 6; i++) this.tone(to, { f: 1600 + Math.random() * 1400, f2: 240, d: 0.03, v: 0.12, type: 'sawtooth', at: at + i * 0.08 })
@@ -674,8 +739,8 @@ export class Sound {
   /** What the effects sound like. */
   fx(k: string, x: number, z: number, n: number, r: number, el: Element | undefined) {
     if (this.often('fx' + k, k === 'bolt' || k === 'burst' || k === 'crash' ? 0.045 : 0.03)) return
-    const wet = ['slam', 'crash', 'bolt', 'burst', 'nova', 'roar', 'shout'].includes(k) ? 0.3 : 0.08
-    const to = this.dest(x, z, 0.9, k === 'crash' || k === 'bolt' || k === 'slam' ? 44 : 28, wet)
+    const wet = ['slam', 'crash', 'bolt', 'burst', 'nova', 'roar', 'shout'].includes(k) ? 0.3 : ['bless', 'gate', 'gateOff', 'wakes'].includes(k) ? 0.8 : 0.08
+    const to = this.dest(x, z, 0.9, k === 'gate' || k === 'gateOff' ? 60 : k === 'crash' || k === 'bolt' || k === 'slam' ? 44 : 28, wet)
     if (!to) return
     switch (k) {
       case 'slash': case 'cutline': this.whoosh(to, r > 3.2 || n === 2 ? 0.6 : 1.05, 0.5, 0.05); break
@@ -724,6 +789,35 @@ export class Sound {
       case 'stick': this.tone(to, { f: 260, f2: 130, d: 0.06, v: 0.4, type: 'triangle' }); this.hiss(to, { f: 1800, q: 2, d: 0.04, v: 0.3 }); break
       case 'rise': this.rubble(to, 0.6, 14, 0.7); this.boom(to, 0.5, 90, 0.5); break
       case 'splash': this.gush(to, clamp(r / 1.6, 0.4, 1.3)); break
+      case 'snare':
+        this.gnarl(to, 0.9, 0.35)
+        this.rubble(to, 0.5, 9, 0.4)
+        break
+      case 'roots':
+        this.boom(to, 0.6, 78, 0.5)
+        for (let i = 0; i < 6; i++) this.gnarl(to, 0.7, 0.16, i * 0.08)
+        this.rubble(to, 0.6, 16, 0.6)
+        break
+      case 'wakes':
+        this.gnarl(to, 1, 0.8)
+        this.boom(to, 0.7, 70, 0.5, 0.12)
+        this.rubble(to, 0.6, 14, 0.6, 0.1)
+        this.notes([-13, -12, -13], 0.09, 0.4)
+        break
+      case 'settle': this.gnarl(to, 0.5, 0.9); this.rubble(to, 0.3, 9, 0.9); break
+      case 'bless':
+        this.bells(to, [587, 880, 1175, 1480, 1760, 2349], 0.12, 2.4, 0, 0.16)
+        for (const [f, v] of [[147, 0.3], [220, 0.2], [294, 0.14]]) this.tone(to, { f, d: 4, v, a: 1.1, hold: 1.8, vib: f * 0.006, vibRate: 4 })
+        break
+      case 'gate':
+        for (let i = 0; i < 7; i++) this.gnarl(to, 0.55, 0.7, i * 0.32)
+        this.tone(to, { f: 55, f2: 73.4, d: 3.2, v: 0.5, a: 1.8 })
+        this.bells(to, [466, 587, 880, 1175], 0.07, 2.2, 1.4, 0.22)
+        break
+      case 'gateOff':
+        this.hiss(to, { f: 1900, f2: 260, q: 1.2, d: 1.6, v: 0.4, a: 0.3 })
+        this.gnarl(to, 0.5, 0.9, 0.3)
+        break
       case 'burrow':
         this.hiss(to, { f: 900, f2: 260, q: 0.5, d: 1.3, v: 0.9, a: 0.1, hold: 0.5 })
         this.boom(to, 0.6, 60, 0.9)
@@ -755,6 +849,36 @@ export class Sound {
         this.hiss(to, { f: 2600 + (n % 3) * 500, f2: 1700, q: 0.7, d: 0.4, v: 0.5, a: 0.08 })
         if (n % 2 === 0) this.bells(to, [3520, 4186, 5274], 0.05, 0.4)
         break
+    }
+  }
+  /** Old wood that twists. */
+  private gnarl(to: AudioNode, v: number, d: number, at = 0) {
+    const f = 120 + Math.random() * 110
+    this.hiss(to, { f, f2: f * (1.4 + Math.random() * 0.8), q: 15, d, v: 2.1 * v, a: d * 0.35, at })
+    this.hiss(to, { f: f * 2.7, f2: f * 4, q: 17, d: d * 0.8, v: v * 0.9, a: d * 0.3, at: at + 0.03 })
+    for (let i = 0; i < 2 + d * 5; i++) this.hiss(to, { f: 700 + Math.random() * 1700, q: 5, d: 0.025, v: v * 0.5, at: at + Math.random() * d })
+  }
+  /** Through a door of mist: the air is drawn in, goes round, and lets go on the other side. */
+  gate(x: number, z: number, own: boolean) {
+    const to = own ? this.dest(undefined, undefined, 0.9, 26, 1) : this.dest(x, z, 0.7, 34, 0.8)
+    if (!to) return
+    this.hiss(to, { f: 240, f2: 2600, q: 1.4, d: 0.75, v: 0.7, a: 0.5 })
+    this.hiss(to, { f: 2200, f2: 320, q: 0.9, d: 1.5, v: 0.5, a: 0.05, at: 0.55 })
+    this.tone(to, { f: 73.4, f2: 49, d: 1.8, v: 0.6, a: 0.3, at: 0.2 })
+    this.bells(to, [587, 784, 932, 1175, 1568, 1865], 0.09, 1.9, 0.5, 0.07)
+    if (own) [2, 5, 8, 12, 17].forEach((n, i) => this.pluck(to, n, 0.24, 1 + i * 0.2))
+  }
+  /** The sun is gone, or it comes back. */
+  gloom(on: boolean) {
+    const to = this.dest(undefined, undefined, 0.8, 26, 1)
+    if (!to) return
+    if (on) {
+      for (const [f, v] of [[294, 0.22], [349, 0.2], [440, 0.16], [587, 0.1]]) this.tone(to, { f, f2: f * 0.5, d: 5, v, a: 0.8, hold: 1.4, vib: f * 0.006, vibRate: 3.3 })
+      this.hiss(to, { f: 1400, f2: 180, q: 0.8, d: 4.4, v: 0.5, a: 0.6 })
+      this.boom(to, 0.9, 52, 2.2, 0.9)
+    } else {
+      for (const [f, v] of [[147, 0.24], [220, 0.2], [294, 0.16], [370, 0.12], [440, 0.1]]) this.tone(to, { f: f * 0.75, f2: f, d: 5, v, a: 2.2, hold: 3, vib: f * 0.005, vibRate: 4 })
+      this.notes([0, 4, 7, 12, 16, 19, 24], 0.26, 0.3)
     }
   }
   /** The old stone wakes, or lies down again. */
@@ -1111,8 +1235,8 @@ export class Sound {
   }
   cry(sp: string, mood: string, x: number, z: number) {
     if (this.often(sp + mood, 0.12)) return
-    const far = (sp === 'wolf' || sp === 'frostwolf') && mood === 'call' ? 90 : ['keeper', 'worm', 'giant', 'mammoth'].includes(sp) ? 60 : 30
-    const to = this.dest(x, z, 0.8, far, sp === 'keeper' || mood === 'call' ? 0.7 : 0.2)
+    const far = (sp === 'wolf' || sp === 'frostwolf') && mood === 'call' ? 90 : ['keeper', 'worm', 'giant', 'mammoth', 'hart'].includes(sp) ? 60 : 30
+    const to = this.dest(x, z, 0.8, far, sp === 'keeper' || sp === 'hart' || mood === 'call' ? 0.7 : 0.2)
     if (!to) return
     if (sp === 'keeper') {
       // Long and low, felt more than heard.
@@ -1182,7 +1306,27 @@ export class Sound {
         this.roarOf(to, 50, mood === 'call' ? 2.4 : 1.4, 1)
         this.bells(to, [1975, 2637, 3136], 0.05, 0.9, 0.2, 0.08)
       }
-    } else if (sp === 'shark') this.gush(to, mood === 'hurt' ? 0.8 : 0.5)
+    } else if (sp === 'hart') {
+      // A stag's call, but with a bell in its throat.
+      const f = mood === 'hurt' ? 233 : 147
+      const d = mood === 'hurt' ? 0.6 : mood === 'call' ? 3 : 1.5
+      for (const [k, v] of [[1, 0.4], [1.5, 0.22], [2, 0.18], [3, 0.08]]) this.tone(to, { f: f * k, f2: f * k * (mood === 'call' ? 1.2 : 0.8), d, v, type: k < 2 ? 'sawtooth' : 'triangle', a: d * 0.2, hold: d * 0.5, low: 1100, vib: f * k * 0.012, vibRate: 6 })
+      this.bells(to, [587, 880, 1175, 1760], mood === 'hurt' ? 0.05 : 0.09, d * 0.9, d * 0.15, 0.09)
+    } else if (sp === 'lurker') {
+      if (mood === 'call') this.gnarl(to, 0.45, 0.5)
+      else if (mood === 'hurt') {
+        this.gnarl(to, 0.6, 0.16)
+        this.tone(to, { f: 210, f2: 120, d: 0.13, v: 0.6, type: 'triangle' })
+      } else {
+        this.gnarl(to, 1, 0.7)
+        this.roarOf(to, 74, 0.8, 0.4)
+      }
+    } else if (sp === 'fox') {
+      // Two dry yips, or a short shriek.
+      if (mood === 'hurt' || mood === 'alarm') this.tone(to, { f: 1180, f2: 620, d: 0.3, v: 0.34, type: 'sawtooth', low: 3000, a: 0.03, vib: 60, vibRate: 27 })
+      else for (const at of [0, 0.19]) this.tone(to, { f: 640, f2: 980, d: 0.1, v: 0.36, type: 'sawtooth', low: 2400, a: 0.015, at })
+    } else if (sp === 'hare') this.bells(to, mood === 'hurt' ? [1760, 1320] : [1976, 2637], 0.1, 0.3, 0, 0.05)
+    else if (sp === 'shark') this.gush(to, mood === 'hurt' ? 0.8 : 0.5)
     else if (sp === 'deer') this.tone(to, { f: 720, f2: 420, d: 0.22, v: 0.32, type: 'triangle', vib: 25, vibRate: 30 })
     else this.tone(to, { f: 1900, f2: 2600, d: 0.12, v: 0.2 })
   }

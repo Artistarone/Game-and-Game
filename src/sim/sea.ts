@@ -599,6 +599,8 @@ export const chart = (w: World, by = '이름 모를 이'): Stack => ({ id: 'char
 const POOLS: Partial<Record<Node['kind'], [number, number, [ItemId, number, number][]]>> = {
   barrel: [1, 2, [['coin', 5, 16], ['bread', 1, 2], ['bandage', 1, 2], ['fiber', 4, 8], ['bream', 1, 2], ['copper', 1, 3], ['barley', 3, 7], ['sulfur', 2, 3], ['dyeInk', 1, 1]]],
   frozenCrate: [2, 3, [['frostOre', 2, 4], ['hideFrost', 1, 2], ['iron', 2, 3], ['snowberry', 3, 6], ['coin', 12, 30], ['bandage', 2, 4], ['crystal', 1, 2], ['pearl', 1, 1], ['dyeWhite', 1, 2]]],
+  // Somebody has walked through the mist with this, and did not walk back.
+  bundle: [2, 3, [['coin', 12, 40], ['bread', 1, 3], ['bandage', 2, 4], ['wire', 1, 2], ['moonstone', 1, 2], ['iron', 2, 3], ['dyeInk', 1, 1], ['dyeJade', 1, 1], ['pearl', 1, 1], ['hideWolf', 1, 3], ['firepot', 1, 2], ['obsidian', 1, 3], ['glowcap', 2, 4], ['star', 1, 1]]],
   flotsam: [2, 3, [['oak', 4, 8], ['fiber', 6, 12], ['coconut', 2, 4], ['hideBoar', 1, 2], ['coin', 8, 26], ['iron', 1, 3], ['sulfur', 2, 5], ['dyeJade', 1, 1], ['dyeWhite', 1, 1], ['firepot', 1, 3], ['bread', 2, 3]]],
 }
 /** What is inside, different every time. */

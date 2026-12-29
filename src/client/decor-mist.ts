@@ -130,7 +130,7 @@ function broad(seed: number, o: { low: number; lit: number; L: number; n: number
 }
 
 /** Two trees that have grown into one another over a gap, hung with strips of cloth by those who went through. */
-function gateTree(seed: number, gy: (x: number, z: number) => number): Geo {
+export function gateTree(seed: number, gy: (x: number, z: number) => number): Geo {
   const rng = mulberry(8500 + seed)
   const g = new Geo()
   const c = mix(PALE, C(0x7a66b8), 0.35)

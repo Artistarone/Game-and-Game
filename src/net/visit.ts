@@ -503,6 +503,8 @@ export class Visit {
     if ('p' in f) w.plot = num(f.p)
     if ('f' in f) w.foul = num(f.f, -1) < 0 ? null : num(f.f)
     if ('y' in f) w.parley = f.y ? f.y as typeof w.parley : null
+    if ('D' in f) w.gloom = num(f.D)
+    if ('G' in f) w.hang(Array.isArray(f.G) ? [num(f.G[0]), num(f.G[1]), num(f.G[2])] : null)
     if (f.w && typeof f.w === 'object') {
       const k = f.w as Fields
       Object.assign(w.whale, { sore: num(k.sore), calm: num(k.calm), friends: { ...(k.f as Record<string, number>) } })

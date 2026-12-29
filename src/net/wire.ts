@@ -234,7 +234,7 @@ export function animal(w: World, a: Animal, ends: Ends): Fields {
   const at = w.now
   return {
     s: a.sp, T: round(a.tint), B: a.big ?? 0, A: round(a.age, 20), h: Math.ceil(a.hp), S: a.st, w: a.owner ?? 0, y: a.stay ? 1 : 0, f: a.foe ?? 0, G: a.angry > 0 ? 1 : 0,
-    U: a.under ? ends.of('under', at + a.under) : 0, o: a.aboard ?? null, u: flatAuras(a.auras, at, ends), c: flatCast(a.cast, at),
+    U: a.under ? ends.of('under', at + a.under) : 0, o: a.aboard ?? null, u: flatAuras(a.auras, at, ends), c: flatCast(a.cast, at), Z: a.guise ? 1 : 0,
   }
 }
 export function tellAnimal(w: World, a: Animal, f: Fields) {
@@ -254,6 +254,7 @@ export function tellAnimal(w: World, a: Animal, f: Fields) {
     else if (k === 'o') a.aboard = v === null ? null : num(v)
     else if (k === 'u') a.auras = auras(v, at)
     else if (k === 'c') a.cast = cast(v, at)
+    else if (k === 'Z') a.guise = !!v
   }
 }
 export const boat = (b: Boat): Fields => ({ k: b.kind, M: b.mat, w: b.own, c: b.crew, h: Math.ceil(b.hp), D: b.dye ?? -1, s: round(b.set, 5), R: b.rush > 0 ? 1 : 0 })

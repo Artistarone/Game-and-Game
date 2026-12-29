@@ -8,7 +8,7 @@ import { bound, far, girth, hostile, isPerson, maxHp, type Body, type Slot } fro
 import { castLine } from './field.ts'
 import { makePerson } from './folk.ts'
 import type { Land, LandId } from './land.ts'
-import { LIGHT, PIERS, QUAY, RED_SHORE, RING, SNOW_SHORE, WHALER } from './lands.ts'
+import { LIGHT, MIST_SHORE, PIERS, QUAY, RED_SHORE, RING, SNOW_SHORE, WHALER } from './lands.ts'
 import { speak } from './law.ts'
 import { CARAVAN, HARBOUR, PIRATES, WHALERS, type Person } from './people.ts'
 import { LANDS } from './places.ts'
@@ -123,7 +123,8 @@ export function restock(w: World) {
 /** Houses, people and beasts of an island that has just risen. What is there already is let be. */
 export function settleLand(w: World, l: Land) {
   const own = OWN[l.id]
-  if (!own) return
+  // Nobody has ever stayed on the island in the mist.
+  if (!own) return populateAnimals(w, l.id)
   let there = false
   for (const s of w.structs.values()) if (s.own === own) there = true
   if (!there) build(w, l)
@@ -152,20 +153,21 @@ export function shoreOf(w: World, x: number, z: number): [number, number] {
   const s = SHORES[l.id]
   return s ? [l.ox + s[0], l.oz + s[1]] : [SPAWN.x, SPAWN.z]
 }
-const SHORES: Partial<Record<LandId, Spot>> = { red: [RED_SHORE.x, RED_SHORE.z], snow: [SNOW_SHORE.x, SNOW_SHORE.z], port: [4, 51] }
+const SHORES: Partial<Record<LandId, Spot>> = { red: [RED_SHORE.x, RED_SHORE.z], snow: [SNOW_SHORE.x, SNOW_SHORE.z], port: [4, 51], mist: [MIST_SHORE.x - 2, MIST_SHORE.z - 1] }
 
 // ------------------------------------------------------------------------ what lies buried
 
 const HIDDEN: [LandId, number, number][] = [
   ['home', -20, -93], ['home', 38, -57], ['home', -91, -30], ['red', 112, 4], ['red', -32, -59], ['red', 43, 62], ['red', 72, -1], ['snow', -86, -31], ['snow', -81, 51], ['snow', 70, -28],
   ['port', -20, -56], ['port', -49, 18], ['port', -84, -66], ['port', -78, 73], ['port', 26, -98], ['port', 82, 88], ['port', 96, -70],
+  ['mist', -86, 6], ['mist', 28, -84], ['mist', 30, 76],
 ]
 /** Spots where somebody may have hidden something, in the world. */
 export const TREASURES: [number, number][] = HIDDEN.map(([id, x, z]) => [LANDS[id].x + x, LANDS[id].z + z])
 /** What rises when one digs where one should not. */
 export function guardians(w: World, p: Player, x: number, z: number) {
   const land = w.terrain.at(x, z)?.id
-  const sp: Species = w.terrain.deep(x, z) ? 'shark' : land === 'red' ? 'scorpion' : land === 'snow' ? 'frostwolf' : 'sprite'
+  const sp: Species = w.terrain.deep(x, z) ? 'shark' : land === 'red' ? 'scorpion' : land === 'snow' ? 'frostwolf' : land === 'mist' ? 'lurker' : 'sprite'
   for (let i = 0; i < (sp === 'sprite' ? 3 : 2); i++) for (let k = 0; k < 14; k++) {
     const a = w.rng() * 6.283
     const d = sp === 'shark' ? 14 : range(w.rng, 4.5, 7)

@@ -195,7 +195,7 @@ export function wish(w: World, p: Player) {
   if (!list || w.rng() < 0.35) return
   const [what, n] = list[Math.floor(w.rng() * list.length)]
   const beast = what === 'raider' || what in SPECIES
-  const pay = beast ? (what === 'raider' ? 34 : { rabbit: 5, deer: 9, boar: 18, wolf: 22, bear: 110, moose: 30, golem: 300, sprite: 10, runner: 24, scorpion: 34, worm: 420, mammoth: 90, frostwolf: 30, seal: 12, giant: 480, shark: 45 }[what as keyof typeof SPECIES]) * n : worth({ id: what as ItemId }) * n * 1.7 + 6
+  const pay = beast ? (what === 'raider' ? 34 : { rabbit: 5, deer: 9, boar: 18, wolf: 22, bear: 110, moose: 30, golem: 300, sprite: 10, runner: 24, scorpion: 34, worm: 420, mammoth: 90, frostwolf: 30, seal: 12, giant: 480, shark: 45, lurker: 55, fox: 12, hart: 600, hare: 6 }[what as keyof typeof SPECIES]) * n : worth({ id: what as ItemId }) * n * 1.7 + 6
   m.ask = { t: beast ? 'hunt' : 'bring', ...(beast ? { sp: what as never } : { id: what as ItemId }), n, got: 0, pay: Math.round(pay), by: null, until: w.days + 4 }
 }
 const NEEDS: Record<string, [string, number][]> = {
@@ -745,7 +745,8 @@ export function tickRaid(w: World, dt: number) {
     if (!v || !w.camp || h < 22 || h > 22.2 || w.raidDay === w.day) return
     w.raidDay = w.day
     const plotted = w.plot > 0
-    if (!plotted && (w.day < 1 || w.rng() > 0.4)) return
+    // While there is no sun they come every time.
+    if (!plotted && !w.gloom && (w.day < 1 || w.rng() > 0.4)) return
     startRaid(w)
     return
   }

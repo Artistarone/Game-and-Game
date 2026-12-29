@@ -93,32 +93,53 @@ export class Scenery {
     markFloors(this.w.bare(), this.now.land)
   }
 
-  /** Works on the island ahead for a few milliseconds of every frame. */
-  update(x: number, z: number, sudden = false) {
+  /** Works on the island ahead for a few milliseconds of every frame. `behind` is what lies behind a door one is close to. */
+  update(x: number, z: number, sudden = false, behind: Land | null = null) {
     const [land, d] = this.closest(x, z)
     if (land === this.now.land) {
-      // Turned back before it was done.
-      if (this.next && d < NEED) this.next = null
+      const ahead = behind?.ready && behind !== land ? behind : null
+      if (ahead) {
+        if (this.ready?.land !== ahead && this.work(ahead, 5)) this.warm()
+      } else if (d < NEED) {
+        // Turned back before it was done, or the door is out of reach.
+        this.next = null
+        this.forget()
+      }
       return
     }
-    if (!land.ready || (d > MAKE && !this.next)) return
-    if (this.next?.land !== land) this.next = { land, work: this.make(land) }
+    if (this.ready && this.ready.land !== land) this.forget()
+    if (!land.ready || (d > MAKE && !this.next && !this.ready)) return
     const old = Math.hypot(this.now.land.ox - x, this.now.land.oz - z)
     const must = sudden || d < NEED
-    const until = performance.now() + (d < 220 ? 9 : 5)
-    while (must || performance.now() < until) {
-      const q = this.next.work.next()
-      if (!q.done) continue
-      this.ready = q.value
-      this.next = null
-      break
-    }
+    if (!this.ready) this.work(land, must ? Infinity : d < 220 ? 9 : 5)
     if (this.ready && (must || old > DROP)) {
       const s = this.ready
+      this.warm()
       this.ready = null
-      this.gl.compile(s.decor.group, this.camera, this.group.parent as THREE.Scene)
       this.put(s)
     }
   }
+  /** Goes on with an island for some milliseconds. True once it is there. */
+  private work(land: Land, ms: number): boolean {
+    if (this.next?.land !== land) this.next = { land, work: this.make(land) }
+    const until = performance.now() + ms
+    while (performance.now() < until) {
+      const q = this.next.work.next()
+      if (!q.done) continue
+      this.forget()
+      this.ready = q.value
+      this.next = null
+      return true
+    }
+    return false
+  }
+  private warm() {
+    this.gl.compile(this.ready!.decor.group, this.camera, this.group.parent as THREE.Scene)
+  }
+  private forget() {
+    if (this.ready) this.drop(this.ready)
+    this.ready = null
+  }
+  /** What is done but not shown yet. */
   private ready: Scene | null = null
 }

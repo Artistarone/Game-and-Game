@@ -1,7 +1,7 @@
 // Windows, bars and messages. Everything the player reads.
 
 import {
-  CROPS, DISHES, ITEMS, NOTES, DRIFT_NOTES, PIECES, PIECE_IDS, RECIPES, SKILLS, SKILL_IDS, SLOT_NAMES, STATION_NAMES, STAT_NAMES,
+  CROPS, DISHES, ITEMS, DRIFT_NOTES, noteOf, PIECES, PIECE_IDS, RECIPES, SKILLS, SKILL_IDS, SLOT_NAMES, STATION_NAMES, STAT_NAMES,
   item, nameOf, statsOf, titleOf, type GearSlot, type ItemId, type PieceId, type Recipe, type Stack, type Stats,
 } from '../sim/data.ts'
 import { maxHp, SLOTS, type Slot } from '../sim/fight.ts'
@@ -924,7 +924,7 @@ export class UI {
     return [...need].every(([id, n]) => this.host.w.count(this.host.me, id) >= n)
   }
   private outcome(r: Recipe, picks: ItemId[]): Stack {
-    const id = r.id === 'dye' ? (({ flowerRed: 'dyeRed', flowerBlue: 'dyeBlue', flowerYellow: 'dyeYellow' } as Partial<Record<ItemId, ItemId>>)[picks[0]] ?? 'dyeRed') : r.out
+    const id = r.id === 'dye' ? (({ flowerRed: 'dyeRed', flowerBlue: 'dyeBlue', flowerYellow: 'dyeYellow', flowerMoon: 'dyeMoon' } as Partial<Record<ItemId, ItemId>>)[picks[0]] ?? 'dyeRed') : r.out
     const made = item(id).kind === 'gear' || DISHES.includes(id)
     return { id, n: 1, make: made ? { parts: picks, q: 1, by: '' } : undefined }
   }
@@ -978,7 +978,7 @@ export class UI {
     if (this.tab === 'name') this.shell('기록', tabs, ...this.drawName())
     else if (this.tab === 'skills') this.shell('기록', tabs, h('p', { class: 'empty' }, `${me.name}, ${titleOf(me.skills)}. 직업은 없습니다. 한 일이 곧 자신이 됩니다.`), h('div', { class: 'skills' }, SKILL_IDS.map((k) => h('div', null, h('b', null, SKILLS[k].name), h('span', { class: 'num' }, me.skills[k].toFixed(1)), h('div', { class: 'track' }, h('span', { style: `width:${me.skills[k]}%` })), h('small', null, SKILLS[k].how)))))
     else this.shell('기록', tabs, h('div', { class: 'notes' }, me.notes.length ? me.notes.map((id) => {
-      const n = id.startsWith('d') ? { title: '병에 든 쪽지', text: DRIFT_NOTES[Number(id.slice(1))] } : NOTES.find((q) => q.id === id)!
+      const n = id.startsWith('d') ? { title: '병에 든 쪽지', text: DRIFT_NOTES[Number(id.slice(1))] } : noteOf(id)!
       return h('button', { onclick: () => { this.letter(n.title, n.text); sound.read() } }, h('b', null, n.title), h('span', null, n.text.replace(/\n+/g, ' ')))
     }) : h('p', { class: 'empty' }, '아직 주운 쪽지가 없습니다. 먼저 온 사람들이 어딘가에 남겨 두었습니다.')))
   }

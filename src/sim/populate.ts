@@ -1,7 +1,7 @@
 // Scatters trees, rocks and plants over the islands. Deterministic for a seed.
 
 import { mulberry, noise2, polyDist, range } from './rng.ts'
-import { NODES, NOTES, type NodeKind } from './data.ts'
+import { MIST_NOTES, NODES, NOTES, type NodeKind } from './data.ts'
 import { HALF, HILL, HUT, KEEPER_ROUTE, RUINS, SPAWN, type Biome } from './terrain.ts'
 import type { Land, LandId } from './land.ts'
 import { DAWN, HALL, LIGHT, MIST_GATES, MIST_SHORE, MOON_POND, OASIS, QUAY, RED_POOL, RIBS, RING, SPRING } from './lands.ts'
@@ -125,6 +125,8 @@ interface Sort {
   kind: NodeKind
   want: number
   gap: number
+  /** Metres to the next one of its own kind. */
+  apart?: number
   where: (b: Biome, x: number, z: number, h: number, thick: number) => number
   size?: [number, number]
 }
@@ -184,7 +186,7 @@ const SORTS: Partial<Record<LandId, Sort[]>> = {
     { kind: 'bush', want: 24, gap: 2.4, where: (b) => (b === 'glow' ? 0.4 : b === 'dusk' ? 0.6 : 0) },
     { kind: 'fiber', want: 70, gap: 1.9, where: (b, _x, _z, h) => (b === 'glow' ? 0.4 : b === 'dusk' || b === 'stumps' ? 0.5 : b === 'beach' && h > 0.6 ? 0.6 : 0) },
     { kind: 'mushroom', want: 18, gap: 2, where: (b) => (b === 'dusk' ? 1 : 0) },
-    { kind: 'bundle', want: 10, gap: 24, where: (b, _x, _z, h) => (b === 'glow' ? 0.6 : b === 'hollow' || b === 'dusk' ? 0.4 : b === 'stumps' && h > 1 ? 0.4 : 0), size: [0.95, 1.1] },
+    { kind: 'bundle', want: 11, gap: 1.8, apart: 26, where: (b, _x, _z, h) => (b === 'glow' ? 0.6 : b === 'hollow' || b === 'dusk' ? 0.4 : b === 'stumps' && h > 1 ? 0.4 : 0), size: [0.95, 1.1] },
     { kind: 'pebble', want: 36, gap: 2, where: (b) => (b === 'beach' ? 0.7 : b === 'hollow' ? 0.6 : 0.1) },
     { kind: 'driftwood', want: 14, gap: 6, where: (b, _x, _z, h) => (b === 'beach' && h < 0.5 ? 1 : 0) },
   ],
@@ -219,7 +221,7 @@ export function strew(l: Land, k: number): Node[] {
     if (!grid.has(c)) grid.set(c, [])
     grid.get(c)!.push(n)
   }
-  for (const { kind, want, gap, where, size: [lo, hi] = [0.85, 1.2] } of SORTS[l.id] ?? []) {
+  for (const { kind, want, gap, apart = 0, where, size: [lo, hi] = [0.85, 1.2] } of SORTS[l.id] ?? []) {
     const big = NODES[kind].solid > 0
     for (let placed = 0, tries = 0; placed < want && tries < want * 50; tries++) {
       const [x, z] = [range(rng, -118, 118), range(rng, -118, 118)]
@@ -230,7 +232,7 @@ export function strew(l: Land, k: number): Node[] {
       if (rng() > where(b, x, z, h, t) || l.slope(x, z) > (big ? 0.55 : 0.7) || !l.canStand(x, z) || l.trailAt(x, z) < (big ? 2.3 : 1.4)) continue
       if (big && (CLEAR[l.id] ?? []).some(([o, r]) => from(x, z, o) < r)) continue
       if (big && l.things.some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2] + 1.6)) continue
-      if (!free(x, z, gap)) continue
+      if (!free(x, z, gap) || (apart && out.some((n) => n.kind === kind && Math.hypot(n.x - l.ox - x, n.z - l.oz - z) < apart))) continue
       add(kind, x, z, range(rng, lo, hi))
       placed++
     }
@@ -243,6 +245,10 @@ export function strew(l: Land, k: number): Node[] {
     if (l.coastal(x, z) > 0 || h > -0.8 || h < -1.9 || !free(x, z, 4)) continue
     add('coral', x, z, range(rng, 0.85, 1.35))
     i++
+  }
+  if (l.id === 'mist') for (const n of MIST_NOTES) {
+    add('bottle', n.x, n.z)
+    out.at(-1)!.note = n.id
   }
   return out
 }

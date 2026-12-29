@@ -17,18 +17,18 @@ export const isPerson = (b: Body): b is Player => typeof b.id === 'string'
 
 export type Slot = 'q' | 'w' | 'e' | 'r' | 'd' | 'f'
 export const SLOTS: Slot[] = ['q', 'w', 'e', 'r', 'd', 'f']
-export type Element = 'fire' | 'frost' | 'storm' | 'soul' | 'star'
+export type Element = 'fire' | 'frost' | 'storm' | 'soul' | 'star' | 'moon' | 'sun'
 export type HurtKind = 'hit' | 'big' | 'bleed' | Element
 
 /** What a staff calls depends on the stone in its head. */
 export const elementOf = (s: Stack | null): Element | undefined =>
-  s?.id !== 'staff' ? undefined : (({ obsidian: 'fire', crystal: 'frost', frostHeart: 'frost', copper: 'storm', bone: 'soul', coral: 'soul', star: 'star' } as Partial<Record<ItemId, Element>>)[s.make?.parts[0] ?? 'crystal'] ?? 'frost')
+  s?.id !== 'staff' ? undefined : (({ obsidian: 'fire', crystal: 'frost', frostHeart: 'frost', copper: 'storm', bone: 'soul', coral: 'soul', star: 'star', moonstone: 'moon', sunhorn: 'sun' } as Partial<Record<ItemId, Element>>)[s.make?.parts[0] ?? 'crystal'] ?? 'frost')
 
 // --------------------------------------------------------------------- states
 
 export type AuraKind =
   | 'stun' | 'ice' | 'air' | 'root' | 'slow' | 'chill' | 'bleed' | 'burn' | 'weak'
-  | 'haste' | 'quick' | 'might' | 'leech' | 'shield' | 'guard' | 'steady' | 'mend' | 'hidden'
+  | 'haste' | 'quick' | 'might' | 'leech' | 'shield' | 'guard' | 'steady' | 'mend' | 'hidden' | 'glow'
 export interface Aura {
   k: AuraKind
   /** Seconds left, and how many it began with. */
@@ -60,6 +60,7 @@ export const AURAS: Record<AuraKind, { name: string; bad?: boolean }> = {
   steady: { name: '버팀' },
   mend: { name: '회복' },
   hidden: { name: '숨음' },
+  glow: { name: '빛남' },
 }
 export const aura = (b: Body, k: AuraKind): Aura | undefined => b.auras.find((a) => a.k === k)
 /** Lays a state on someone. Laid again it lasts longer, and where it can, piles up. */
@@ -347,6 +348,15 @@ function touch(w: World, src: Body | null, b: Body, n: number, el: Element) {
     }
   }
   if (el === 'soul' && src) heal(w, src, n * 0.35)
+  // Mist gets into the head. Light burns, and leaves nobody hidden.
+  if (el === 'moon') {
+    put(w, b, 'weak', 3.5, 0.16, { by })
+    put(w, b, 'slow', 2, 0.2, { by })
+  }
+  if (el === 'sun') {
+    put(w, b, 'burn', 3, n * 0.1, { by, max: 3 })
+    off(b, 'hidden')
+  }
   if (el === 'storm' && src) {
     // It jumps on to whoever stands close.
     let left = 2
@@ -552,7 +562,7 @@ function tickShots(w: World, dt: number) {
 
 // ------------------------------------------------------------ things that stay a while
 
-export type ZoneKind = 'quake' | 'wave' | 'rain' | 'fire' | 'frost' | 'tornado' | 'storm' | 'drain' | 'beams' | 'fall'
+export type ZoneKind = 'quake' | 'wave' | 'rain' | 'fire' | 'frost' | 'tornado' | 'storm' | 'drain' | 'beams' | 'fall' | 'haze' | 'sun'
 export interface Zone {
   id: number
   k: ZoneKind
@@ -653,6 +663,17 @@ function tickZones(w: World, dt: number) {
       if (near) z.last[near.id] = z.t
       w.emit({ t: 'fx', k: 'bolt', x, z: y, r: 1.7, el: z.el })
       for (const q of foesOf(w, by, x, y, 1.7)) hit(w, by, q, z.dmg, { ...z.blow, at: { x, z: y } })
+      continue
+    }
+    // In the haze one's own people get their breath back, and nobody finds them.
+    if (z.k === 'haze') for (const q of w.players) if (!q.dead && (q === by || (isPerson(by) && !hostile(w, by, q))) && Math.hypot(q.x - z.x, q.z - z.z) < z.r) {
+      put(w, q, 'mend', 0.8, 7)
+      if (q.heat <= 0 || q.act.k === 'idle') put(w, q, 'hidden', 0.8)
+    }
+    // It grows, and burns more the higher it stands.
+    if (z.k === 'sun') {
+      const up = clamp(z.t / z.life)
+      for (const q of foesOf(w, by, z.x, z.z, z.r * (0.45 + 0.55 * up))) hit(w, by, q, z.dmg * (0.6 + 0.9 * up), { ...z.blow, at: { x: q.x, z: q.z } })
       continue
     }
     if (z.k === 'fire') hurtBoats(w, z.x, z.z, z.r, z.dmg, by)

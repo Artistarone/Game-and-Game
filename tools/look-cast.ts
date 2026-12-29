@@ -30,8 +30,8 @@ interface Fig {
   ride?: string
 }
 const cast: PersonView[] = []
-const zoo = (list: { sp: string; x: number; z: number; dir: number; st?: string; speed?: number; age?: number; run?: number; hurt?: number; owner?: string; art?: [string, number] }[], keeper?: { x: number; z: number; dir: number; st: string; speed: number }, dark = 0, level = 0) => {
-  const world = { animals: list.map((a, i) => ({ id: i + 1, tint: (i * 0.37) % 1, age: 1, hurt: 0, st: 'idle', speed: 0, foe: null, auras: [], cds: {}, ...a, cast: a.art ? { k: 'cast', art: a.art[0], t: a.art[1], len: 2, i: 0, x: 0, z: 0, sx: 0, sz: 0, dir: 0, n: 0, seen: [] } : null })), keeper: { stride: 0.3, look: 0, t: 0, at: 0, ...(keeper ?? { x: 999, z: 999, dir: 0, st: 'walk', speed: 0 }) }, groundY: () => 0 }
+const zoo = (list: { sp: string; x: number; z: number; dir: number; st?: string; speed?: number; age?: number; run?: number; hurt?: number; owner?: string; art?: [string, number] }[], keeper?: { x: number; z: number; dir: number; st: string; speed: number }, dark = 0, level = 0, hour = 10) => {
+  const world = { animals: list.map((a, i) => ({ id: i + 1, tint: (i * 0.37) % 1, age: 1, hurt: 0, st: 'idle', speed: 0, foe: null, auras: [], cds: {}, ...a, cast: a.art ? { k: 'cast', art: a.art[0], t: a.art[1], len: 2, i: 0, x: 0, z: 0, sx: 0, sz: 0, dir: 0, n: 0, seen: [] } : null })), keeper: { stride: 0.3, look: 0, t: 0, at: 0, ...(keeper ?? { x: 999, z: 999, dir: 0, st: 'walk', speed: 0 }) }, groundY: () => 0, hour }
   const v = new BeastView(world as never)
   v.level.value = level
   for (const _ of v.build());
@@ -46,7 +46,7 @@ const look = (o: { zoo?: Parameters<typeof zoo>[0]; keeper?: Parameters<typeof z
     c.dispose()
   }
   if (beasts) st.scene.remove(beasts.group)
-  beasts = o.zoo ? zoo(o.zoo, o.keeper, o.dark, o.level) : null
+  beasts = o.zoo ? zoo(o.zoo, o.keeper, o.dark, o.level, o.hour) : null
   const gap = o.gap ?? 1.2
   o.figs.forEach((f, i) => {
     const [skin, hair, hairColor, build, beard = 0] = f.look ?? [1, 0, 1, 0]

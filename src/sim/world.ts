@@ -6,7 +6,7 @@ import { GROUND, WATER, type Land } from './land.ts'
 import { FIRST, landOf, makeNode, populate, strew, type Node } from './populate.ts'
 import { clear, findPath, type Ground } from './path.ts'
 import {
-  CROPS, DISHES, DRIFT_NOTES, ITEMS, LOOT, NODES, NOTES, PIECES, RECIPES, SKILL_IDS, SPECIES, item, stackMax, statsOf, titleOf,
+  CROPS, DISHES, DRIFT_NOTES, ITEMS, LOOT, NODES, PIECES, RECIPES, noteOf, SKILL_IDS, SPECIES, item, stackMax, statsOf, titleOf,
   type GearSlot, type ItemId, type NodeKind, type PieceId, type SkillId, type Species, type Stack, type Station, type Tag,
 } from './data.ts'
 import { DEEP, makeKeeper, populateAnimals, settleBeasts, tickAnimals, tickKeeper, type Animal, type Keeper } from './animals.ts'
@@ -26,6 +26,9 @@ import { chill, skyAt, type Sky } from './sky.ts'
 import type { Mime } from './talk.ts'
 import { placeAt, PLACES, type PlaceId } from './places.ts'
 import { mine, nameFor, tackle } from './locks.ts'
+import { beyond, tickGates } from './gates.ts'
+import { brighten } from './mist.ts'
+import { GATE_HALF } from './lands.ts'
 import { tickCompany, type Asked, type Plea, type Swap, type Wrong } from './company.ts'
 
 export type { Node } from './populate.ts'
@@ -330,6 +333,9 @@ export type Ev =
   | { t: 'cross'; by: string; x: number; z: number }
   | { t: 'dug'; by: string; x: number; z: number }
   | { t: 'land'; id: LandId }
+  /** Through a door of mist, from one place to another. */
+  | { t: 'gloom'; on: boolean; by: string }
+  | { t: 'gate'; by: string; x: number; z: number; tx: number; tz: number; to: LandId; far: boolean }
   | { t: 'dice'; by: string; who: string; mine: [number, number]; his: [number, number]; won: boolean; n: number }
   | { t: 'came'; who: string; name: string; on: boolean }
   | { t: 'meet'; by: string; who: string }
@@ -429,6 +435,10 @@ export class World implements Ground {
   yonder: Player[] = []
   /** Kept up to date for those who keep likenesses alive. */
   changes: Changes | null = null
+  /** Day on which the sun comes up again, if somebody has struck down the one that carries it. */
+  gloom = 0
+  /** The door of mist on the first island, while there is one: its middle, and the way one comes out. */
+  door: [x: number, z: number, r: number] | null = null
   /** Whom the red sail has told to stop, and until when there is time to answer. */
   parley: { who: string; from: number; until: number; last?: boolean } | null = null
   floors = new Map<string, Struct>()
@@ -486,9 +496,10 @@ export class World implements Ground {
   get day() {
     return Math.floor(this.days)
   }
+  /** Dark enough for all that waits for the dark. */
   get night() {
     const h = this.hour
-    return h < 5.2 || h > 20
+    return h < 5.2 || h > 20 || this.gloom > 0
   }
   /** Water level. The sea comes in before dawn and leaves things behind. */
   tide(hour = this.hour): number {
@@ -511,6 +522,11 @@ export class World implements Ground {
   private fix(l: Land) {
     for (const [x, z, r] of l.things) this.blockDisc(l.ox + x, l.oz + z, r, 1)
     for (const [x, z, s] of l.skerries()) this.blockDisc(l.ox + x, l.oz + z, s * 0.9, 1)
+  }
+  /** Sets up the door of mist, or takes it away. The roots on both sides of it stand in the way like any tree. */
+  hang(at: World['door']) {
+    for (const [d, by] of [[this.door, -1], [at, 1]] as const) if (d) for (const s of [-1, 1]) this.blockDisc(d[0] + Math.cos(d[2]) * s * GATE_HALF, d[1] - Math.sin(d[2]) * s * GATE_HALF, 0.35, by)
+    this.door = at
   }
   /** Lets an island rise, with all that grows and lives on it. */
   private *bear(l: Land): Generator<void> {
@@ -552,6 +568,11 @@ export class World implements Ground {
       if (l.ready && d < 235) this.up.add(l.id)
       else if (!l.ready && d < 290) this.birth ??= this.bear(l)
     }
+    // What lies behind a door of mist rises as soon as somebody comes near it.
+    if (!this.birth) for (const p of real) {
+      const l = beyond(this, p)
+      if (l && !l.ready) this.birth ??= this.bear(l)
+    }
     for (let i = 0; i < 4 && this.birth; i++) if (this.birth.next().done) this.birth = null
   }
   /** Whether anything moves here. Nobody watches the islands that nobody is close to. */
@@ -568,6 +589,7 @@ export class World implements Ground {
     if (before < 5 && this.hour >= 5) {
       this.morning()
     }
+    brighten(this)
     const level = this.tide()
     if (this.tideWas < 0.1 && level >= 0.1 && this.hour < 12) this.emit({ t: 'tide', phase: 'in' })
     if (this.tideWas >= 0.1 && level < 0.1 && this.hour < 12) this.emit({ t: 'tide', phase: 'out' })
@@ -587,6 +609,7 @@ export class World implements Ground {
     tickSea(this, dt)
     tickPirates(this, dt)
     for (const p of [...this.players]) if (!p.mind || this.awake(p.x, p.z)) this.tickPlayer(p, dt)
+    tickGates(this)
     if ((this.nib -= dt) <= 0) {
       this.nib = 1.7
       nibble(this)
@@ -1244,7 +1267,7 @@ export class World implements Ground {
     for (const [id, n] of need) if (this.count(p, id) < n) return
     for (const [id, n] of need) this.take(p, id, n)
     let out = r.out as ItemId
-    if (r.id === 'dye') out = ({ flowerRed: 'dyeRed', flowerBlue: 'dyeBlue', flowerYellow: 'dyeYellow' } as Partial<Record<ItemId, ItemId>>)[picks[0]] ?? 'dyeRed'
+    if (r.id === 'dye') out = ({ flowerRed: 'dyeRed', flowerBlue: 'dyeBlue', flowerYellow: 'dyeYellow', flowerMoon: 'dyeMoon' } as Partial<Record<ItemId, ItemId>>)[picks[0]] ?? 'dyeRed'
     const stack: Stack = { id: out, n: r.n ?? 1 }
     if (item(out).kind === 'gear' || out === 'lock' || DISHES.includes(out)) {
       const s = p.skills[r.skill]
@@ -1292,6 +1315,8 @@ export class World implements Ground {
       // Hot food warms, wet fruit cools.
       const warm = d.warm ?? (s.make ? Math.min(0, ...s.make.parts.map((q) => item(q).warm ?? 0)) * 0.5 : 0)
       if (warm) p.warm = clamp(p.warm + warm, warm > 0 ? -100 : Math.min(p.warm, -10), warm > 0 ? Math.max(p.warm, 10) : 100)
+      // Some of it shines through.
+      if (s.id === 'glowcap' || s.make?.parts.includes('glowcap')) put(this, p, 'glow', s.id === 'glowcap' ? 150 : 300)
       p.cds.eat = 5
       if (--s.n <= 0) p.bag[i] = null
       this.halt(p)
@@ -1876,6 +1901,11 @@ export class World implements Ground {
     if (g.t === 'node') {
       const n = this.nodes.get(g.id)!
       const d = NODES[n.kind]
+      if (n.kind === 'moonflower' && !this.night) {
+        this.say(p, '해가 있는 동안에는 봉오리를 열지 않습니다')
+        this.forget(p)
+        return
+      }
       let tool: 'axe' | 'pick' | 'hand' = 'hand'
       if (d.tool) {
         const v = this.ready(p, d.tool === 'axe' ? 'chop' : 'mine')
@@ -2026,7 +2056,7 @@ export class World implements Ground {
     const d = NODES[n.kind]
     if (n.kind === 'bottle') {
       const drift = n.note!.startsWith('d')
-      const note = drift ? null : NOTES.find((q) => q.id === n.note)!
+      const note = drift ? null : noteOf(n.note!)
       if (!p.notes.includes(n.note!)) p.notes.push(n.note!)
       this.emit({ t: 'read', by: p.id, title: note?.title ?? '병에 든 쪽지', text: note?.text ?? DRIFT_NOTES[Number(n.note!.slice(1))] })
       this.finishNode(n, p.id, p.dir)
@@ -2542,9 +2572,9 @@ export class World implements Ground {
       v: 1, seed: this.terrain.seed, lay: this.lay, days: this.days, nextId: this.nextId, ...this.fate(1, this.baseCount), lands,
       extra: [...this.nodes.values()].filter((n) => n.id > this.baseCount && n.id < FIRST(1)),
       boats: [...this.boats.values()].filter((b) => b.own !== 'pirate').map((b) => ({ ...b, v: 0 })),
-      beastBack: this.beastBack, whale: this.whale, pirateBack: this.pirateBack,
+      beastBack: this.beastBack, whale: this.whale, pirateBack: this.pirateBack, gloom: this.gloom,
       structs: [...this.structs.values()].map((s) => ({ ...s, born: -99 })), piles: [...this.piles.values()],
-      animals: this.animals.filter((a) => a.sp !== 'sprite' && a.sp !== 'shark').map((a) => ({ ...a, foe: null, prey: null, st: 'idle' as const, t: 1, cast: null, auras: [], cds: {} })),
+      animals: this.animals.filter((a) => a.sp !== 'sprite' && a.sp !== 'shark').map((a) => ({ ...a, foe: null, prey: null, st: 'idle' as const, t: 1, cast: null, auras: [], cds: {}, lead: undefined })),
       keeper: this.keeper, stoneBack: this.stoneBack, camp: this.camp, village: this.village, raidDay: this.raidDay, plot: this.plot, tales: this.tales, pins: this.pins, names: this.names,
       players: [...this.players.filter((p) => !p.mind), ...this.away].map(resting),
       folk: [...this.players.filter((p) => p.mind && p.band !== 'pirate'), ...this.resting].map(resting),
@@ -2567,6 +2597,7 @@ export class World implements Ground {
     w.stoneBack = d.stoneBack ?? 0
     w.beastBack = d.beastBack ?? {}
     w.pirateBack = d.pirateBack ?? 0
+    w.gloom = d.gloom ?? 0
     Object.assign(w.whale, d.whale)
     for (const b of d.boats ?? []) w.boats.set(b.id, { ...b, hold: bag(b.hold) })
     w.camp = d.camp ?? null

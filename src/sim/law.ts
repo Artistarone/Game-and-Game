@@ -28,8 +28,10 @@ export interface Deeds {
   sea: number
   /** Whether one has ever put a roof over one's head. */
   house: number
+  /** Day until which the one with the sun need not see one again. */
+  sun: number
 }
-export const DEEDS = (): Deeds => ({ bounty: 0, blood: 0, karma: 0, fame: 0, raid: 0, truce: 0, caught: 0, sea: 0, house: 0 })
+export const DEEDS = (): Deeds => ({ bounty: 0, blood: 0, karma: 0, fame: 0, raid: 0, truce: 0, caught: 0, sea: 0, house: 0, sun: 0 })
 
 /** What an islander thinks of a player, -100 to 100. */
 export const feel = (q: Player, p: Player): number => q.mind?.feel[p.id] ?? 0

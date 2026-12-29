@@ -18,7 +18,7 @@ import { firepot } from './wares.ts'
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
 /** Two colours for each force: the body of it and its light. */
 export const FORCE: Record<Element | 'none' | 'foe' | 'blood' | 'life' | 'wind' | 'gold', [number, number]> = {
-  none: [0xffe9c0, 0xffffff], foe: [0xff3a24, 0xffb08a], fire: [0xff6a1c, 0xffe07a], frost: [0x3fb4ff, 0xe4fbff], storm: [0x8a6cff, 0xf0e8ff], soul: [0x4fdc9a, 0xe4ffe6], star: [0xffa92e, 0xfff4c8],
+  none: [0xffe9c0, 0xffffff], foe: [0xff3a24, 0xffb08a], fire: [0xff6a1c, 0xffe07a], frost: [0x3fb4ff, 0xe4fbff], storm: [0x8a6cff, 0xf0e8ff], soul: [0x4fdc9a, 0xe4ffe6], star: [0xffa92e, 0xfff4c8], moon: [0x8f8cff, 0xe2f6ff], sun: [0xffb02e, 0xfff6cc],
   blood: [0xd62a3a, 0xffc0b0], life: [0x8fd64a, 0xf2ffc8], wind: [0xbfe8e0, 0xffffff], gold: [0xffc24a, 0xfff6d0],
 }
 const tone = (el?: Element) => FORCE[el ?? 'none']

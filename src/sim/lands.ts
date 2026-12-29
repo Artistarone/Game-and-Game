@@ -290,7 +290,7 @@ export const SPIRES: { x: number; z: number; h: number }[] = [
   { x: 59, z: -42, h: 5.2 }, { x: 62, z: -50, h: 4.4 }, { x: 69, z: -57, h: 4.3 }, { x: 47, z: -41, h: 5.7 }, { x: 36, z: -44, h: 4.3 }, { x: 53, z: -61, h: 4.7 }, { x: 41, z: -61, h: 5.6 }, { x: 42, z: -49, h: 4.4 }, { x: 48, z: -55, h: 5.7 }, { x: 29, z: -52, h: 3.7 }, { x: 35, z: -57, h: 4.2 },
 ]
 /** Trees that have grown into one another. What stands in between is not always air. Place and facing. */
-export const MIST_GATES: { x: number; z: number; r: number }[] = [{ x: 66, z: 37, r: 0.9 }, { x: -70, z: 50, r: -1.1 }, { x: 70, z: -64, r: 0.5 }, { x: -56, z: -62, r: -0.6 }]
+export const MIST_GATES: { x: number; z: number; r: number }[] = [{ x: 66, z: 37, r: 0.9 }, { x: -70, z: 50, r: -1.1 }, { x: 70, z: -64, r: 0.5 }, { x: -56, z: -62, r: -1.35 }]
 /** How far the two trees of a gate stand from its middle. */
 export const GATE_HALF = 2.1
 /** Stones that stand round the top of the hill, with a way in towards the path. */

@@ -8,6 +8,7 @@ import { begin, hostile, isPerson, maxHp, SLOTS, type Body, type Ref, type Slot 
 import { clamp, lerp, smoothstep } from '../sim/rng.ts'
 import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type NodeKind, type Species } from '../sim/data.ts'
 import { CAST, grown, watery, WINDOW } from '../sim/field.ts'
+import { beyond } from '../sim/gates.ts'
 import type { Crime } from '../sim/law.ts'
 import { carryOut, type Act } from '../sim/orders.ts'
 import { JOBS } from '../sim/people.ts'
@@ -27,6 +28,7 @@ import { strokeOf } from './daily.ts'
 import { uFeet } from './decor.ts'
 import { Door, pause, pulse, type Isle, type Way } from './door.ts'
 import { Fx, SHAPE } from './fx.ts'
+import { GateView } from './gates.ts'
 import { C } from './geo.ts'
 import { Ghost, HouseView } from './houses.ts'
 import { Icons } from './icons.ts'
@@ -66,10 +68,10 @@ const SAND = C(0xf0b88a)
 const EARTH = C(0xb98d68)
 const RED = C(0xf09a6c)
 const SNOW = C(0xf0ecff)
-/** What one does with things that are neither cut nor struck. */
 /** Seconds for which the island for all goes on in a window that nobody looks at, while nobody else is there. */
 const DOZE = 300
-const TAKES: Partial<Record<NodeKind, string>> = { bottle: '읽기', crate: '열기', barrel: '열기', frozenCrate: '깨서 열기', flotsam: '건지기', sunken: '끌어 올리기', cross: '파 보기', coral: '따기' }
+/** What one does with things that are neither cut nor struck. */
+const TAKES: Partial<Record<NodeKind, string>> = { bottle: '읽기', crate: '열기', barrel: '열기', frozenCrate: '깨서 열기', flotsam: '건지기', sunken: '끌어 올리기', cross: '파 보기', coral: '따기', bundle: '풀어 보기' }
 /** How far above the feet a name hangs over somebody in the saddle. */
 const SADDLE: Partial<Record<Species, number>> = { moose: 3.75, runner: 3.5, mammoth: 5.1 }
 /** What the village calls what one has done. */
@@ -88,6 +90,10 @@ class Game {
   private bang!: Bang
   private crowd!: Crowd
   private boats!: BoatView
+  private gates!: GateView
+  /** The colour of the doors, spread over everything one sees. */
+  private readonly haze = h('div', { id: 'haze' })
+  private hazy = 0
   /** How far the view has moved from the head of the whale to its middle. */
   private back = 0
   /** How far the view leans over to a ship that means harm. */
@@ -206,6 +212,7 @@ class Game {
     await watch(this.beasts.build(), 0.8, 0.89)
     this.fx = new Fx(this.w)
     this.bang = new Bang(this.w, this.fx)
+    this.gates = new GateView(this.w, this.fx)
     this.boats = new BoatView(this.w)
     this.boats.onSpray = (x, z, n) => this.fx.splash(x, this.w.tide() + 0.1, z, 2, 0.5 + n * 0.6)
     this.beasts.deck = (a) => {
@@ -226,7 +233,8 @@ class Game {
     this.weather.onThunder = (far) => this.sound.rolling(far)
     this.crowd.covered = (x, z) => this.houses.covered(x, z, 0.7)
     this.icons = new Icons()
-    st.scene.add(this.scenery.group, this.scenery.water.mesh, this.nodes.group, this.houses.group, this.boats.group, this.beasts.group, this.crowd.group, this.bang.group, this.fx.group, this.weather.group, this.lines.group, this.ghost.group)
+    st.scene.add(this.scenery.group, this.scenery.water.mesh, this.nodes.group, this.houses.group, this.boats.group, this.beasts.group, this.crowd.group, this.bang.group, this.gates.group, this.fx.group, this.weather.group, this.lines.group, this.ghost.group)
+    canvas.after(this.haze)
     document.getElementById('app')!.append(this.tip)
     await progress(0.93, '아침이 옵니다')
     this.makeMan(this.me?.look ?? this.look)
@@ -1462,6 +1470,23 @@ class Game {
         if (e.k === 'open' && s) fx.dust(s.x, s.z, 3, EARTH, 0.3, 0.5)
         break
       }
+      case 'gate':
+        this.gates.burst(e.x, e.z, e.by === me.id)
+        this.gates.burst(e.tx, e.tz, e.by === me.id)
+        sound.gate(e.x, e.z, e.by === me.id)
+        if (e.by === me.id) {
+          this.snap = true
+          this.hazy = 1.25
+          this.found = null
+        } else sound.gate(e.tx, e.tz, false)
+        break
+      case 'gloom':
+        if (e.on) {
+          ui.news('해가 뜨지 않는다', e.by === me.id ? '해를 품고 있던 것을 당신이 쓰러뜨렸습니다' : `${this.nameOf(e.by) || '누군가'}의 손에 해를 품고 있던 것이 쓰러졌습니다`)
+          ui.log('사흘 동안 해가 뜨지 않습니다. 밤에 나오는 것들이 낮에도 나옵니다')
+        } else ui.news('사흘 만에 해가 뜹니다', '어린 것이 언덕에서 첫 해를 들어 올렸습니다')
+        sound.gloom(e.on)
+        break
       case 'tide':
         ui.log(e.phase === 'in' ? '바닷물이 차오릅니다' : '물이 빠졌습니다. 해변에 무언가 남았습니다', { skill: true })
         break
@@ -1979,7 +2004,11 @@ class Game {
     // Everything around.
     const f = st.focus
     const R = st.radius
-    this.scenery.update(spot.x, spot.z, snap || jumped)
+    this.scenery.update(spot.x, spot.z, snap || jumped, p ? beyond(w, p) : null)
+    if (p) this.gates.update(dt, p, f, R, st.dark)
+    this.hazy = Math.max(0, this.hazy - dt * 0.62)
+    const haze = Math.max(smoothstep(0, 1, this.hazy), p && !p.dead ? this.gates.near * 0.42 : 0)
+    this.haze.style.opacity = haze < 0.005 ? '0' : haze.toFixed(3)
     if (this.playing) this.chore(2.5)
     const { decor } = this.scenery.now
     decor.see(f.x, f.z, R)
@@ -2023,7 +2052,7 @@ class Game {
     uFeet.value.set(spot.x, spot.z, 0)
     let torch: THREE.Vector3 | null = null
     if (man?.torch) torch = man.tip.getWorldPosition(new THREE.Vector3())
-    this.fx.update(dt, f, R, st.dark, [...this.houses.lights, ...this.boats.lights], torch)
+    this.fx.update(dt, f, R, st.dark, [...this.houses.lights, ...this.boats.lights, ...this.beasts.lights, ...this.gates.lights], torch)
     // In a fight one has to see who is coming.
     this.over = lerp(this.over, p && (p.heat > 0 || this.foe) ? 6 : p?.aboard ? 3.4 : 2.4, 1 - Math.exp(-dt * 3))
     st.hole(new THREE.Vector3(spot.x, spot.y + 1, spot.z), this.playing ? 1.7 : 0.01, this.playing ? this.over : 0.01)
@@ -2037,7 +2066,7 @@ class Game {
         x: me.x, z: me.z, yaw: st.yaw, sea: Math.max(0, w.terrain.coastal(me.x, me.z) - 5), high: smoothstep(3, 9, me.y),
         fall: Math.hypot(me.x - LAKE.x, me.z - (LAKE.z - LAKE.rz)), fire: Math.min(99, ...this.houses.lights.filter((l) => l.kind !== 'lamp').map((l) => Math.hypot(l.x - me.x, l.z - me.z))), dark: st.dark, indoors: this.houses.inside,
         fight: this.boss !== null ? 1.6 : me.dead > 0 ? 0 : me.heat > 0 && this.foe ? 0.8 : 0,
-        land: w.terrain.over(me.x, me.z)?.id ?? null, sky: w.sky(me.x, me.z), boat: me.helm === 'sail' || boatOf(w, me)?.kind === 'sail' ? 1 : me.aboard === null || me.aboard === WHALE ? 0 : 0.5,
+        land: w.terrain.over(me.x, me.z)?.id ?? null, sky: w.sky(me.x, me.z), gate: this.gates.far, boat: me.helm === 'sail' || boatOf(w, me)?.kind === 'sail' ? 1 : me.aboard === null || me.aboard === WHALE ? 0 : 0.5,
       })
       this.saveDue -= dt
       if (this.saveDue < 0) {

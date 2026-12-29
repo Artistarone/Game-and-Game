@@ -541,6 +541,7 @@ details > div { display: grid; gap: 12px; }
 #taken p { max-width: 420px; margin-top: -8px; color: #e6dccb; text-wrap: balance; }
 #taken .line { justify-content: center; }
 #taken .soft { color: #fff3e0; background: rgba(255, 255, 255, 0.16); }
+#haze { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(circle at 50% 48%, rgba(206, 184, 255, 0.72), rgba(126, 92, 232, 0.92) 46%, rgba(58, 32, 130, 0.98)); }
 #flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 130px 30px rgba(214, 50, 26, 0.72); }
 #say { position: absolute; left: 50%; bottom: 236px; transform: translateX(-50%); width: min(420px, 90vw); z-index: 9; }
 .mimes { display: flex; flex-wrap: wrap; gap: 5px; justify-content: center; margin-bottom: 7px; }
