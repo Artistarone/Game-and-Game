@@ -53,7 +53,7 @@ export interface Found {
   z: number
 }
 
-export function targetHit(w: World, ray: THREE.Ray, hit: THREE.Vector3, me: { x: number; z: number }): Found | null {
+export function targetHit(w: World, ray: THREE.Ray, hit: THREE.Vector3): Found | null {
   let best: Found | null = null
   let score = 1.0001
   const see = (target: Target, x: number, z: number, y: number, r: number, tall: number, ease = 1) => {
@@ -78,7 +78,6 @@ export function targetHit(w: World, ray: THREE.Ray, hit: THREE.Vector3, me: { x:
   for (const p of w.piles.values()) if (Math.hypot(p.x - hit.x, p.z - hit.z) < 6) see({ t: 'pile', id: p.id }, p.x, p.z, w.groundY(p.x, p.z), 0.75, 0.7, 0.6)
   const k = w.keeper
   if (Math.hypot(k.x - hit.x, k.z - hit.z) < 12) see({ t: 'keeper', id: 0 }, k.x, k.z, w.groundY(k.x, k.z), 1.7, 2.2)
-  void me
   return best
 }
 

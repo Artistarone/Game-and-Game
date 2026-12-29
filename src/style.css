@@ -251,10 +251,11 @@ details > div { display: grid; gap: 12px; }
 .touch .slot .k { display: none; }
 .quiet #who, .quiet #base, .quiet #menu, .quiet #mini, .quiet #log, .quiet #hint, .quiet #news, .quiet #rollbtn { visibility: hidden; }
 
-@media (max-width: 1080px) {
-  #log { bottom: 128px; }
+@media (max-width: 1110px) {
+  #base { left: 16px; transform: none; }
+  #log { bottom: 116px; }
 }
-@media (max-width: 760px) {
+@media (max-width: 820px) {
   body { font-size: 14px; }
   #title { align-items: flex-end; padding: 16px; background: linear-gradient(0deg, rgba(6, 40, 48, 0.78) 10%, rgba(6, 40, 48, 0.3) 60%, rgba(6, 40, 48, 0) 78%); }
   #title .in { width: 100%; gap: 12px; }
@@ -265,16 +266,16 @@ details > div { display: grid; gap: 12px; }
   #mini, #mini button { width: 104px; }
   #mini button { height: 104px; }
   #mini { right: 12px; top: 12px; }
-  #base { bottom: 72px; gap: 5px; }
+  #base { left: 50%; bottom: 72px; gap: 5px; transform: translateX(-50%); }
   .belt { padding: 5px; gap: 4px; }
-  .belt .slot { width: 40px; height: 40px; }
+  .belt .slot { width: min(44px, calc((100vw - 56px) / 8)); height: min(44px, calc((100vw - 56px) / 8)); }
   #menu { left: 50%; right: auto; bottom: 8px; transform: translateX(-50%); }
   #menu button { width: 52px; height: 46px; }
   #log { bottom: 152px; width: 62vw; font-size: 12.5px; left: 13px; }
   #hint { bottom: 152px; }
   #say { bottom: 152px; }
   #rollbtn { bottom: 152px; width: 60px; height: 60px; right: 12px; }
-  .panel { left: 8px; right: 8px; top: auto; bottom: 66px; width: auto; max-height: 62%; }
+  .panel { right: 8px; top: auto; bottom: 66px; width: min(440px, calc(100% - 16px)); max-height: 62%; }
   .wear canvas { height: 150px; }
   .wear .side { gap: 6px; }
   .recipes { grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); }
@@ -282,10 +283,12 @@ details > div { display: grid; gap: 12px; }
   #build .head .text { order: 5; flex-basis: 100%; }
 }
 @media (max-width: 420px) {
-  .belt .slot { width: 37px; height: 37px; }
   #menu button { width: 50px; }
 }
-@media (max-height: 560px) and (min-width: 761px) {
+@media (max-height: 560px) and (max-width: 820px) {
+  .panel { max-height: calc(100% - 74px); }
+}
+@media (max-height: 560px) and (min-width: 821px) {
   #mini, #mini button { width: 104px; }
   #mini button { height: 104px; }
   .wear canvas { height: 150px; }

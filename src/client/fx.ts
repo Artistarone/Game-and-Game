@@ -1,7 +1,7 @@
 // Dust, sparks, leaves, fire, small lives in the air, and lights.
 
 import * as THREE from 'three'
-import { clamp, lerp, mulberry, smoothstep } from '../sim/rng.ts'
+import { lerp, mulberry, smoothstep } from '../sim/rng.ts'
 import type { World } from '../sim/world.ts'
 import { Batch } from './batch.ts'
 import { C, Geo, lum, mix, type V3 } from './geo.ts'
@@ -419,10 +419,9 @@ export class Fx {
 
   // -------------------------------------------------------------- always going on
 
-  update(dt: number, focus: THREE.Vector3, radius: number, dark: number, lights: Light[], torch: THREE.Vector3 | null, camera: THREE.Camera) {
+  update(dt: number, focus: THREE.Vector3, radius: number, dark: number, lights: Light[], torch: THREE.Vector3 | null) {
     this.clock += dt
     const t = this.clock
-    const w = this.world
     // Fires burn, smoke rises.
     this.due += dt
     const beat = this.due > 0.05
@@ -469,7 +468,6 @@ export class Fx {
     this.air(t, focus, dark)
     this.solid.update(dt)
     this.glow.update(dt)
-    void camera
   }
 
   private drawPiles(focus: THREE.Vector3, radius: number) {
@@ -620,4 +618,3 @@ function grave(): Geo {
   }, 0.6, 0, 0, 0.8)
   return g
 }
-void clamp

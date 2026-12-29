@@ -15,10 +15,6 @@ export const BUILDS = ['날렵한 몸', '다부진 몸']
 export const BONES = ['hips', 'spine', 'chest', 'neck', 'head', 'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR', 'legL', 'shinL', 'footL', 'legR', 'shinR', 'footR'] as const
 export type BoneName = (typeof BONES)[number]
 const I = Object.fromEntries(BONES.map((b, i) => [b, i])) as Record<BoneName, number>
-const PARENT: Record<BoneName, BoneName | null> = {
-  hips: null, spine: 'hips', chest: 'spine', neck: 'chest', head: 'neck', armL: 'chest', foreL: 'armL', handL: 'foreL', armR: 'chest', foreR: 'armR', handR: 'foreR',
-  legL: 'hips', shinL: 'legL', footL: 'shinL', legR: 'hips', shinR: 'legR', footR: 'shinR',
-}
 const HEAD_Y = 1.655
 
 /** Joint positions for a build between slim (0) and broad (1). */
@@ -164,7 +160,7 @@ export function buildBody(o: Outfit): THREE.BufferGeometry {
       }
     })
   }
-  head(f, skin, warm, deep, b)
+  head(f, skin, warm, deep)
   if (o.look.hair !== 4) hair(f, o.look, o.head)
 
   // Clothes ---------------------------------------------------------------
@@ -304,7 +300,7 @@ export function headPoint(x: number, y: number, z: number, grow = 0): V3 {
   if (z > 0.55) pz -= (z - 0.55) * 0.022
   return [px, HEAD_Y + py, pz + 0.012]
 }
-function head(f: Figure, skin: THREE.Color, warm: THREE.Color, deep: THREE.Color, b: number) {
+function head(f: Figure, skin: THREE.Color, warm: THREE.Color, deep: THREE.Color) {
   f.part(only('head'), (g) => {
     const s = ico(3)
     g.mesh(s.v.map(([x, y, z]) => headPoint(x, y, z)), s.f, (x, y, z) => {
@@ -321,7 +317,6 @@ function head(f: Figure, skin: THREE.Color, warm: THREE.Color, deep: THREE.Color
       }, k * 0.35, 0, k * -0.12)
     }
   })
-  void b
 }
 
 /** A lock of hair: thick at the root, pointed at the tip. */

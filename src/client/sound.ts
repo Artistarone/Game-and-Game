@@ -177,9 +177,9 @@ export class Sound {
     this.ear = at
     const set = (g: GainNode, v: number) => g.gain.setTargetAtTime(v, c.currentTime, 0.6)
     const room = at.indoors ? 0.4 : 1
-    set(this.sea, smoothstep(34, 2, at.sea) * 0.95 * room)
+    set(this.sea, smoothstep(34, 2, at.sea) * 0.58 * room)
     set(this.wind, (0.035 + at.high * 0.06) * room)
-    set(this.fall, smoothstep(26, 4, at.fall) * 0.12 * room)
+    set(this.fall, smoothstep(26, 4, at.fall) * 0.3 * room)
     set(this.fire, smoothstep(9, 1.5, at.fire) * 0.55)
     set(this.crickets, smoothstep(0.4, 1, at.dark) * (0.35 + 0.65 * smoothstep(4, 20, at.sea)) * room)
     this.nextBird -= dt
@@ -366,9 +366,9 @@ export class Sound {
     const to = this.dest(x, z, 0.5 * soft, 18)
     if (!to) return
     const j = 0.85 + Math.random() * 0.3
-    if (s === 'sand') this.hiss(to, { f: 1500 * j, f2: 700, q: 0.6, d: 0.13, v: 0.16, a: 0.02 })
+    if (s === 'sand') this.hiss(to, { f: 1500 * j, f2: 700, q: 0.6, d: 0.13, v: 0.3, a: 0.02 })
     else if (s === 'grass') {
-      this.hiss(to, { f: 2600 * j, f2: 1500, q: 0.7, d: 0.09, v: 0.11, a: 0.01 })
+      this.hiss(to, { f: 2600 * j, f2: 1500, q: 0.7, d: 0.09, v: 0.19, a: 0.01 })
       this.tone(to, { f: 90 * j, f2: 60, d: 0.06, v: 0.1 })
     } else if (s === 'dirt') {
       this.hiss(to, { f: 900 * j, q: 0.8, d: 0.07, v: 0.16 })

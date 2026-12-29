@@ -1,10 +1,10 @@
 // Ties the world, its picture, its sound and the player's hands together.
 
 import * as THREE from 'three'
-import { clamp, lerp, smoothstep } from '../sim/rng.ts'
-import { ITEMS, NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type ItemId, type NodeKind } from '../sim/data.ts'
+import { clamp, smoothstep } from '../sim/rng.ts'
+import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type NodeKind } from '../sim/data.ts'
 import { LAKE, SPAWN } from '../sim/terrain.ts'
-import { josa, World, type Ev, type Look, type Player } from '../sim/world.ts'
+import { World, type Ev, type Look, type Player } from '../sim/world.ts'
 import { BeastView } from './beasts.ts'
 import { Decor, uFeet } from './decor.ts'
 import { Fx, SHAPE } from './fx.ts'
@@ -96,7 +96,7 @@ class Game {
     const s = this.settings.quality
     const st = this.stage
     await progress(0.16, '땅을 칠하고 있습니다')
-    this.ground = new Ground(st.gl, this.w.terrain, this.w.nodes.values(), coarse || s === 'low' ? 2048 : 4096)
+    this.ground = new Ground(st.gl, this.w.terrain, this.w.nodes.values(), Math.min(st.gl.capabilities.maxTextureSize, coarse || s === 'low' ? 2048 : 4096))
     await progress(0.42, '바다를 채우고 있습니다')
     this.water = new Water(this.ground)
     this.decor = new Decor(this.w.terrain, this.ground, s === 'low' ? 0.45 : coarse ? 0.6 : 1)
@@ -112,11 +112,15 @@ class Game {
     this.icons = new Icons()
     st.scene.add(this.ground.mesh, this.water.mesh, this.decor.group, this.nodes.group, this.houses.group, this.beasts.group, this.fx.group, this.ghost.group)
     document.getElementById('app')!.append(this.tip)
-    await progress(0.95, '아침이 옵니다')
+    await progress(0.93, '아침이 옵니다')
     this.makeMan(this.me?.look ?? this.look)
     st.yaw = st.yawTo = -1.95
     this.listen()
     if (!this.me && this.w.hour < 7) this.w.days = 7.4 / 24
+    // Everything is made ready now, so that nothing stutters when it is first seen.
+    if (st.gl.extensions.has('KHR_parallel_shader_compile')) await Promise.race([st.gl.compileAsync(st.scene, st.camera), new Promise((r) => setTimeout(r, 15000))])
+    else st.gl.compile(st.scene, st.camera)
+    await progress(0.98)
     this.frame(performance.now(), true)
     await progress(1)
     document.getElementById('boot')!.classList.add('off')
@@ -177,7 +181,7 @@ class Game {
     if (this.fresh || fresh) this.makeMan(p.look)
     this.playing = true
     this.stage.pitch = null
-    this.stage.distTo = coarse ? 21 : 23
+    this.stage.distTo = coarse ? 20 : 21
     this.stage.yawTo = 0
     this.stage.yaw = Math.atan2(Math.sin(this.stage.yaw), Math.cos(this.stage.yaw))
     this.zoomIn = 1
@@ -219,17 +223,8 @@ class Game {
 
   private jump(x: number, z: number) {
     const p = this.me!
-    const at = this.w.route('person', x, z, x + 0.01, z, 0.2)
-    void at
-    let [bx, bz] = [x, z]
-    for (let r = 0; r < 12; r += 0.5) {
-      const a = r * 2.4
-      const [tx, tz] = [x + Math.cos(a) * r, z + Math.sin(a) * r]
-      if (this.w.open(Math.floor(tx + 128), Math.floor(tz + 128))) {
-        ;[bx, bz] = [tx, tz]
-        break
-      }
-    }
+    // The closest place that can be walked to from the beach.
+    const [bx, bz] = this.w.route('person', SPAWN.x, SPAWN.z, x, z, 0.4).at(-1) ?? [SPAWN.x, SPAWN.z]
     p.x = bx
     p.z = bz
     p.y = this.w.groundY(bx, bz)
@@ -265,6 +260,12 @@ class Game {
       this.ui?.refresh()
     })
     el.addEventListener('contextmenu', (e) => e.preventDefault())
+    // The painted ground lives on the graphics card. If the card drops it, start again from the save.
+    el.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault()
+      this.save()
+    })
+    el.addEventListener('webglcontextrestored', () => location.reload())
     el.addEventListener('pointerdown', (e) => this.down(e))
     el.addEventListener('pointermove', (e) => this.move(e))
     for (const n of ['pointerup', 'pointercancel'] as const) el.addEventListener(n, (e) => this.up(e))
@@ -360,7 +361,7 @@ class Game {
     const p = new THREE.Vector2(((this.mouse.x - r.left) / r.width) * 2 - 1, 1 - ((this.mouse.y - r.top) / r.height) * 2)
     this.ray.setFromCamera(p, this.stage.camera)
     this.hit = groundHit(this.w, this.ray.ray)
-    this.found = this.hit && this.me && !this.ui?.build.on ? targetHit(this.w, this.ray.ray, this.hit, this.me) : null
+    this.found = this.hit && this.me && !this.ui?.build.on ? targetHit(this.w, this.ray.ray, this.hit) : null
   }
   private press() {
     const { w, me, ui } = this
@@ -476,7 +477,7 @@ class Game {
     }
   }
 
-  private control(dt: number) {
+  private control() {
     const { w, me, ui } = this
     if (!me || !ui) return
     const [x, z] = this.stick()
@@ -522,7 +523,6 @@ class Game {
       if (d > 0.5) w.steer(me, dx / d, dz / d)
       else w.steer(me, 0, 0)
     }
-    void dt
   }
   private keyed = false
 
@@ -822,7 +822,7 @@ class Game {
     this.clock += dt
     U.uTime.value = this.clock
     if (this.playing && me) {
-      this.control(dt)
+      this.control()
       for (let left = dt; left > 1e-4; left -= 0.034) w.tick(Math.min(left, 0.034))
       for (const e of w.events.splice(0)) this.happen(e)
     }
@@ -893,7 +893,7 @@ class Game {
     uFeet.value.set(spot.x, spot.z, 0)
     let torch: THREE.Vector3 | null = null
     if (man?.torch) torch = man.tip.getWorldPosition(new THREE.Vector3())
-    this.fx.update(dt, f, R, st.dark, this.houses.lights, torch, st.camera)
+    this.fx.update(dt, f, R, st.dark, this.houses.lights, torch)
     st.hole(new THREE.Vector3(spot.x, spot.y + 1, spot.z), this.playing ? 1.7 : 0.01)
 
     if (this.playing && me) {
@@ -915,7 +915,7 @@ class Game {
 
   /** Names, bars and speech over heads. */
   private labels(dt: number) {
-    const { w, pins, stage: st, ui } = this
+    const { w, pins, stage: st } = this
     const me = this.me!
     pins.begin(st.camera, canvas.clientWidth, canvas.clientHeight)
     const lying = me.act.k === 'sleep' || me.act.k === 'wake' || me.dead > 0
@@ -934,8 +934,6 @@ class Game {
     }
     for (const q of w.piles.values()) if (q.kind === 'grave' && q.owner === me.id && Math.hypot(q.x - me.x, q.z - me.z) < 24) pins.hold(`g${q.id}`, 'tag', q.x, w.groundY(q.x, q.z) + 1.5, q.z, '두고 온 가방')
     pins.end(dt)
-    void lerp
-    void ui
   }
 }
 
@@ -967,9 +965,6 @@ async function start() {
   }
   Object.assign(window, { game: g, ready: true })
 }
-void ITEMS
-void (0 as unknown as ItemId)
-void josa
 start().catch((e: unknown) => {
   console.error(e)
   bootText.textContent = '이 기기에서는 3D 화면을 열 수 없습니다. 브라우저의 하드웨어 가속을 켜고 다시 열어 주세요.'

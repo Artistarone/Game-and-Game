@@ -100,7 +100,6 @@ const loftZ = (g: Geo, list: [number, number, number, number, THREE.Color?][], s
 const BUILD: Record<Species, () => THREE.BufferGeometry> = {
   rabbit() {
     const s = new Skin()
-    const F = FRAMES.rabbit
     const a = C(0xc9a57c)
     const b = C(0xa88560)
     const w = C(0xf6ecdc)
@@ -132,7 +131,6 @@ const BUILD: Record<Species, () => THREE.BufferGeometry> = {
         g.blob([k * 0.085, 0.022, -0.03], [0.027, 0.021, 0.085], w, { detail: 2 })
       })
     }
-    void F
     return s.build()
   },
 

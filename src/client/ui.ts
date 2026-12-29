@@ -487,7 +487,7 @@ export class UI {
     }
   }
   private drawBelt() {
-    const n = innerWidth < 760 ? 7 : 8
+    const n = 8
     this.el.belt.replaceChildren(...this.host.me.bag.slice(0, n).map((s, i) => this.slot(s, 'bag', i, String(i + 1))))
   }
 
@@ -671,6 +671,13 @@ export class UI {
     this.shell('설정',
       range('소리', 'volume'), range('음악', 'music'),
       h('div', { class: 'field' }, h('span', null, '화질'), quality),
+      h('button', { class: 'soft', onclick: () => {
+        const d = document
+        const no = () => this.hint('이 창에서는 전체 화면을 쓸 수 없습니다. 새 탭에서 열어 주세요.', 4)
+        if (d.fullscreenElement) void d.exitFullscreen()
+        else if (d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().catch(no)
+        else no()
+      } }, '전체 화면'),
       h('div', { class: 'field' }, h('span', null, '이름표'), names),
       h('details', null, h('summary', null, '조작'), h('dl', { class: 'how' }, keys.flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)]))),
       h('details', null, h('summary', null, '제작자 도구'), h('div', null,
@@ -783,8 +790,10 @@ export class UI {
     const input = h('input', { maxLength: 60, placeholder: '할 말을 쓰고 Enter', 'aria-label': '말하기' })
     this.sayEl = h('div', { id: 'say' }, input)
     const shut = () => {
-      this.sayEl?.remove()
+      // Removing it blurs the input, which asks for the same thing again.
+      const e = this.sayEl
       this.sayEl = null
+      e?.remove()
     }
     input.addEventListener('keydown', (e) => {
       e.stopPropagation()
