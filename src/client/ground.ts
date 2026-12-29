@@ -306,11 +306,11 @@ export class Water {
           vec2 warp = vec2( vn( p * 0.7 + t * 0.23 ), vn( p * 0.7 + 31.0 - t * 0.19 ) ) - 0.5;
           float depth = uLevel - ground( p + warp * 0.35 );
           if ( depth < -0.02 ) discard;
-          float inland = smoothstep( 104.0, 78.0, length( p ) );
+          float inland = smoothstep( 80.0, 62.0, length( p ) );
           vec3 shallow = vec3( 0.34, 0.80, 0.74 ), mid = vec3( 0.09, 0.56, 0.62 ), deep = vec3( 0.035, 0.30, 0.45 );
           vec3 c = mix( shallow, mid, smoothstep( 0.1, 0.95, depth ) );
           c = mix( c, deep, smoothstep( 0.9, 3.4, depth ) );
-          float a = mix( 0.30, 0.9, smoothstep( 0.0, 1.25, depth ) );
+          float a = mix( 0.36, 0.92, smoothstep( 0.0, 1.1, depth ) );
           // Broad patches of lighter water.
           float broad = texture2D( uCloud, p * 0.011 + t * vec2( 0.004, 0.002 ) ).r;
           c *= 0.9 + broad * 0.24;
@@ -325,12 +325,14 @@ export class Water {
           c *= 1.0 - 0.13 * smoothstep( 0.52, 0.7, vn( p * vec2( 0.22, 0.6 ) + warp + t * 0.05 ) ) * smoothstep( 0.4, 1.2, depth );
           // Foam: a steady lip and waves that roll in.
           float n = fb( p * 1.5 + vec2( t * 0.1, 0.0 ) );
-          float lip = smoothstep( 0.10, 0.045, depth + ( n - 0.5 ) * 0.1 );
+          float lip = smoothstep( 0.115, 0.05, depth + ( n - 0.5 ) * 0.13 );
+          // Lace behind the lip.
+          float lace = smoothstep( 0.4, 0.06, depth ) * smoothstep( 0.075, 0.02, abs( vn( p * 2.6 + warp * 2.0 + vec2( t * 0.16, 0.0 ) ) - 0.5 ) );
           float swell = mix( 1.0, 0.0, inland );
           float ph = depth * 5.2 + t * 0.55 + ( fb( p * 0.13 ) - 0.5 ) * 5.0;
           float wave = fract( ph );
-          float roll = smoothstep( 0.80, 0.97, wave ) * smoothstep( 1.0, 0.985, wave ) * smoothstep( 0.95, 0.15, depth ) * smoothstep( 0.36, 0.56, n + 0.06 );
-          float foam = max( lip * mix( 0.95, 0.5, inland ), roll * swell );
+          float roll = smoothstep( 0.7, 0.96, wave ) * smoothstep( 1.0, 0.985, wave ) * smoothstep( 1.25, 0.2, depth ) * smoothstep( 0.3, 0.52, n + 0.08 );
+          float foam = max( max( lip * mix( 0.98, 0.5, inland ), lace * swell * 0.62 ), roll * swell );
           c = mix( c, vec3( 0.97, 0.995, 0.98 ), foam );
           a = max( a, foam * 0.94 );
           // Glints.

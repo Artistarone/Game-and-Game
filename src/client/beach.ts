@@ -182,20 +182,25 @@ export function bindweed(seed: number): Geo {
 export function seaweed(seed: number): Geo {
   const rng = mulberry(seed)
   const g = new Geo()
-  for (let i = 0; i < 9; i++) {
-    let x = (rng() - 0.5) * 0.9
-    let z = (rng() - 0.5) * 0.24
+  for (let i = 0; i < 7; i++) {
+    let x = (rng() - 0.5) * 0.7
+    let z = (rng() - 0.5) * 0.3
     let a = rng() * 6.28
-    const w = span(rng, 0.02, 0.045)
-    const c = mix(C(0x5b6a35), C(0x8a5b39), rng())
-    for (let k = 0; k < 5; k++) {
-      a += (rng() - 0.5) * 1.1
-      const nx = x + Math.cos(a) * 0.11
-      const nz = z + Math.sin(a) * 0.11
-      const [ox, oz] = [-Math.sin(a) * w, Math.cos(a) * w]
-      const h = 0.016 + rng() * 0.03
-      g.leaf([[x - ox, h, z - oz], [x + ox, 0.02, z + oz], [nx + ox, 0.02, nz + oz], [nx - ox, h, nz - oz]], [0, 1, 0], lum(c, 0.85 + (k % 2) * 0.2))
-      ;[x, z] = [nx, nz]
+    const w = span(rng, 0.026, 0.05)
+    const bow = (rng() - 0.5) * 1.1
+    const c = mix(C(0x66773b), C(0x7a6a3c), rng())
+    const n = 8
+    let [ox, oz] = [0, 0]
+    for (let k = 0; k < n; k++) {
+      a += bow * 0.5 + (rng() - 0.5) * 0.5
+      const nx = x + Math.cos(a) * 0.06
+      const nz = z + Math.sin(a) * 0.06
+      // Frilled along both sides, thin at the ends.
+      const r = w * Math.sin(((k + 1.2) / (n + 1.4)) * Math.PI) * (k % 2 ? 1.18 : 0.8)
+      const [px, pz] = [-Math.sin(a) * r, Math.cos(a) * r]
+      const h = 0.022 + (k % 2) * 0.012
+      g.leaf([[x - ox, h, z - oz], [x + ox, 0.02, z + oz], [nx + px, 0.02, nz + pz], [nx - px, h, nz - pz]], [0, 1, 0], lum(c, 0.86 + (k % 2) * 0.2))
+      ;[x, z, ox, oz] = [nx, nz, px, pz]
     }
   }
   return g

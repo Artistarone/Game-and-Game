@@ -537,7 +537,9 @@ export class Fx {
       const [cx, cz, r] = [[6, 96, 17], [-30, 88, 22], [40, 84, 24], [70, 40, 26], [-88, 30, 20], [-4, 104, 14]][i % 6]
       const x = cx + Math.cos(a) * r
       const z = cz + Math.sin(a) * r * 0.7
-      M.compose(new THREE.Vector3(x, 9.5 + Math.sin(t * 0.4 + i) * 1.6, z), Q.setFromEuler(E.set(0, -a, 0.32, 'YXZ')), new THREE.Vector3(1, 1, 1))
+      // High ones would sail right past the camera, so they keep low, and stay off the player's head.
+      const clear = smoothstep(5, 9, Math.hypot(x - f.x, z - f.z - 4))
+      M.compose(new THREE.Vector3(x, 5.6 + Math.sin(t * 0.4 + i) * 1.1, z), Q.setFromEuler(E.set(0, -a, 0.32, 'YXZ')), new THREE.Vector3().setScalar(0.0001 + clear * 0.72))
       this.gulls.setMatrixAt(i, M)
     }
     this.gulls.instanceMatrix.needsUpdate = true
