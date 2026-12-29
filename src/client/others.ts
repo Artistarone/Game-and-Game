@@ -61,6 +61,9 @@ function twice(key: string, label: string, sure: string, f: () => void, again: (
   } }, armed ? sure : label)
 }
 
+/** Where the game is shown one can hand its link on from here. */
+let share: HTMLElement | null = null
+
 /** Who is here, who may come, and where one could go. */
 export function drawCircle(host: Host, again: () => void): Kid[] {
   const { w, me, circle: c, icons, sound } = host
@@ -82,6 +85,7 @@ export function drawCircle(host: Host, again: () => void): Kid[] {
       again()
     } }, n))) : null,
     h('p', { class: 'empty' }, own ? (c.open() ? '같은 링크를 연 사람은 누구나 이 섬으로 건너올 수 있습니다. 이 창을 닫으면 섬도 함께 잠들고, 손님이 가진 것은 다음에 올 때까지 여기 남습니다.' : '지금은 아무도 건너올 수 없습니다.') : `${c.isle}의 섬에 와 있습니다. 여기서 얻은 것과 익힌 것은 다시 올 때까지 이 섬에 남습니다.`),
+    own && c.open() ? h('div', { class: 'line host' }, (share ??= document.createElement('claude-share'))) : null,
     h('h3', null, `함께 있는 사람 ${all.length}`),
     h('div', { class: 'folk' }, all.map(row)),
     h('h3', null, '열려 있는 다른 섬'),

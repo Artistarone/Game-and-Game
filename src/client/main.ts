@@ -227,7 +227,7 @@ class Game {
     document.getElementById('boot')!.classList.add('off')
     setTimeout(() => document.getElementById('boot')?.remove(), 1000)
     const f = this.from
-    if (this.visit) this.begin(this.visit.me, this.visit.fresh, [`${f.visit!.name}의 섬`, `${this.w.day + 1}일째. ${company(this.w).length}명이 함께 있습니다`])
+    if (this.visit) this.begin(this.visit.me, this.visit.fresh, [`${f.visit!.name}의 섬`, `${this.w.day + 1}일째. ${this.visit.fresh ? '여기서는 맨몸으로 시작합니다' : '가진 것도 솜씨도 지난번 그대로입니다'}`])
     else if (f.anew) this.begin(this.w.addPlayer('me', f.name ?? '', { ...this.look }), true)
     else if (f.on && this.me) this.goOn(this.me)
     else this.title()
