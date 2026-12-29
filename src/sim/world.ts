@@ -19,7 +19,7 @@ import { hoard, MIND, settleFolk, tickFolk, type Band, type Mind } from './folk.
 import { crime, DEEDS, forgive, toss, type Crime, type Deeds } from './law.ts'
 import { finishToil, nibble, tend, tickFish } from './field.ts'
 import { dawn, tickRaid } from './village.ts'
-import { settleLand, shoreOf } from './abroad.ts'
+import { restock, settleLand, shoreOf, tickPirates } from './abroad.ts'
 import { board, boatFits, launch, leaveBoat, nearSide, onDeck, plunder, sailTo, tickSea, unrollOrThrow, type Boat } from './sea.ts'
 import { chill, skyAt, type Sky } from './sky.ts'
 import type { Mime } from './talk.ts'
@@ -264,6 +264,7 @@ export type Ev =
   | { t: 'cross'; by: string; x: number; z: number }
   | { t: 'dug'; by: string; x: number; z: number }
   | { t: 'land'; id: LandId }
+  | { t: 'dice'; by: string; who: string; mine: [number, number]; his: [number, number]; won: boolean; n: number }
   | { t: 'bell'; x: number; z: number }
   | { t: 'news'; text: string }
 
@@ -336,6 +337,10 @@ export class World implements Ground {
   /** Seconds until the sea is looked at again, and the day on which another ship sets out. */
   seaWait = 0
   pirateBack = 0
+  /** What two in the fighting ring have put down. */
+  stake: { by: string; who: string; n: number } | null = null
+  /** Whom the red sail has told to stop, and until when there is time to answer. */
+  parley: { who: string; until: number } | null = null
   floors = new Map<string, Struct>()
   edges = new Map<string, Struct>()
   roofs = new Map<string, Struct>()
@@ -494,6 +499,7 @@ export class World implements Ground {
     tickRaid(this, dt)
     tickFolk(this, dt)
     tickSea(this, dt)
+    tickPirates(this, dt)
     for (const p of [...this.players]) if (!p.mind || this.awake(p.x, p.z)) this.tickPlayer(p, dt)
     if ((this.nib -= dt) <= 0) {
       this.nib = 1.7
@@ -783,6 +789,7 @@ export class World implements Ground {
     this.emit({ t: 'dawn', day: this.day })
     this.bringTide()
     hoard(this)
+    restock(this)
     forgive(this)
     dawn(this)
   }
@@ -1349,6 +1356,10 @@ export class World implements Ground {
 
     if (p.aboard !== null) {
       // The boat does the going. Hands are free for everything else.
+      if (!p.mind && !p.goal && p.act.k === 'idle' && p.heat > 0 && this.now - p.hurtAt < 4) {
+        const foe = this.nearFoe(p, p.x, p.z, 5.5, (b) => (isPerson(b) ? b.mind?.foe : b.foe) === p.id)
+        if (foe) p.goal = aimAt(foe)
+      }
       if (p.goal && p.act.k === 'idle') onDeck(this, p, dt)
       p.speed = 0
       return
@@ -2248,13 +2259,13 @@ export class World implements Ground {
     return {
       v: 1, seed: this.terrain.seed, lay: this.lay, days: this.days, nextId: this.nextId, ...this.fate(1, this.baseCount), lands,
       extra: [...this.nodes.values()].filter((n) => n.id > this.baseCount && n.id < FIRST(1)),
-      boats: [...this.boats.values()].map((b) => ({ ...b, v: 0, crew: b.crew.map((r) => (typeof r === 'string' && this.players.some((p) => p.id === r && !p.mind) ? r : null)) })),
-      beastBack: this.beastBack, whale: this.whale,
+      boats: [...this.boats.values()].filter((b) => b.own !== 'pirate').map((b) => ({ ...b, v: 0 })),
+      beastBack: this.beastBack, whale: this.whale, pirateBack: this.pirateBack,
       structs: [...this.structs.values()].map((s) => ({ ...s, born: -99 })), piles: [...this.piles.values()],
       animals: this.animals.filter((a) => a.sp !== 'sprite' && a.sp !== 'shark').map((a) => ({ ...a, foe: null, prey: null, st: 'idle' as const, t: 1, cast: null, auras: [], cds: {} })),
       keeper: this.keeper, stoneBack: this.stoneBack, camp: this.camp, village: this.village, raidDay: this.raidDay, plot: this.plot, tales: this.tales,
       players: this.players.filter((p) => !p.mind).map(resting),
-      folk: [...this.players.filter((p) => p.mind), ...this.resting].map(resting),
+      folk: [...this.players.filter((p) => p.mind && p.band !== 'pirate'), ...this.resting].map(resting),
     }
   }
   /** Things this version of the game no longer has are left behind, so that a kept island always opens. */
@@ -2273,6 +2284,7 @@ export class World implements Ground {
     w.animals = d.animals.filter((a) => a.sp in SPECIES).map((a) => ({ ...a, auras: [], cds: {}, cast: null }))
     w.stoneBack = d.stoneBack ?? 0
     w.beastBack = d.beastBack ?? {}
+    w.pirateBack = d.pirateBack ?? 0
     Object.assign(w.whale, d.whale)
     for (const b of d.boats ?? []) w.boats.set(b.id, { ...b, hold: bag(b.hold) })
     w.camp = d.camp ?? null
@@ -2298,6 +2310,9 @@ export class World implements Ground {
       ;(q.mind && q.mind.back > w.days ? w.resting : w.players).push(q)
     }
     for (const p of w.players) if (!p.mind) w.arriveAt(p.x, p.z)
+    // Everyone aboard has a place there, and no place is kept for somebody who is gone.
+    for (const b of w.boats.values()) b.crew = b.crew.map((r) => (r !== null && w.body(r)?.aboard === b.id ? r : null))
+    for (const q of [...w.players, ...w.animals]) if (q.aboard !== null && q.aboard !== undefined && !w.boats.get(q.aboard)?.crew.includes(q.id)) q.aboard = null
     w.enrich()
     settleBeasts(w)
     settleFolk(w)

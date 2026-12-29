@@ -52,7 +52,7 @@ export class Meet {
     this.who = q
     this.arrest = !!o.arrest
     this.errand = false
-    this.say(o.arrest ? halted(me, q) : greet(w, me, q))
+    this.say(o.arrest ? halted(w, me, q) : greet(w, me, q))
     this.open('talk')
     if (o.page && !this.options().find((c) => c.id === 'trade')?.off) this.trade()
   }
@@ -105,7 +105,7 @@ export class Meet {
     if (!q || !this.page) return
     const { w, me } = this.host
     const d = Math.hypot(q.x - me.x, q.z - me.z)
-    if (q.dead > 0 || me.dead > 0 || !w.players.includes(q) || (this.page === 'pocket' ? d > 5.5 || me.input.x || me.input.z : me.talking !== q.id || d > HEAR)) return this.close()
+    if (q.dead > 0 || me.dead > 0 || !w.players.includes(q) || (this.page === 'pocket' ? d > 5.5 || me.input.x || me.input.z : me.talking !== q.id || d > (q.band === 'pirate' ? 40 : HEAR))) return this.close()
     // Stays right behind whoever walks on.
     if (this.page === 'pocket' && (this.tail -= dt) <= 0 && d > 1.6 && me.act.k === 'idle') {
       this.tail = 0.3

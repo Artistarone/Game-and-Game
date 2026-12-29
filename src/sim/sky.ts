@@ -65,7 +65,7 @@ export function climate(w: World, p: Player): number {
   const h = w.hour
   const sun = smoothstep(6, 11, h) * (1 - smoothstep(16, 20, h))
   const { fire, roof } = shelter(w, p.x, p.z)
-  const wet = p.swim ? 1 : clamp(w.wet(p.x, p.z) / 0.8)
+  const wet = p.swim ? 1 : p.aboard !== null ? 0 : clamp(w.wet(p.x, p.z) / 0.8)
   const biome = w.terrain.biome(p.x, p.z)
   let t = 0
   if (land?.id === 'snow') {

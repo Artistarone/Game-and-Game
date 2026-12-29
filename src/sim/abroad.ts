@@ -11,8 +11,9 @@ import type { Land, LandId } from './land.ts'
 import { LIGHT, PIERS, QUAY, RED_SHORE, RING, SNOW_SHORE, WHALER } from './lands.ts'
 import { speak } from './law.ts'
 import { CARAVAN, HARBOUR, PIRATES, WHALERS, type Person } from './people.ts'
+import { LANDS } from './places.ts'
 import { range, turn } from './rng.ts'
-import { boatOf, chart, helm, HULLS, launch, type Boat } from './sea.ts'
+import { alight, boatOf, chart, helm, HULLS, launch, type Boat } from './sea.ts'
 import type { Mime } from './talk.ts'
 import { SPAWN } from './terrain.ts'
 import { clearPlot, raiseHouse, type House } from './village.ts'
@@ -154,8 +155,12 @@ const SHORES: Partial<Record<LandId, Spot>> = { red: [RED_SHORE.x, RED_SHORE.z],
 
 // ------------------------------------------------------------------------ what lies buried
 
+const HIDDEN: [LandId, number, number][] = [
+  ['home', -20, -93], ['home', 38, -57], ['home', -91, -30], ['red', 112, 4], ['red', -32, -59], ['red', 43, 62], ['red', 72, -1], ['snow', -86, -31], ['snow', -81, 51], ['snow', 70, -28],
+  ['port', -20, -56], ['port', -49, 18], ['port', -84, -66], ['port', -78, 73], ['port', 26, -98], ['port', 82, 88], ['port', 96, -70],
+]
 /** Spots where somebody may have hidden something, in the world. */
-export const TREASURES: [number, number][] = []
+export const TREASURES: [number, number][] = HIDDEN.map(([id, x, z]) => [LANDS[id].x + x, LANDS[id].z + z])
 /** What rises when one digs where one should not. */
 export function guardians(w: World, p: Player, x: number, z: number) {
   const land = w.terrain.at(x, z)?.id
@@ -289,6 +294,7 @@ export function deckhand(w: World, p: Player) {
   const L = m.with ? w.players.find((q) => q.id === m.with) : null
   // The contract holds until they are back on land.
   if (m.with && (!L || (L.aboard !== p.aboard && Math.hypot(L.x - p.x, L.z - p.z) > 60))) m.with = null
+  if (!m.with && p.band !== 'pirate') return alight(w, p)
   if (m.look <= 0) {
     m.look = range(w.rng, 0.3, 0.6)
     let best: Body | null = null
@@ -324,9 +330,15 @@ export function deckhand(w: World, p: Player) {
     const v = isPerson(foe) ? (boatOf(w, foe)?.v ?? foe.speed) : foe.speed
     const dir = isPerson(foe) ? (boatOf(w, foe)?.dir ?? foe.dir) : foe.dir
     w.cast(p, s, foe.x + Math.sin(dir) * v * lead, foe.z + Math.cos(dir) * v * lead, 0.45)
-    m.wait = range(w.rng, 2.2, 4.4) * (1.5 - 0.6 * m.nerve) * (p.helm ? 1.35 : 1)
+    m.wait = range(w.rng, 2.2, 4.4) * (1.5 - 0.6 * m.nerve) * (p.helm ? 2 : 1.3)
     return
   }
+  // Between two blows they shout, reload, and hold on to something.
+  if (p.band === 'pirate' && p.beat !== m.seen) {
+    m.seen = p.beat
+    m.tries = w.now + range(w.rng, 0.5, 1.3)
+  }
+  if (p.band === 'pirate' && w.now < m.tries) return void (p.goal && w.halt(p))
   if (!p.helm && !(p.goal && 'hit' in p.goal && p.goal.hit && p.goal.id === foe.id)) w.use(p, aimAt(foe))
 }
 
@@ -390,15 +402,25 @@ export function tickPirates(w: World, dt: number) {
   let prey: Player | null = null
   let pd = 78
   for (const p of w.players) {
-    if (p.mind || p.dead || p.aboard === null || !hostile(w, cap, p)) continue
+    if (p.mind || p.dead || p.aboard === null || passage(w, p)) continue
     // Nobody fights in front of the harbour. It scares the money.
     if (Math.hypot(p.x - l.ox - 46, p.z - l.oz) < 44) continue
     const d = Math.hypot(p.x - ship.x, p.z - ship.z)
     if (d < pd) [prey, pd] = [p, d]
   }
   const m = cap.mind!
+  if (w.parley && w.now > w.parley.until + 60 && prey?.id !== w.parley.who) w.parley = null
   if (prey) {
     const b = boatOf(w, prey)
+    if (w.parley?.who !== prey.id) {
+      if (pd < 17) {
+        w.parley = { who: prey.id, until: w.now + 15 }
+        m.hush = 0
+        speak(w, cap, 'halt', 2)
+        prey.talking = cap.id
+        w.emit({ t: 'talk', by: prey.id, who: cap.id, arrest: true })
+      }
+    } else if (w.now < w.parley.until && pd > 34) provoke(w, prey)
     // Alongside, a little ahead, on the side where they already are.
     const side = b ? Math.sign(turn(b.dir, Math.atan2(ship.x - b.x, ship.z - b.z))) || 1 : 1
     const dir = b?.dir ?? prey.dir
@@ -415,6 +437,26 @@ export function tickPirates(w: World, dt: number) {
 }
 /** Whether the red sail lets someone pass. */
 export const passage = (w: World, p: Player) => p.deeds.sea > w.days
+/** Whoever runs or strikes has given an answer too. */
+export function provoke(w: World, by: Body) {
+  const p = isPerson(by) ? (by.mind ? w.players.find((q) => q.id === by.mind!.with) : by) : w.players.find((q) => q.id === by.owner)
+  if (!p || p.mind || (w.parley?.who === p.id && w.now >= w.parley.until)) return
+  w.parley = { who: p.id, until: w.now }
+  for (const q of w.players) if (q.band === 'pirate' && q.mind) q.mind.look = 0
+  if (p.talking && w.players.some((q) => q.id === p.talking && q.band === 'pirate')) p.talking = null
+}
+/** What they want for letting one go. */
+export const tribute = (w: World, p: Player) => Math.round(Math.min(200, Math.max(40, w.count(p, 'coin') * 0.3)))
+/** Hands over what is in the hold. */
+export function strip(w: World, p: Player) {
+  const [b, red] = [boatOf(w, p), [...w.boats.values()].find((q) => q.own === 'pirate')]
+  if (!b) return
+  for (const s of b.hold) if (s && red) {
+    const at = red.hold.indexOf(null)
+    if (at >= 0) red.hold[at] = s
+  }
+  b.hold.fill(null)
+}
 
 // ------------------------------------------------------------------------ a ship for shells
 

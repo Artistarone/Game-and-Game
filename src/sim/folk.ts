@@ -9,7 +9,7 @@ import { personOf, RAIDERS, SETTLERS, type Job, type Person } from './people.ts'
 import { accord, betray, call, slain, speak as say, struck, wronged } from './law.ts'
 import { SPAWN } from './terrain.ts'
 import { along, daily, foundVillage, lookout, scare, stock, wish, type Plan } from './village.ts'
-import { deckhand, dwell, passage } from './abroad.ts'
+import { deckhand, dwell, passage, provoke } from './abroad.ts'
 import { aimAt, BAG_SLOTS, tileOf, type Player, type Struct, type World } from './world.ts'
 
 export type { Band, Job } from './people.ts'
@@ -69,6 +69,8 @@ export interface Mind {
   held: { until: number } | null
   /** Second until which another blow is still the same wrong. */
   wrong: number
+  /** How often somebody has tried something on them today. */
+  tricks: { day: number; n: number } | null
   /** Where they really live while they are out raiding. */
   base?: [number, number]
 }
@@ -86,7 +88,7 @@ export interface Errand {
 /** A mind with nothing on it yet. */
 export const MIND = (): Mind => ({
   job: 'bandit', home: [0, 0], foe: null, angry: 0, nerve: 0.4, st: 'idle', wait: 0, look: 0, hush: 0, seen: 0, step: null, spent: false, turn: 0, back: 0,
-  feel: {}, met: {}, told: {}, chat: -1, waved: -1, ask: null, with: null, until: 0, plan: null, at: 0, tries: 0, visit: null, shopped: -1, day: -1, kills: 0, flee: null, hunt: null, held: null, wrong: 0,
+  feel: {}, met: {}, told: {}, chat: -1, waved: -1, ask: null, with: null, until: 0, plan: null, at: 0, tries: 0, visit: null, shopped: -1, day: -1, kills: 0, flee: null, hunt: null, held: null, wrong: 0, tricks: null,
 })
 
 /** Whether these two are on the same side, so that nothing one swings about strikes the other. */
@@ -100,9 +102,9 @@ export function friends(w: World, a: Player, b: Player): boolean {
   if (a.band === b.band || (!rough(a) && !rough(b))) return true
   const [bad, o] = rough(a) ? [a, b] : [b, a]
   if (bad.band === 'pirate') {
-    // They want what is aboard, and leave those alone who have paid.
+    // They want what is aboard, and leave those alone who have paid. First they ask.
     const p = o.mind ? (o.mind.with ? w.players.find((q) => q.id === o.mind!.with) : null) : o
-    return !p || passage(w, p)
+    return !p || passage(w, p) || (a === bad && !(w.parley?.who === p.id && w.now >= w.parley.until))
   }
   return o.band === 'port' || o.band === 'nomad' || accord(w, o)
 }
@@ -126,6 +128,7 @@ export function attacked(w: World, p: Player, by: Body) {
     call(w, by, p.x, p.z, true)
   } else if (p.band === 'raider' && isPerson(by) && !by.mind && accord(w, by)) betray(w, by, 30)
   else if (p.band === 'port' || p.band === 'nomad') wronged(w, p, by)
+  else if (p.band === 'pirate') provoke(w, by)
   const now = m.foe === null ? undefined : w.body(m.foe)
   if (!now || w.rng() < 0.2 || Math.hypot(now.x - p.x, now.z - p.z) > 7) m.foe = by.id
   m.angry = 18
@@ -133,6 +136,13 @@ export function attacked(w: World, p: Player, by: Body) {
   if (p.band !== 'port') return rally(w, p, by)
   // In the harbour nobody steps in. They make room and lay their bets.
   for (const q of w.players) if (q !== p && q.band === 'port' && q.mind?.foe === null && !q.dead && Math.hypot(q.x - p.x, q.z - p.z) < 13 && w.rng() < 0.3) say(w, q, 'cheer')
+}
+/** A test of strength that nobody has won. */
+function breakOff(w: World, p: Player) {
+  const q = w.players.find((o) => o.id === p.duel)
+  p.duel = null
+  if (q) q.duel = null
+  if (w.stake?.who === p.id) w.stake = null
 }
 /** Everyone of the same band close by joins in. */
 function rally(w: World, p: Player, foe: Body) {
@@ -243,6 +253,8 @@ function think(w: World, p: Player, dt: number) {
     w.steer(p, 0, 0)
     w.halt(p)
     if (foe && foe.hp > 0) say(w, p, 'lost', 0.5)
+    // Whoever walks off in the middle has lost what was at stake.
+    if (p.duel) breakOff(w, p)
     m.wait = range(w.rng, 0.8, 1.8)
     notice(w, p)
     return

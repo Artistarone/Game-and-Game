@@ -1,14 +1,17 @@
 // What two people can say to each other, and what follows from it.
 
 import { SPECIES, item, type Species } from './data.ts'
-import { bound, maxHp } from './fight.ts'
+import { bound, maxHp, put } from './fight.ts'
+import { berth, passage, provoke, SHIP_PRICE, strip, tribute } from './abroad.ts'
 import type { Errand } from './folk.ts'
-import { accord, call, duel, feel, jail, pay, speak, stir, surrender, warm } from './law.ts'
+import { accord, call, duel, feel, jail, pay, speak, stir, surrender, warm, wronged } from './law.ts'
 import { JOBS, personOf } from './people.ts'
+import { LANDS } from './places.ts'
+import { boatOf, launch } from './sea.ts'
 import { HUT, RUINS } from './terrain.ts'
 import { aimAt, josa, type Player, type World } from './world.ts'
 
-export type Topic = 'tale' | 'news' | 'trade' | 'ask' | 'promise' | 'give' | 'with' | 'part' | 'duel' | 'pocket' | 'fight' | 'wake' | 'pay' | 'jail' | 'resist' | 'pact' | 'raid'
+export type Topic = 'tale' | 'news' | 'trade' | 'ask' | 'promise' | 'give' | 'with' | 'part' | 'duel' | 'pocket' | 'fight' | 'wake' | 'pay' | 'jail' | 'resist' | 'pact' | 'raid' | 'toll' | 'dice' | 'high' | 'cheat' | 'pit' | 'ship' | 'beast' | 'heal' | 'strip'
 export interface Choice {
   id: Topic
   label: string
@@ -43,6 +46,13 @@ export function greet(w: World, p: Player, q: Player): string {
   if (m.ask?.by === p.id) return m.ask.t === 'hunt' && m.ask.got >= m.ask.n ? '정말 해냈군!' : pick(w, ['부탁한 건 어떻게 됐어?', '서두를 건 없어. 잊지만 마.'])
   const day = m.met[p.id]
   m.met[p.id] = w.day
+  const own = personOf(q.id)?.hello
+  if (own) {
+    if (day !== w.day) warm(w, q, p, 1)
+    if (day === undefined) return own[0]
+    if (p.hp < maxHp(p) * 0.45 && q.band === 'nomad') return '피 냄새가 나. 불가로 와.'
+    return pick(w, own.slice(1))
+  }
   if (day === undefined) {
     warm(w, q, p, 1)
     return q.band === 'raider' ? '처음 보는 얼굴인데. 뭘 원해?' : pick(w, [`못 보던 얼굴이네. 바다가 보냈구나. 나는 ${q.name}.`, `새로 온 사람이구나. ${q.name}${josa(q.name, '이라고', '라고')} 해.`, `또 한 사람이 눈을 떴네. ${q.name}${josa(q.name, '이야', '야')}.`])
@@ -57,7 +67,8 @@ export function greet(w: World, p: Player, q: Player): string {
 }
 
 /** What a guard says to someone with a price on their head. */
-export function halted(p: Player, g: Player): string {
+export function halted(w: World, p: Player, g: Player): string {
+  if (g.band === 'pirate') return `돛 내려. 이 바다의 통행세는 조개돈 ${tribute(w, p)}개야. 없으면 짐칸으로 받고. 헤엄쳐서 돌아가고 싶으면 그것도 좋아.`
   const n = Math.round(p.deeds.bounty)
   return g.id === 's-daon' ? `거기 서. 네 앞으로 조개돈 ${n}개가 달렸어. 내든가, 초소에서 자고 가든가.` : `멈추십시오. 당신 앞으로 조개돈 ${n}개가 걸려 있습니다. 벌금을 내시겠습니까, 하룻밤 묵고 가시겠습니까?`
 }
@@ -67,6 +78,15 @@ export function choices(w: World, p: Player, q: Player, arrest = false): Choice[
   const m = q.mind
   if (!m) return []
   const out: Choice[] = []
+  if (q.band === 'pirate') {
+    const [n, have] = [tribute(w, p), w.count(p, 'coin')]
+    const full = boatOf(w, p)?.hold.some(Boolean)
+    return [
+      { id: 'pay', label: `통행세 내기: 조개돈 ${n}`, off: have < n, note: have < n ? `${have}개뿐입니다` : '하루 동안 그냥 보내 줍니다' },
+      { id: 'strip', label: '짐칸 비워 주기', off: !full, note: full ? '배 짐칸에 든 것을 모두 넘깁니다' : '짐칸이 비어 있습니다' },
+      { id: 'resist', label: '맞서기', bad: true },
+    ]
+  }
   if (arrest) {
     const n = Math.round(p.deeds.bounty)
     const have = w.count(p, 'coin')
@@ -80,32 +100,101 @@ export function choices(w: World, p: Player, q: Player, arrest = false): Choice[
   const f = feel(q, p)
   if (!cold(w, p, q)) {
     out.push({ id: 'tale', label: '이야기하기' })
-    if (q.band === 'settler') out.push({ id: 'news', label: '소문 묻기' })
+    if (q.band !== 'raider') out.push({ id: 'news', label: '소문 묻기' })
     const shut = q.band === 'settler' && p.deeds.bounty >= 30
     out.push({ id: 'trade', label: '거래하거나 선물하기', off: shut, note: shut ? '수배된 사람과는 거래하지 않습니다' : undefined })
     if (m.ask && m.ask.by === p.id) {
       const ok = m.ask.t === 'hunt' ? m.ask.got >= m.ask.n : w.count(p, m.ask.id!) >= m.ask.n
       out.push({ id: 'give', label: m.ask.t === 'hunt' ? '부탁받은 일을 마쳤다고 하기' : '부탁받은 것 건네기', off: !ok, note: ok ? undefined : m.ask.t === 'hunt' ? `${m.ask.got} / ${m.ask.n}` : `${w.count(p, m.ask.id!)} / ${m.ask.n}` })
     } else if (m.ask && !m.ask.by) out.push({ id: 'ask', label: '도울 일이 있는지 묻기' })
+    const have = w.count(p, 'coin')
+    const buy = (id: Topic, label: string, n: number, more: Partial<Choice> = {}) => out.push({ id, label: n ? `${label}: 조개돈 ${n}` : label, ...more, ...(have < n ? { off: true, note: `조개돈이 ${n - have}개 모자랍니다` } : {}) })
+    if (m.job === 'healer' && p.hp < maxHp(p) * 0.97) buy('heal', '상처를 봐 달라고 하기', cure(q, p))
+    if (m.job === 'boss') buy('toll', '붉은 돛에게 통행세 내기', TOLL, { note: passage(w, p) ? `앞으로 ${Math.ceil(p.deeds.sea - w.days)}일은 건드리지 않습니다` : '사흘 동안 해적이 건드리지 않습니다' })
+    if (m.job === 'gambler') {
+      buy('dice', '주사위 던지기', 20, { note: '비기면 홍이가 이깁니다' })
+      buy('high', '크게 던지기', 100)
+      buy('cheat', '주사위 바꿔치기', 100, { bad: true, note: '들키면 말로 끝나지 않습니다' })
+    }
+    if (m.job === 'fighter') {
+      const n = pitStake(q, p)
+      const done = m.tricks?.day === w.day
+      buy('pit', '돈을 걸고 맞붙기', n, done ? { off: true, note: '오늘 판은 끝났습니다' } : { note: `이기면 ${n * 2}개를 받습니다` })
+    }
+    if (m.job === 'shipwright') {
+      const at = berth(w)
+      buy('ship', '돛배 사기', SHIP_PRICE, at ? { note: '부두에 띄워 줍니다' } : { off: true, note: '배를 댈 자리가 비어야 합니다' })
+    }
+    if (m.job === 'tamer') {
+      const ok = w.animals.some((a) => a.owner === q.id)
+      buy('beast', '길든 달음새 사기', RUNNER_PRICE, ok ? { note: '바로 탈 수 있습니다' } : { off: true, note: '지금은 내줄 새가 없습니다' })
+    }
+    const goes = q.band === 'settler' || q.band === 'raider' ? m.job !== 'chief' : ['fighter', 'sailor', 'escort', 'whaler'].includes(m.job)
     if (m.with === p.id) out.push({ id: 'part', label: '이제 돌아가라고 하기' })
-    else if (m.job !== 'chief') {
+    else if (goes) {
       const price = fee(q, p)
-      const need = q.band === 'raider' ? p.deeds.raid < 40 : f < 8
+      const need = q.band === 'raider' ? p.deeds.raid < 40 : q.band === 'settler' && f < 8
       out.push({ id: 'with', label: price ? `같이 가자고 하기: 조개돈 ${price}` : '같이 가자고 하기', off: need || (!!price && w.count(p, 'coin') < price), note: need ? '아직 그럴 사이가 아닙니다' : price && w.count(p, 'coin') < price ? '조개돈이 모자랍니다' : undefined })
     }
     if (m.job === 'chief') {
       if (p.deeds.raid < 40) out.push({ id: 'pact', label: '한패가 되고 싶다고 하기: 조개돈 60', off: w.count(p, 'coin') < 60, note: w.count(p, 'coin') < 60 ? '조개돈이 모자랍니다' : undefined })
       else out.push({ id: 'raid', label: '오늘 밤 마을을 치자고 하기', bad: true, off: !!w.raid || w.plot > 0, note: w.plot > 0 ? '밤 열 시에 모입니다' : undefined })
-    } else out.push({ id: 'duel', label: '겨루기 청하기' })
+    } else if (m.job !== 'boss' && m.job !== 'fighter') out.push({ id: 'duel', label: '겨루기 청하기' })
   }
   out.push({ id: 'pocket', label: '주머니 뒤지기', bad: true }, { id: 'fight', label: '덤비기', bad: true })
   return out
 }
 /** What someone wants for coming along. Friends come for nothing. */
-const fee = (q: Player, p: Player) => (q.band === 'raider' ? 25 : feel(q, p) >= 40 ? 0 : q.mind!.job === 'guard' ? 30 : 15)
+const fee = (q: Player, p: Player) => (q.band === 'raider' ? 25 : feel(q, p) >= 40 ? 0 : ({ guard: 30, fighter: 60, escort: 45, whaler: 40 } as Partial<Record<string, number>>)[q.mind!.job] ?? 15)
+const TOLL = 80
+export const RUNNER_PRICE = 160
+/** What a healer asks for. */
+const cure = (q: Player, p: Player) => (q.band === 'settler' ? (feel(q, p) >= 20 ? 0 : 8) : 15)
+/** With every win the next one is about more. */
+const pitStake = (q: Player, p: Player) => 50 * (1 + Math.min(3, q.mind!.told[`${p.id}/pit`] ?? 0))
+/** Two dice against two dice. */
+function roll(w: World, p: Player, q: Player, id: 'dice' | 'high' | 'cheat'): Answer {
+  const n = id === 'dice' ? 20 : 100
+  if (!w.take(p, 'coin', n)) return { say: '빈손으로? 여긴 마을이 아니야.' }
+  const m = q.mind!
+  const die = () => 1 + Math.floor(w.rng() * 6)
+  const his: [number, number] = [die(), die()]
+  let mine: [number, number] = [die(), die()]
+  if (id === 'cheat') {
+    if (m.tricks?.day !== w.day) m.tricks = { day: w.day, n: 0 }
+    const sly = 0.36 + p.skills.sneak / 140 - 0.14 * m.tricks!.n++
+    w.gain(p, 'sneak', 2)
+    if (w.rng() > sly) {
+      wronged(w, q, p)
+      Object.assign(m, { foe: p.id, angry: 20 })
+      p.talking = null
+      speak(w, q, 'thief', 2)
+      return { open: 'close' }
+    }
+    mine = [6, w.rng() < 0.5 ? 6 : 5]
+  }
+  const [a, b] = [mine[0] + mine[1], his[0] + his[1]]
+  const won = a > b
+  if (won) w.give(p, { id: 'coin', n: n * 2 })
+  w.gain(p, 'trade', 0.4)
+  w.emit({ t: 'dice', by: p.id, who: q.id, mine, his, won, n })
+  return { say: `${won ? pick(w, ['이런. 가져가, 가져가.', '오늘은 네 날이네!', '…한 판 더?']) : a === b ? '비겼네. 비기면 자릿세야.' : pick(w, ['아깝다! 한 끗이었는데.', '주사위는 거짓말을 안 해.', '울지 말고, 다시 걸어.'])}` }
+}
 
 export function choose(w: World, p: Player, q: Player, id: Topic): Answer {
   const m = q.mind!
+  if (q.band === 'pirate') {
+    p.talking = null
+    if (id === 'resist') provoke(w, p)
+    else if (id === 'strip') strip(w, p)
+    else if (!w.take(p, 'coin', tribute(w, p))) return { open: 'close' }
+    if (id !== 'resist') {
+      p.deeds.sea = Math.max(w.days, p.deeds.sea) + 1
+      m.hush = 0
+      speak(w, q, 'truce', 2)
+    }
+    return { open: 'close' }
+  }
   switch (id) {
     case 'tale': return { say: tale(w, p, q) }
     case 'news': return { say: rumour(w, p, q) }
@@ -186,6 +275,46 @@ export function choose(w: World, p: Player, q: Player, id: Topic): Answer {
       stir(p, { raid: Math.max(0, 42 - p.deeds.raid), karma: -12 })
       w.tell(`${and(p.name)} 약탈자와 한패가 됐다.`)
       return { say: '좋다. 이제 우리 불을 쬐어도 된다. 마을 놈들이 알면 싫어하겠지만.' }
+    case 'dice': case 'high': case 'cheat': return roll(w, p, q, id)
+    case 'toll':
+      if (!w.take(p, 'coin', TOLL)) return { say: '셈이 틀렸네. 다시 세어 와.' }
+      p.deeds.sea = Math.max(w.days, p.deeds.sea) + 3
+      warm(w, q, p, 3)
+      return { say: '비연한테 까마귀를 보내 두지. 사흘이야. 하루라도 넘기면 나는 모르는 일이고.' }
+    case 'heal': {
+      const n = cure(q, p)
+      if (n && !w.take(p, 'coin', n)) return { say: '값은 먼저야.' }
+      put(w, p, 'mend', 10, maxHp(p) / 9)
+      p.auras = p.auras.filter((a) => a.k !== 'bleed' && a.k !== 'burn' && a.k !== 'weak')
+      return { say: pick(w, ['가만히 있어. …됐어.', '따끔할 거야.', '다음엔 덜 깊게 다쳐 와.']) }
+    }
+    case 'ship': {
+      const at = berth(w)
+      if (!at) return { say: '댈 자리가 없어. 배부터 좀 빼 줘.' }
+      if (!w.take(p, 'coin', SHIP_PRICE)) return { say: '나무값도 안 되는데.' }
+      launch(w, 'sail', at.x, at.z, at.r, 'oak', p.id, w.bill('sail', 'oak'))
+      warm(w, q, p, 6)
+      w.tell(`${and(p.name)} 까마귀 부두에서 새 돛배를 띄웠다.`)
+      return { say: '저기, 저거. 이제 네 거야. 바위에 박지만 마. 박거든 나무 들고 와.' }
+    }
+    case 'beast': {
+      const a = w.animals.find((q2) => q2.owner === q.id)
+      if (!a || !w.take(p, 'coin', RUNNER_PRICE)) return { say: '오늘은 안 되겠어요.' }
+      Object.assign(a, { owner: p.id, trust: 1, stay: false, home: undefined, x: q.x + Math.sin(q.dir + 1) * 2, z: q.z + Math.cos(q.dir + 1) * 2 })
+      warm(w, q, p, 6)
+      return { say: '이름은 직접 지어 주세요. 대추야자는 하루에 한 알이면 돼요.' }
+    }
+    case 'pit': {
+      const n = pitStake(q, p)
+      if (q.hp < maxHp(q) * 0.5 || bound(q)) return { say: '숨 좀 돌리고.' }
+      if (!w.take(p, 'coin', n)) return { say: '걸 돈이 있어야 걸지.' }
+      w.stake = { by: p.id, who: q.id, n }
+      p.talking = null
+      duel(w, p, q)
+      for (const o of w.players) if (o.band === 'port' && o !== q && Math.hypot(o.x - q.x, o.z - q.z) < 18) speak(w, o, 'cheer', 0.7)
+      return { open: 'close' }
+    }
+    case 'strip': return { open: 'close' }
     case 'raid':
       w.plot = w.days
       return { say: '하! 마음에 든다. 밤 열 시에 내려간다. 늦지 마라.' }
@@ -212,10 +341,39 @@ function tale(w: World, p: Player, q: Player): string {
 
 const EIGHT = ['남쪽', '남동쪽', '동쪽', '북동쪽', '북쪽', '북서쪽', '서쪽', '남서쪽']
 export const whither = (dx: number, dz: number) => EIGHT[Math.round((Math.atan2(dx, dz) / (Math.PI / 4) + 8) % 8) % 8]
-/** Something that is really so, right now, somewhere on the island. */
-export function rumour(w: World, p: Player, q: Player): string {
+/** What those who live by the sea tell each other. */
+function seaTalk(w: World, p: Player, q: Player): string {
   const at = (x: number, z: number) => whither(x - q.x, z - q.z)
   const out: string[] = []
+  for (const l of w.terrain.lands) {
+    if (Math.hypot(l.ox - q.x, l.oz - q.z) < 160) continue
+    const n = LANDS[l.id].name
+    out.push(`${n}${josa(n, '은', '는')} 여기서 ${at(l.ox, l.oz)}이야. 뱃머리를 그리 두고 버티면 나와.`)
+    const sky = w.sky(l.ox, l.oz)
+    if (sky.sand > 0.4) out.push(`${n}엔 지금 모래바람이 불어. 하루쯤 있다 가.`)
+    else if (sky.storm > 0.4) out.push(`${n}엔 지금 눈보라야. 털옷 없이 가면 그대로 거기 사는 거야.`)
+  }
+  out.push(`섬고래가 ${at(w.whale.x, w.whale.z)} 바다에 떴대. 물기둥이 보이면 거기야. 건드리지 말고, 곁에서 같이 가 봐.`)
+  const red = [...w.boats.values()].find((b) => b.own === 'pirate')
+  if (red) out.push(`붉은 돛이 ${at(red.x, red.z)}에 떠 있어. 짐이 무거우면 돌아가.`)
+  else if (w.pirateBack > w.days) out.push('비연이 배를 잃었대. 새 배를 구할 때까지는 바다가 조용하겠어.')
+  out.push((w.beastBack.worm ?? 0) > w.days ? '모래왕이 쓰러졌다며. 며칠이면 또 모래 밑에서 돌아누울걸.' : '붉은 섬 갈비뼈 근처에서는 뛰지 마. 천천히 걸으면 모래왕은 몰라.')
+  out.push((w.beastBack.giant ?? 0) > w.days ? '흰거인의 방이 비었대. 오래 비어 있지는 않을 거야.' : '눈섬 꼭대기 흰거인은 숨을 들이쉬고 나서 뿜어. 들이쉴 때 옆으로 뛰어.')
+  if (p.crosses.length) {
+    const [x, z] = p.crosses[0]
+    out.push(`그 지도의 표시 말이야, ${at(x, z)}이야. 곡괭이 잊지 말고.`)
+  }
+  const last = w.tales.filter((t) => w.days - t.day < 1.5).at(-1)
+  if (last && w.rng() < 0.35) return `들었어? ${last.text}`
+  return pick(w, out)
+}
+/** Something that is really so, right now, somewhere on the island. */
+export function rumour(w: World, p: Player, q: Player): string {
+  if (q.band === 'port' || q.band === 'nomad') return seaTalk(w, p, q)
+  const at = (x: number, z: number) => whither(x - q.x, z - q.z)
+  const out: string[] = []
+  // There is more than this one island.
+  for (const l of w.terrain.lands) if (l !== w.terrain.home) out.push(`${at(l.ox, l.oz)} 수평선 너머에 ${LANDS[l.id].name}${josa(LANDS[l.id].name, '이', '가')} 있대. 뗏목이라도 엮으면 갈 수 있을까?`)
   const bear = w.animals.find((a) => a.sp === 'bear' && !a.owner)
   if (bear) out.push(`${at(bear.x, bear.z)}에서 곰을 봤대. 혼자는 가지 마.`)
   const pack = w.animals.filter((a) => a.sp === 'wolf' && !a.owner)

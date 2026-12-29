@@ -410,6 +410,17 @@ export function endDuel(w: World, won: Player, lost: Player) {
     stir(p, { fame: p === won ? 3 : 0.5 })
     w.gain(p, 'fight', 3)
     if (p === won) w.tell(`${p.name}${josa(p.name, '이', '가')} 겨루기에서 ${q.name}${josa(q.name, '을', '를')} 이겼다.`)
+    if (w.stake?.by === p.id && w.stake.who === q.id) {
+      const k = `${p.id}/pit`
+      q.mind.tricks = { day: w.day, n: 1 }
+      if (p === won) {
+        q.mind.told[k] = (q.mind.told[k] ?? 0) + 1
+        w.give(p, { id: 'coin', n: w.stake.n * 2 })
+        stir(p, { fame: 4 })
+      } else q.mind.told[k] = 0
+      for (const o of w.players) if (o.band === 'port' && o !== q && Math.hypot(o.x - q.x, o.z - q.z) < 18) speak(w, o, 'cheer', 0.8)
+      w.stake = null
+    }
   }
   w.emit({ t: 'duel', a: won.id, b: lost.id, on: false })
 }

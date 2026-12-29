@@ -36,6 +36,8 @@ export interface Boat {
   set: number
   born: number
   dye?: number
+  /** Where it last made headway, and for how long it has not since. */
+  stuck?: { x: number; z: number; t: number }
 }
 export interface Hull {
   name: string
@@ -55,7 +57,7 @@ export interface Hull {
 }
 export const HULLS: Record<BoatKind, Hull> = {
   raft: { name: '뗏목', len: 1.75, wide: 1.25, deck: 0.3, speed: 4.1, turn: 1.5, gain: 2.2, hp: 90, keel: [-0.9, 0.9], seats: [[0, -1.1], [-0.65, 0.45], [0.65, 0.6]] },
-  sail: { name: '돛배', len: 4.6, wide: 1.5, deck: 0.95, speed: 8.4, turn: 0.95, gain: 1.9, hp: 340, keel: [-3.4, -1.2, 1.2, 3.4], seats: [[0, -3.5], [-0.85, -1.7], [0.85, -1.7], [-0.9, 1.3], [0.9, 1.3], [0, 2.7], [0, -2.3]] },
+  sail: { name: '돛배', len: 4.6, wide: 1.5, deck: 0.95, speed: 8.4, turn: 0.95, gain: 1.9, hp: 420, keel: [-3.4, -1.2, 1.2, 3.4], seats: [[0, -3.5], [-0.85, -1.7], [0.85, -1.7], [-0.9, 1.3], [0.9, 1.3], [0, 2.7], [0, -2.3]] },
 }
 /** From the deck to the world. */
 export const onBoat = (b: Boat, right: number, ahead: number): [number, number] => [b.x + Math.cos(b.dir) * right + Math.sin(b.dir) * ahead, b.z - Math.sin(b.dir) * right + Math.cos(b.dir) * ahead]
@@ -149,7 +151,7 @@ function takeSeat(w: World, q: Body, b: Boat, at: number) {
 export function board(w: World, p: Player, b: Boat): string | null {
   if (b.crew.some((r) => {
     const q = r === null ? undefined : w.body(r)
-    return q && hostile(w, q, p)
+    return q && (hostile(w, p, q) || hostile(w, q, p))
   })) return '아직 배를 지키는 이가 있습니다'
   const free = helm(w, b) && !helm(w, b)!.mind ? b.crew.indexOf(null, 1) : 0
   if (free < 0) return '더 탈 자리가 없습니다'
@@ -170,8 +172,10 @@ export function board(w: World, p: Player, b: Boat): string | null {
   takeSeat(w, p, b, free)
   w.emit({ t: 'board', by: p.id, id: b.id, on: true, x: p.x, z: p.z })
   for (const q of [...w.players.filter((q) => q.mind?.with === p.id && !q.dead), ...w.animals.filter((a) => a.owner === p.id && !a.stay && a.foe === null)]) {
-    const at = b.crew.indexOf(null, 1)
-    if (at < 0) break
+    // The great ones only fit in front of the mast, and on a raft not at all.
+    const big = isPerson(q) ? 0 : SPECIES[q.sp].radius
+    const at = big > 0.6 ? (b.kind === 'raft' || b.crew[5] !== null ? -1 : 5) : b.crew.indexOf(null, 1)
+    if (at < 0) continue
     if ((q.aboard ?? null) === null && Math.hypot(q.x - p.x, q.z - p.z) < 18) takeSeat(w, q, b, at)
   }
   return null
@@ -196,6 +200,11 @@ function step(w: World, q: Body) {
     q.helm = null
     q.path = null
   }
+}
+/** Somebody who has no more business aboard gets off as soon as there is land. */
+export function alight(w: World, q: Player) {
+  const b = boatOf(w, q)
+  if (b && b.v < 1 && footing(w, b, q.x, q.z, 4.4)) leaveBoat(w, q)
 }
 /** The best spot to set foot on from a boat, on the way to x, z. */
 function footing(w: World, b: Boat, x: number, z: number, reach: number): [number, number] | null {
@@ -282,7 +291,7 @@ function madeIt(w: World, p: Player, b: Boat): void {
     return
   }
   // Farther than one can see: on from here.
-  if (++c.tries > 14) {
+  if ((c.tries += b.stuck && b.stuck.t > 1 ? 3 : 1) > 14) {
     p.course = null
     return
   }
@@ -353,7 +362,9 @@ function tickBoat(w: World, b: Boat, dt: number) {
     const next = b.dir + clamp(off, -bend * dt, bend * dt)
     if (floats(w, b.kind, b.x, b.z, next, b.id)) b.dir = next
     else nudge(w, b, next)
-    const want = h.speed * much * blow * (b.rush > 0 ? 1.55 : 1) * clamp(0.25 + 0.75 * Math.cos(off), 0.18, 1)
+    let want = h.speed * much * blow * (b.rush > 0 ? 1.55 : 1) * clamp(0.25 + 0.75 * Math.cos(off), 0.18, 1)
+    // Whoever only says where to go can rely on a careful hand at the helm.
+    if (p.path) for (const s of [0.9, 1.8]) if (b.v > 1.5 && !floats(w, b.kind, b.x + Math.sin(b.dir) * b.v * s, b.z + Math.cos(b.dir) * b.v * s, b.dir, b.id)) want = Math.min(want, s < 1 ? 1.4 : 3)
     b.v += clamp(want - b.v, -h.gain * 1.3 * dt, h.gain * (b.rush > 0 ? 2.4 : 1) * dt)
   } else b.v = Math.max(0, b.v - (0.5 + b.v * 0.55) * dt)
   if (Math.abs(b.v) > 0.01) {
@@ -378,6 +389,14 @@ function tickBoat(w: World, b: Boat, dt: number) {
         if (!boatOf(w, p)) return
       }
     }
+  }
+  // A hull that wriggles about on the spot has come as far as it can.
+  const k = (b.stuck ??= { x: b.x, z: b.z, t: 0 })
+  if (!p?.path || Math.hypot(b.x - k.x, b.z - k.z) > 0.8) Object.assign(k, { x: b.x, z: b.z, t: 0 })
+  else if ((k.t += dt) > 1.2) {
+    madeIt(w, p, b)
+    k.t = 0
+    if (!boatOf(w, p)) return
   }
   place(w, b, turn(was, b.dir))
   if (p && !p.mind) p.breath = Math.min(p.breath + dt * 9, 50)
