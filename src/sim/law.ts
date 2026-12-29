@@ -86,7 +86,7 @@ export function speak(w: World, p: Player, mood: Mood, chance = 1) {
 
 const lit = (w: World, p: Player) => {
   if (p.gear.hand?.id === 'torch') return true
-  for (const s of w.propsNear(p.x, p.z, 6)) if (s.piece === 'campfire' || s.piece === 'lamp') return true
+  for (const s of w.propsNear(p.x, p.z, 6)) if (s.piece === 'campfire' || s.piece === 'lamp' || s.piece === 'moonlamp') return true
   return false
 }
 /** Whether a wall, a trunk or a rock stands between. */

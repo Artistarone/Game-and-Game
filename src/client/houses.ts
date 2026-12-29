@@ -9,7 +9,7 @@ import { HULLS, type Boat } from '../sim/sea.ts'
 import type { Struct, World } from '../sim/world.ts'
 import { Batch } from './batch.ts'
 import { C, Geo, curve, mix, norm, ramp, type Paint, type V3 } from './geo.ts'
-import { boulder, stonePaint } from './flora.ts'
+import { boulder, shard, stonePaint } from './flora.ts'
 import { crop, soil, stageOf } from './goods.ts'
 import { padlock } from './wares.ts'
 import { iconGeo } from './things.ts'
@@ -24,7 +24,7 @@ const EAVE = 0.42
 const WHITE = C(0xffffff)
 
 const isStone = (m: ItemId) => m === 'stone'
-const LUMBER: Partial<Record<ItemId, number>> = { oak: 0x86624c, pine: 0xa27656, birch: 0xcdb79e, palm: 0xb0906e, branch: 0x86624c }
+const LUMBER: Partial<Record<ItemId, number>> = { oak: 0x86624c, pine: 0xa27656, birch: 0xcdb79e, palm: 0xb0906e, branch: 0x86624c, moonwood: 0xa9a1da, duskwood: 0x9c4638 }
 export const timber = (m: ItemId) => C(LUMBER[m] ?? ITEMS[m].color)
 const dark = (m: ItemId) => (isStone(m) ? C(0x6f6574) : m === 'birch' ? C(0x86685a) : ramp(timber(m), 0.24))
 const STONES = [C(0x9b9096), C(0xada094), C(0x867c8c), C(0x9d8d84)]
@@ -546,6 +546,26 @@ function propGeo(piece: PieceId, m: ItemId): Geo {
         for (const x of [-0.105, 0.105]) for (const z of [-0.105, 0.105]) g.move(x, 0.11, z, () => g.box(0.03, 0.25, 0.03, IRON, 0.006, true))
       }))
       break
+    case 'moonlamp': {
+      // A post that bends into a crescent, and the stone hangs in it without touching.
+      g.box(0.46, 0.13, 0.46, STONES[2], 0.045)
+      for (const [x, z] of [[-0.2, 0.16], [0.21, -0.12], [0.1, 0.23]]) g.hull(boulder(r, 0.1, 0.12, 0.3, 5).map(([a, b, e]) => [a + x, b, e + z] as V3), stonePaint(0x6f68b4))
+      const at = (a: number, q: number): V3 => [Math.sin(a) * q, 1.47 - Math.cos(a) * q, 0]
+      g.loft(curve([[0, 0.05, 0], [0.02, 0.45, 0.02], [-0.015, 0.8, 0], [0, 1.12, 0]], 5).map((p, i) => ({ p, r: 0.085 - i * 0.005 })), 6, c, { along: true, flat: true })
+      const n = 14
+      g.loft(Array.from({ length: n + 1 }, (_, i) => {
+        const t = i / n
+        return { p: at((t - 0.42) * 4.7, 0.36), r: 0.02 + 0.075 * Math.sin(Math.min(1, t / 0.84) * Math.PI) ** 0.8 * (t < 0.84 ? 1 : 0) + 0.012, c: ramp(c, 0.42 + (i % 2) * 0.12) }
+      }), 6, c, { along: true, flat: true })
+      for (const y of [0.98, 1.05]) g.move(0, y, 0, () => g.box(0.2, 0.045, 0.2, d, 0.015, true), y)
+      const white = C(0xffffff)
+      g.finish(0.3, 1.25, () => {
+        g.move(0, 1.4, 0, () => shard(g, 0.3, 0.085, C(0xa79bff), white, r))
+        g.move(0, 1.42, 0, () => shard(g, 0.17, 0.08, C(0x8f86f4), white, r), 0.5, Math.PI)
+      })
+      g.finish(0, 1, () => { for (const [x, y, z] of [[0.15, 1.33, 0.06], [-0.14, 1.56, -0.05], [0.1, 1.68, -0.07], [-0.12, 1.29, 0.08]]) g.move(x, y, z, () => shard(g, 0.06, 0.02, C(0xb9b0ff), white, r), 0, x * 5, y) })
+      break
+    }
     case 'table':
       for (let i = 0; i < 4; i++) g.move(-0.36 + i * 0.24, 0.72, 0, () => board(g, 0.236, 0.1, 1.04, c, r, 0.025))
       for (const x of [-0.36, 0.36]) for (const z of [-0.38, 0.38]) g.move(x, 0.34, z, () => g.box(0.14, 0.68, 0.14, d, 0.035, true))
@@ -836,6 +856,8 @@ export interface Light {
   id: number
   /** How much of its full strength it has, 1 if nothing else is said. */
   k?: number
+  /** How large the shine around it is, compared with what is usual for its kind. */
+  halo?: number
 }
 
 const CUT = {
@@ -991,7 +1013,8 @@ export class HouseView {
       else if (s.piece === 'lamp') {
         const a = s.r * (Math.PI / 2)
         lit.push({ x: s.x + Math.cos(a) * 0.26, y: s.y + 1.4, z: s.z - Math.sin(a) * 0.26, kind: 'lamp', id: s.id })
-      } else if (s.piece === 'furnace') {
+      } else if (s.piece === 'moonlamp') lit.push({ x: s.x, y: s.y + 1.47, z: s.z, kind: 'moon', id: s.id })
+      else if (s.piece === 'furnace') {
         const a = s.r * (Math.PI / 2)
         lit.push({ x: s.x + Math.sin(a) * 0.6, y: s.y + 0.35, z: s.z + Math.cos(a) * 0.6, kind: 'furnace', id: s.id })
       }

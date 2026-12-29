@@ -81,7 +81,7 @@ export class Icons {
     const plain: Partial<Record<ItemId, ItemId[]>> = {
       axe: ['stone', 'oak', 'fiber'], pick: ['stone', 'oak', 'fiber'], spear: ['stone', 'oak', 'fiber'], sword: ['iron', 'oak', 'fiber'], twin: ['crystal', 'oak', 'fiber'], bow: ['oak', 'flint', 'fiber'], staff: ['crystal', 'oak', 'fiber'], hammer: ['stone', 'oak', 'fiber'],
       torch: ['oak', 'fiber'], skewer: ['meat', 'mushroom'], leather: ['hideDeer', 'fiber'], hood: ['hideDeer', 'fiber'], pack: ['hideDeer', 'fiber'], cape: ['hideWolf', 'fiber'], fur: ['hideWolf', 'bone', 'fiber'], skull: ['hideWolf', 'bone', 'fiber'],
-      rod: ['birch', 'fiber'], lock: ['iron', 'iron'], stew: ['meat', 'mushroom', 'pumpkin'], plate: ['iron', 'hideDeer', 'fiber'], helm: ['iron', 'hideDeer', 'fiber'], grass: ['fiber'], hat: ['fiber'],
+      rod: ['birch', 'fiber'], lock: ['iron', 'iron'], stew: ['meat', 'mushroom', 'pumpkin'], plate: ['iron', 'hideDeer', 'fiber'], helm: ['iron', 'hideDeer', 'fiber'], grass: ['fiber'], hat: ['fiber'], crown: ['sunhorn', 'hideDeer', 'fiber'],
     }
     return this.item({ id, make: plain[id] && { parts: plain[id]!, q: 1, by: '' } })
   }

@@ -165,7 +165,7 @@ export function structHit(w: World, ray: THREE.Ray, me: { x: number; z: number }
       const u = along ? o.x + d.x * t - s.x : o.z + d.z * t - s.z
       if (Math.abs(u) < 1 && y > s.y && y < s.y + (s.piece === 'fence' ? 1.1 : skipRoofs ? 1.4 : 2.5)) take(s, t)
     } else {
-      const [far, t] = post(ray, s.x, s.z, s.y + 0.05, s.y + (s.piece === 'lamp' ? 1.5 : 0.7))
+      const [far, t] = post(ray, s.x, s.z, s.y + 0.05, s.y + (s.piece === 'moonlamp' ? 1.85 : s.piece === 'lamp' ? 1.5 : 0.7))
       if (far < 0.6) take(s, t - 0.6)
     }
   }

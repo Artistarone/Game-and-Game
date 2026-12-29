@@ -24,6 +24,8 @@ export interface Wear {
   trim: THREE.Color
   fur: boolean
   dyed: boolean
+  /** Dyed with moonlight. */
+  glow: boolean
   /** What it was mostly made of. */
   of: ItemId
 }
@@ -32,7 +34,7 @@ export function wearOf(s: Stack | null): Wear | null {
   const of = s.make ? s.make.parts[0] : s.id
   const base = C(s.id === 'hat' ? 0xdcb866 : item(of).color)
   const dyed = s.make?.dye !== undefined
-  return { id: s.id, main: dyed ? C(s.make!.dye!) : base, trim: dyed ? base : ramp(base, 0.24), dyed, fur: !!s.make && ['hideWolf', 'hideRabbit', 'hideBoar', 'hideMoose', 'hideBear', 'hideFrost', 'hideMammoth', 'feather'].includes(of), of }
+  return { id: s.id, main: dyed ? C(s.make!.dye!) : base, trim: dyed ? base : ramp(base, 0.24), dyed, glow: moonDyed(s), fur: !!s.make && ['hideWolf', 'hideRabbit', 'hideBoar', 'hideMoose', 'hideBear', 'hideFrost', 'hideMammoth', 'hideFox', 'feather'].includes(of), of }
 }
 
 export interface Outfit {
@@ -50,6 +52,16 @@ const HIDES: Partial<Record<ItemId, { torso?: boolean; legs?: boolean; arms?: bo
   fur: { feet: true },
 }
 
+/** Whether something was dyed with the flower that opens at night. */
+export const moonDyed = (s: Stack | null) => !!s && s.make?.dye === item('dyeMoon').dye
+/** Cloth dyed with moonlight shines a little by itself, most where the dye took. */
+export function moonlit(f: Figure, o: Wear, draw: () => void) {
+  const { mat, col } = f.g
+  const from = mat.length / 2
+  draw()
+  if (o.glow) for (let i = from; i < mat.length / 2; i++) mat[i * 2 + 1] = Math.max(mat[i * 2 + 1], 0.32 * Math.min(1, Math.max(0, col[i * 3 + 2] - col[i * 3]) * 4))
+}
+
 export function buildBody(o: Outfit): THREE.BufferGeometry {
   const f = new Figure()
   const b = o.look.build
@@ -62,15 +74,15 @@ export function buildBody(o: Outfit): THREE.BufferGeometry {
   const closed = o.head?.id === 'helm'
   if (!closed) {
     head(f, b, skin)
-    if (o.look.hair !== 4) hair(f, o.look, o.head)
+    if (o.look.hair !== 4) hair(f, o.look, o.head?.id === 'crown' ? null : o.head)
   }
   if (o.look.beard) beard(f, o.look, o.head)
   // Nobody goes without: only a whole outfit takes the place of the torn breeches.
   if (o.body?.id !== 'leather' && o.body?.id !== 'plate') rags(f, sh, w, o.body?.id ?? null)
-  if (o.body) gearBody(f, sh, w, o.body, !!o.back)
-  if (o.back) gearBack(f, sh, o.back, o.body?.id === 'plate')
+  if (o.body) moonlit(f, o.body, () => gearBody(f, sh, w, o.body!, !!o.back))
+  if (o.back) moonlit(f, o.back, () => gearBack(f, sh, o.back!, o.body?.id === 'plate'))
   if (o.pack) gearPack(f, sh, o.pack)
-  if (o.head) gearHead(f, b, o.head)
+  if (o.head) moonlit(f, o.head, () => gearHead(f, b, o.head!))
   return f.build()
 }
 

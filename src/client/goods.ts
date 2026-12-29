@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { lerp, mulberry } from '../sim/rng.ts'
 import { item, type ItemId } from '../sim/data.ts'
 import { clump, green } from './flora.ts'
+import { cap } from './glades.ts'
 import { C, Geo, curve, lump, mix, planes, ramp, type V3 } from './geo.ts'
 import { woodColor } from './tools.ts'
 
@@ -336,22 +337,30 @@ export function crop(id: ItemId, stage: number): Geo {
         }, rng() * 6, 0, 0, s)
       }
       break
-    case 'flowerRed': case 'flowerBlue': case 'flowerYellow': {
+    case 'glowcap':
+      for (let k = 0; k < 4; k++) for (let i = 0; i < 4; i++) {
+        const [x, y, z] = at(i, 4, k)
+        const h = (0.17 + rng() * 0.14) * (0.5 + t * 0.7)
+        g.move(x, y - 0.02, z, () => cap(g, 0, 0, h, rng, { wide: 0.5, sides: 7, glow: 0.5 + t * 0.4 }))
+      }
+      break
+    case 'flowerRed': case 'flowerBlue': case 'flowerYellow': case 'flowerMoon': {
       const c = C(item(id).color)
+      const glow = id === 'flowerMoon' ? 0.5 : 0
       for (let k = 0; k < 4; k++) for (let i = 0; i < 5; i++) {
         const [x, y, z] = at(i, 5, k)
         const h = (0.2 + rng() * 0.1) * (0.6 + t * 0.9)
         for (let j = 0; j < 3; j++) blade(g, x, y - 0.02, z, h * 0.6, 0.03, j * 2.1 + rng(), 0.8, lo, hi)
         g.leaf([[x - 0.009, y, z], [x + 0.009, y, z], [x + 0.006, y + h, z], [x - 0.006, y + h, z]], [0, 0.7, 0.7], C(0x6f7f30))
         if (stage === 3) g.hull([[x - 0.025, y + h, z], [x + 0.025, y + h, z], [x, y + h, z + 0.025], [x, y + h, z - 0.025], [x, y + h + 0.07, z], [x, y + h - 0.03, z]], mix(c, C(0x7b913c), 0.4))
-        if (stage === 4) {
+        if (stage === 4) g.finish(0, glow, () => {
           for (let j = 0; j < 6; j++) {
             const a = (j / 6) * TAU
             const e = (b: number, r: number, q: number): V3 => [x + Math.sin(b) * r, y + h + q, z + Math.cos(b) * r]
             g.leaf([[x, y + h, z], e(a - 0.45, 0.062, 0.03), e(a, 0.1, 0.02), e(a + 0.45, 0.062, 0.03)], [Math.sin(a) * 0.5, 1, Math.cos(a) * 0.5], ramp(c, 0.42 + (j % 2) * 0.24))
           }
           g.hull([[x - 0.024, y + h + 0.01, z], [x + 0.024, y + h + 0.01, z], [x, y + h + 0.01, z + 0.024], [x, y + h + 0.01, z - 0.024], [x, y + h + 0.05, z]], C(0xf0b640))
-        }
+        })
       }
       break
     }

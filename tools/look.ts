@@ -99,7 +99,7 @@ const look = (o: { land?: LandId; x: number; z: number; dist?: number; hour?: nu
       U.uTime.value += 0.033
       weather.update(0.033, sky, land, w, st, scenery, fx!, false, i === 0)
       fx!.light.value.copy(st.waterLight)
-      fx!.update(0.033, st.focus, st.radius, st.dark, [], null)
+      fx!.update(0.033, st.focus, st.radius, st.dark, [], [])
       if (o.flash && (weather as unknown as { flash: number }).flash > 0.8) break
     }
     st.paintHour(o.hour ?? 10)

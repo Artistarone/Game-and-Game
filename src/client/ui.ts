@@ -124,6 +124,9 @@ export function statLine(st: Stats, than?: Stats): HTMLElement {
 /** What one can say without a word. */
 const MIMES: [Mime | 'sit', string][] = [['sit', '앉기'], ['wave', '손 흔들기'], ['bow', '절하기'], ['dance', '춤추기'], ['clap', '손뼉 치기'], ['cheer', '환호하기'], ['laugh', '웃기'], ['lie', '눕기'], ['yield', '항복하기']]
 
+/** What one finds once in a lifetime. */
+const DEAR: ItemId[] = ['star', 'frostHeart', 'sunhorn', 'heartwood']
+
 /** Something with things inside: a chest, a stall, or what a boat carries. */
 interface Box {
   id: number
@@ -909,7 +912,8 @@ export class UI {
       const has = (id: ItemId) => w.count(me, id) - (used.get(id) ?? 0) >= sl.n
       const worth = (id: ItemId) => {
         const d = item(id)
-        return sl.tag === 'head' ? (r.id === 'pick' ? d.hard! : d.sharp!) : sl.tag === 'hide' ? d.hard! : sl.tag === 'handle' ? (d.hard ?? 0.4) : sl.tag === 'food' ? d.fill! : 1 / item(id).name.length
+        // What one finds once in a lifetime is only used when asked for.
+        return (DEAR.includes(id) ? -99 : 0) + (sl.tag === 'head' ? (r.id === 'pick' ? d.hard! : d.sharp!) : sl.tag === 'hide' ? d.hard! : sl.tag === 'handle' ? (d.hard ?? 0.4) : sl.tag === 'food' ? d.fill! : 1 / item(id).name.length)
       }
       const own = this.picks.get(r.id + k)
       let id = own && all.includes(own) && (has(own) || !all.some(has)) ? own : undefined

@@ -341,3 +341,37 @@ export const grainTexture = () => {
   t.wrapS = t.wrapT = THREE.RepeatWrapping
   return t
 }
+
+/** What a small sun is made of: pale in the middle, deep at its rim, never quite still. `live` goes from 1 to 0 when it goes out. */
+export function sunSkin() {
+  const live = { value: 1 }
+  const skin = new THREE.ShaderMaterial({
+    uniforms: { uTime: U.uTime, uLive: live },
+    vertexShader: `
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vP;
+      void main() {
+        vP = normalize( position );
+        vec4 p = modelViewMatrix * vec4( position, 1.0 );
+        vN = normalMatrix * normal;
+        vV = - p.xyz;
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: `
+      uniform float uTime;
+      uniform float uLive;
+      varying vec3 vN;
+      varying vec3 vV;
+      varying vec3 vP;
+      void main() {
+        float f = clamp( dot( normalize( vN ), normalize( vV ) ), 0.0, 1.0 );
+        float w = sin( vP.x * 5.1 + uTime * 0.7 + sin( vP.y * 4.3 - uTime * 0.5 ) * 1.6 ) * sin( vP.z * 4.7 - uTime * 0.6 + sin( vP.x * 3.9 ) * 1.4 );
+        vec3 c = mix( vec3( 1.25, 0.34, 0.07 ), vec3( 1.9, 1.5, 0.85 ), smoothstep( 0.08, 0.86, f + w * 0.17 ) );
+        gl_FragColor = vec4( mix( vec3( 0.35, 0.1, 0.12 ), c, uLive ), 1.0 );
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  })
+  return { skin, live }
+}

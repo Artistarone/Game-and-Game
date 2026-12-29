@@ -10,7 +10,7 @@ import { horn } from './gear.ts'
 import { via, type Angles } from './gaits.ts'
 import { C, brushed, curve, mix, ramp, tufts, type Geo, type Paint, type V3 } from './geo.ts'
 import { LEGS, Skin, eye, leg, on, rib, ridge, ruff, trunk, type Bone, type Frame } from './skin.ts'
-import { glowTexture } from './style.ts'
+import { glowTexture, sunSkin } from './style.ts'
 
 const { cos, sin, hypot, max, min, abs, PI } = Math
 
@@ -502,11 +502,14 @@ export class Orb {
   /** How bright it is, 0 to 1. */
   power = 0
   private readonly core: THREE.Mesh
+  private readonly live: { value: number }
   private readonly spokes: THREE.Sprite[]
   private readonly halos: THREE.Sprite[]
   private flare = 0
   constructor() {
-    this.core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.36, 3), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.7, 1.28, 0.7) }))
+    const { skin, live } = sunSkin()
+    this.live = live
+    this.core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.36, 5), skin)
     const sprite = (map: THREE.Texture, color: number, order: number) => {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, color, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false }))
       s.renderOrder = order
@@ -556,7 +559,7 @@ export class Orb {
     this.group.position.y = max(ground + r * 0.34, this.group.position.y - t * 9.8 * dt)
     const out = 1 - smoothstep(1.1, 3.4, t)
     this.power = out * (0.8 + sin(t * 31) * 0.2)
-    ;(this.core.material as THREE.MeshBasicMaterial).color.setRGB(0.35 + 1.35 * out, 0.1 + 1.18 * out * out, 0.12 + 0.58 * out ** 3)
+    this.live.value = out
     for (const [i, s] of this.halos.entries()) s.material.opacity = [0.85, 0.42][i] * this.power
     for (const s of this.spokes) s.material.opacity = 0.5 * out * out
     if (t > 3.4) this.core.scale.setScalar(max(0.001, r - dt * 0.4))

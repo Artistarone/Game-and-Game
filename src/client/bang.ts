@@ -11,7 +11,7 @@ import { boulder, stonePaint, stonePoints } from './flora.ts'
 import { SHAPE, type Fx } from './fx.ts'
 import { C, Geo, curve, mix, ramp, type V3 } from './geo.ts'
 import { afloat, levelAt } from './level.ts'
-import { glowTexture, lambert, stylize, U } from './style.ts'
+import { glowTexture, lambert, stylize, sunSkin, U } from './style.ts'
 import { arrowGeo, toolGeo } from './tools.ts'
 import { firepot } from './wares.ts'
 
@@ -1153,7 +1153,7 @@ export class Bang {
     if (z.k === 'sun') {
       // A small sun hangs over the place.
       lay('fire', FORCE.sun, z.life + 0.2, { fade: 0.6 })
-      const core = new THREE.MeshBasicMaterial({ color: 0xfff3c4 })
+      const { skin: core } = sunSkin()
       own.stone = new THREE.Mesh(BALL, core)
       const halo = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffa52e, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })
       const s = new THREE.Sprite(halo)

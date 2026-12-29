@@ -5,7 +5,7 @@ import { clamp, lerp, mulberry, smoothstep } from '../sim/rng.ts'
 import type { ItemId } from '../sim/data.ts'
 import type { Wear } from './body.ts'
 import { hand } from './body.ts'
-import { Figure, I, Shape, headAt, only, share, skullRows, type Side, type Weigh, type Weights } from './figure.ts'
+import { Figure, I, Shape, headAt, onHead, only, share, skullRows, type Side, type Weigh, type Weights } from './figure.ts'
 import { C, Geo, brushed, curve, mix, ramp, tufts, type Paint, type V3 } from './geo.ts'
 
 const SIDES = ['L', 'R'] as const
@@ -497,6 +497,7 @@ export function gearHead(f: Figure, b: number, o: Wear) {
   if (o.id === 'hat') f.part(only('head'), (g) => g.move(0, hy, 0, () => strawHat(g, o), 0, -0.1, 0.05, s), 30)
   else if (o.id === 'helm') f.part(only('head'), (g) => g.move(0, hy, 0, () => helm(g, b, o), 0, 0, 0, 1), 30)
   else if (o.id === 'skull') f.part(only('head'), (g) => g.move(0, hy, 0, () => skullHelm(g, b, o)), 28)
+  else if (o.id === 'crown') f.part(only('head'), (g) => g.move(0, hy, 0, () => sunCrown(g, b, o)), 28)
   else hood(f, b, o)
 }
 
@@ -582,6 +583,54 @@ export function horn(g: Geo, pts: V3[], r: number, c0: THREE.Color, c1: THREE.Co
     const t = i / n
     return { p: q, r: r * (1 - t) ** 0.72 * (i % 2 ? 0.93 : 1.05) + 0.001, c: mix(c0, c1, t * 1.1 - 0.05 + (i % 2) * 0.06) }
   }), sides, c0, { along: true, flat: true, carry: true })
+}
+
+/** The small sun of the stag: a disc and its rays, facing +z. */
+export function smallSun(g: Geo, p: V3, r: number, glow = 1) {
+  const at = (a: number, q: number, z = 0): V3 => [Math.sin(a) * r * q, Math.cos(a) * r * q, z * r]
+  const c: Paint = (_x, _y, _z, nx, ny, nz) => ramp(C(0xffa41c), 0.52 + ny * 0.18 + nx * 0.12 + Math.abs(nz) * 0.1)
+  g.finish(0, glow, () => g.move(...p, () => {
+    g.hull([...Array.from({ length: 10 }, (_, i) => at((i / 10) * TAU, 0.62)), ...[1, -1].flatMap((k) => Array.from({ length: 5 }, (_, i) => at((i / 5) * TAU + 0.3, 0.34, 0.2 * k)))], (x, y, z, ...n) => mix(C(0xfff0b4), (c as (...q: number[]) => THREE.Color)(x, y, z, ...n), Math.min(1, (Math.hypot(x, y) / (r * 0.62)) ** 1.5)))
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * TAU
+      g.hull([at(a - 0.19, 0.74), at(a + 0.19, 0.74), at(a, i % 2 ? 0.98 : 1.24), at(a, 0.82, 0.09), at(a, 0.82, -0.09)], c)
+    }
+  }))
+}
+
+/** A band of pale gold. Two horns rise from it, and between them hangs a small sun. */
+function sunCrown(g: Geo, b: number, o: Wear) {
+  const { s } = headAt(b)
+  const rows = skullRows(b)
+  const gold = o.dyed ? o.main : C(0xdf9c38)
+  const on = (a: number, y: number, out: number) => onHead(rows, a, y * s, out * s)
+  const N = 26
+  const ring = (y: number, out: number): V3[] => Array.from({ length: N }, (_, i) => {
+    const a = (i / N) * TAU
+    // It stands higher over the brow, and lower behind.
+    return on(a, y + 0.007 * Math.cos(a), out)
+  })
+  g.finish(0.9, 0.06, () => {
+    g.grid([ring(0.06, 0.02), ring(0.058, 0.03), ring(0.064, 0.034), ring(0.07, 0.031), ring(0.084, 0.031), ring(0.09, 0.034), ring(0.096, 0.03), ring(0.094, 0.018)], (i: number) => brushed(i === 1 || i === 5 ? mix(gold, C(0xfff0c0), 0.5) : gold, { k: 0.26 }), { loop: true, cells: true, mid: [0, 0.078 * s, 0] })
+    // Leaves of gold along the band, larger towards the brow.
+    for (let i = 0; i < 9; i++) {
+      const a = (i - 4) * 0.4
+      const L = 0.044 - Math.abs(i - 4) * 0.005
+      const [p, q, t] = [on(a, 0.088, 0.032), on(a, 0.088 + L * 0.5, 0.039), on(a, 0.09 + L, 0.03)]
+      for (const k of [-1, 1]) g.face([p, on(a + k * 0.09, 0.088 + L * 0.42, 0.032), t, q], brushed(mix(gold, C(0xfff0c0), k > 0 ? 0.4 : 0.05), { k: 0.24 }), [0, 0.07 * s, 0])
+    }
+  })
+  const q = (x: number, y: number, z: number): V3 => [x * s, y * s, z * s]
+  const [low, tip] = [mix(gold, C(0xb06a24), 0.3), C(0xfff2c4)]
+  g.finish(0.5, 0.26, () => {
+    for (const k of [1, -1]) {
+      horn(g, [q(k * 0.09, 0.09, 0.03), q(k * 0.142, 0.17, 0.004), q(k * 0.168, 0.27, -0.012), q(k * 0.12, 0.385, 0.004)], 0.0195 * s, low, tip, 11, 6)
+      horn(g, [q(k * 0.128, 0.15, 0.01), q(k * 0.196, 0.196, 0.03), q(k * 0.226, 0.264, 0.034)], 0.0135 * s, low, tip, 8, 6)
+      horn(g, [q(k * 0.166, 0.25, -0.01), q(k * 0.226, 0.312, -0.028), q(k * 0.224, 0.386, -0.036)], 0.0125 * s, mix(low, tip, 0.35), tip, 8, 6)
+      horn(g, [q(k * 0.1, 0.104, 0.03), q(k * 0.116, 0.142, 0.074), q(k * 0.1, 0.19, 0.094)], 0.0115 * s, low, tip, 7, 6)
+    }
+  })
+  smallSun(g, q(0, 0.262, 0.012), 0.062 * s)
 }
 
 /** A great skull worn over the brow, with the horns still on it. */

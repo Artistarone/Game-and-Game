@@ -4,7 +4,7 @@
 import { range } from './rng.ts'
 import { statsOf, type GearSlot, type ItemId, type Stack } from './data.ts'
 import {
-  ahead, aura, breakCast, cone, disc, elementOf, fly, foesOf, heal, hit, isPerson, landing, line, mark, maxHp, off, power, put, rush, shoot, zone,
+  ahead, aura, breakCast, cone, disc, elementOf, fly, foesOf, heal, hit, hostile, isPerson, landing, line, mark, maxHp, off, power, put, rush, shoot, zone,
   type Blow, type Body, type Cast, type Element, type Slot,
 } from './fight.ts'
 import { wakeStones } from './animals.ts'
@@ -18,7 +18,7 @@ export type ArtId =
   | 'chop' | 'boomerang' | 'whirl' | 'fan' | 'hopShot' | 'arrowRain' | 'orb' | 'ripple' | 'firePillar' | 'iceField' | 'lightning' | 'soulWalk' | 'meteor' | 'haze' | 'sunrise'
   | 'jabs' | 'kick' | 'grit' | 'torchSwing' | 'scatter' | 'flare'
   // What one wears.
-  | 'breathe' | 'hide' | 'lightFeet' | 'beastBlood' | 'brace' | 'drink' | 'deftHands' | 'howlMask' | 'resolve' | 'glide'
+  | 'breathe' | 'hide' | 'lightFeet' | 'beastBlood' | 'brace' | 'drink' | 'deftHands' | 'howlMask' | 'resolve' | 'firstLight' | 'glide'
   // Beasts and stones.
   | 'bite' | 'howl' | 'gore' | 'toss' | 'antlers' | 'stamp' | 'claws' | 'pounce' | 'bearRoar'
   | 'slab' | 'pound' | 'rings' | 'hail' | 'gaze' | 'summon' | 'bump'
@@ -322,6 +322,17 @@ export const ARTS: Record<ArtId, Art> = {
   resolve: {
     name: '뚝심', text: '기절해도 쓸 수 있습니다. 몸을 묶은 것을 떨쳐 내고 보호막을 두릅니다.', cd: 24, aim: 'self', len: 0.05, move: 1, free: true, when: 'bound', tone: 'gold',
     steps: [[0, (w, b) => { off(b, 'stun', 'ice', 'air', 'root', 'slow', 'chill', 'weak', 'burn', 'bleed'); put(w, b, 'steady', 3); put(w, b, 'shield', 5, 26); fx(w, b, 'brace') }]],
+  },
+  firstLight: {
+    name: '첫 빛', text: '이마 위의 해가 활짝 타오릅니다. 둘레의 우리 편은 빛을 얻어 천천히 낫고, 상대는 눈이 부셔 휘청입니다.', cd: 26, aim: 'self', len: 0.6, use: [0, 6], when: 'hurt', tone: 'sun',
+    steps: [[0.2, (w, b) => {
+      fx(w, b, 'nova', { r: 7, el: 'sun' })
+      for (const q of w.players) if (!q.dead && Math.hypot(q.x - b.x, q.z - b.z) < 7 && (q === b || (isPerson(b) && !hostile(w, b, q)))) {
+        put(w, q, 'mend', 6, 7)
+        put(w, q, 'glow', 40)
+      }
+      disc(w, b, b.x, b.z, 7, 0.4, { kind: 'sun', slow: [0.45, 3], weak: [0.25, 4], stop: true, push: 0.8 })
+    }]],
   },
   glide: {
     name: '바람 타기', text: '망토로 바람을 받아 멀리 뛰어 건넙니다. 얕은 물과 낮은 턱은 문제가 되지 않습니다.', cd: 15, aim: 'spot', range: 8.5, len: 0.55, tone: 'wind',
@@ -631,7 +642,7 @@ const HAND: Partial<Record<ItemId, [ArtId, ArtId, ArtId]>> = {
 const FISTS: [ArtId, ArtId, ArtId] = ['jabs', 'kick', 'grit']
 const CALLS: Record<Element, ArtId> = { fire: 'firePillar', frost: 'iceField', storm: 'lightning', soul: 'soulWalk', star: 'meteor', moon: 'haze', sun: 'sunrise' }
 const WORN: Partial<Record<ItemId, ArtId>> = {
-  grass: 'hide', leather: 'lightFeet', fur: 'beastBlood', plate: 'brace', hat: 'drink', hood: 'deftHands', skull: 'howlMask', helm: 'resolve', cape: 'glide',
+  grass: 'hide', leather: 'lightFeet', fur: 'beastBlood', plate: 'brace', hat: 'drink', hood: 'deftHands', skull: 'howlMask', helm: 'resolve', crown: 'firstLight', cape: 'glide',
 }
 /** The arts a thing carries, for the hand three and for the rest one. */
 export function artsOf(s: Stack | null): ArtId[] {

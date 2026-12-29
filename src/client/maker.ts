@@ -10,29 +10,34 @@ import { TRUST, whaleOf } from '../sim/whale.ts'
 import { h, type Host } from './ui.ts'
 
 type Made = [ItemId, ...ItemId[]]
+const MOON = item('dyeMoon').dye!
 const TRIPS: [string, PlaceId[]][] = [
   [LANDS.home.name, ['shore', 'birch', 'lake', 'oak', 'pine', 'ruins', 'hill']],
   [LANDS.red.name, ['redShore', 'canyon', 'steppe', 'mesa', 'oasis', 'dune', 'ribs']],
   [LANDS.snow.name, ['snowShore', 'whaler', 'taiga', 'snow', 'spring', 'frozen', 'hall']],
   [LANDS.port.name, ['quay', 'ring', 'light', 'heath', 'islet']],
+  [LANDS.mist.name, ['mistShore', 'glow', 'dusk', 'stumps', 'hollow', 'pond', 'dawn']],
 ]
 const SKIES: [string, number | null][] = [['맑게', -0.6], ['궂게', 0.52], ['사납게', 1], ['저절로', null]]
 const CLOTHES: [string, ...Made[]][] = [
   ['가죽옷', ['leather', 'hideDeer', 'fiber'], ['cape', 'hideDeer', 'fiber']], ['털가죽 갑옷', ['fur', 'hideWolf', 'bone', 'fiber'], ['skull', 'hideWolf', 'bone', 'fiber']],
   ['눈밭 차림', ['fur', 'hideFrost', 'ivory', 'fiber'], ['hood', 'hideMammoth', 'fiber'], ['cape', 'hideMammoth', 'fiber']], ['사막 차림', ['leather', 'hideScorp', 'fiber'], ['hat', 'fiber'], ['cape', 'feather', 'fiber']],
   ['판금 갑옷', ['plate', 'iron', 'hideDeer', 'fiber'], ['helm', 'iron', 'hideDeer', 'fiber']], ['황금 갑옷', ['plate', 'gold', 'hideDeer', 'fiber'], ['helm', 'gold', 'hideDeer', 'fiber']], ['서리쇠 갑옷', ['plate', 'frostIron', 'hideSeal', 'fiber'], ['helm', 'frostIron', 'hideSeal', 'fiber']],
+  ['달빛 옷', ['leather', 'hideFox', 'fiber'], ['cape', 'hideFox', 'fiber'], ['crown', 'sunhorn', 'hideFox', 'fiber']],
 ]
 const ARMS: [string, ...Made[]][] = [
   ['쇠 검', ['sword', 'iron', 'oak', 'fiber']], ['수정 쌍검', ['twin', 'crystal', 'oak', 'fiber']], ['쇠 큰망치', ['hammer', 'iron', 'oak', 'fiber']], ['쇠 도끼', ['axe', 'iron', 'oak', 'fiber']], ['쇠 창', ['spear', 'iron', 'oak', 'fiber']], ['활', ['bow', 'oak', 'iron', 'fiber']], ['횃불', ['torch', 'oak', 'fiber']],
   ['독침 창', ['spear', 'sting', 'spruce', 'fiber']], ['얼음 도끼', ['axe', 'ice', 'spruce', 'fiber']], ['황금 검', ['sword', 'gold', 'oak', 'fiber']],
+  ['달수정 쌍검', ['twin', 'moonstone', 'moonwood', 'fiber']], ['해뿔 창', ['spear', 'sunhorn', 'heartwood', 'fiber']],
 ]
-const STAVES: [string, ...Made[]][] = [['불', ['staff', 'obsidian', 'oak', 'fiber']], ['서리', ['staff', 'crystal', 'oak', 'fiber']], ['벼락', ['staff', 'copper', 'oak', 'fiber']], ['넋', ['staff', 'bone', 'oak', 'fiber']], ['별', ['staff', 'star', 'oak', 'fiber']]]
+const STAVES: [string, ...Made[]][] = [['불', ['staff', 'obsidian', 'oak', 'fiber']], ['서리', ['staff', 'crystal', 'oak', 'fiber']], ['벼락', ['staff', 'copper', 'oak', 'fiber']], ['넋', ['staff', 'bone', 'oak', 'fiber']], ['별', ['staff', 'star', 'oak', 'fiber']], ['달', ['staff', 'moonstone', 'moonwood', 'fiber']], ['해', ['staff', 'sunhorn', 'heartwood', 'fiber']]]
 const HEAPS: [string, [ItemId, number][]][] = [
   ['집 지을 재료', [['oak', 60], ['birch', 40], ['stone', 60], ['fiber', 60]]],
   ['배 지을 재료', [['oak', 60], ['hideDeer', 12], ['fiber', 60], ['iron', 10]]],
   ['옷과 무기 재료', [['iron', 12], ['crystal', 8], ['bone', 8], ['hideDeer', 8], ['hideWolf', 8], ['oak', 12], ['fiber', 40], ['flowerRed', 6]]],
   ['밭과 씨앗', [['barley', 12], ['pumpkin', 6], ['berry', 8], ['flowerRed', 6], ['flowerBlue', 6], ['branch', 20], ['stone', 10]]],
   ['바다 건너 재료', [['spruce', 12], ['gold', 8], ['frostIron', 8], ['ice', 8], ['sulfur', 8], ['sandstone', 12], ['coral', 4], ['ivory', 4], ['sting', 4], ['firepot', 6]]],
+  ['안개 섬 재료', [['moonwood', 40], ['duskwood', 40], ['heartwood', 3], ['moonstone', 10], ['sunhorn', 3], ['hideFox', 6], ['glowcap', 6], ['nut', 6], ['flowerMoon', 6], ['dyeMoon', 2]]],
   ['물고기', [['carp', 4], ['bream', 4], ['tuna', 2]]],
 ]
 
@@ -45,11 +50,11 @@ export function maker(host: Host): HTMLElement {
     sound.tick()
   })
   // Dresses the player at once. What was worn goes into the bag.
-  const wear = ([n, ...list]: [string, ...Made[]]) => chip(n, () => {
+  const wear = ([n, ...list]: [string, ...Made[]], dye?: number) => chip(n, () => {
     for (const [id, ...parts] of list) {
       const slot = item(id).slot!
       w.takeOff(me, slot)
-      me.gear[slot] = { id, n: 1, make: { parts, q: 2, by: me.name } }
+      me.gear[slot] = { id, n: 1, make: { parts, q: 2, by: me.name, ...(dye !== undefined && id !== 'crown' && { dye }) } }
     }
     sound.pop()
   })
@@ -97,17 +102,21 @@ export function maker(host: Host): HTMLElement {
     row('만나기', chip('곰', () => {
       const b = w.animals.find((a) => a.sp === 'bear' && !a.owner)
       if (b) host.goto(b.x + 7, b.z + 5)
-    }), chip('섬지기', () => host.goto(w.keeper.x + Math.sin(w.keeper.dir + 1.2) * 5, w.keeper.z + Math.cos(w.keeper.dir + 1.2) * 5))),
+    }), ...([['불꼬리', 'fox'], ['등걸아비', 'lurker'], ['해뿔', 'hart']] as const).map(([n, sp]) => chip(n, () => {
+      const b = w.animals.find((a) => a.sp === sp && !a.owner)
+      if (b) host.goto(b.x + 8, b.z + 6)
+      else w.say(me, `${LANDS.mist.name}에 먼저 가 보세요`)
+    })), chip('섬지기', () => host.goto(w.keeper.x + Math.sin(w.keeper.dir + 1.2) * 5, w.keeper.z + Math.cos(w.keeper.dir + 1.2) * 5))),
     row('탈것', chip('길들인 큰뿔', () => {
       host.callMount()
       sound.pop()
     }), sail('뗏목', 'raft'), sail('돛배', 'sail'), sail('섬고래', 'whale')),
-    row('차림', ...CLOTHES.map(wear), chip('맨몸', () => {
+    row('차림', ...CLOTHES.map((c) => wear(c, c[0] === '달빛 옷' ? MOON : undefined)), chip('맨몸', () => {
       for (const g of ['body', 'head', 'back'] as GearSlot[]) me.gear[g] = null
       sound.pop()
     })),
-    row('무기', ...ARMS.map(wear)),
-    row('지팡이', ...STAVES.map(wear)),
+    row('무기', ...ARMS.map((c) => wear(c))),
+    row('지팡이', ...STAVES.map((c) => wear(c))),
     row('재료', ...HEAPS.map(heap), wear(['낚싯대', ['rod', 'birch', 'fiber']]), chip('체력과 포만 채우기', () => {
       me.hp = maxHp(me)
       Object.assign(me, { food: 100, warm: 0, cds: {} })

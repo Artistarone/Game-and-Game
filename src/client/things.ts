@@ -4,24 +4,25 @@
 import * as THREE from 'three'
 import { lerp, mulberry } from '../sim/rng.ts'
 import { item, type ItemId, type Stack } from '../sim/data.ts'
-import { wearOf, type Wear } from './body.ts'
+import { moonlit, wearOf, type Wear } from './body.ts'
 import { Figure, Shape, weightsOf } from './figure.ts'
 import { crest, gearBody, gearHead, gearPack } from './gear.ts'
 import { C, Geo, brushed, curve, lump, mix, planes, ramp, tufts, type V3 } from './geo.ts'
 import { barley, bowl, coins, fish, isFish, loaf, pearl, pumpkin, rodPicture } from './goods.ts'
 import { arrowGeo, BOW, toolGeo } from './tools.ts'
-import { bill, cactusPiece, datePiece, fin, snowberryPiece, ware } from './wares.ts'
+import { bill, cactusPiece, datePiece, fin, nutPiece, snowberryPiece, ware } from './wares.ts'
+import { cap } from './glades.ts'
 
 const TAU = Math.PI * 2
 const RED = C(0xb5322a)
 const CREAM = C(0xf3e4c6)
 
-const BARK: Partial<Record<ItemId, number>> = { birch: 0xddd2c4, oak: 0x7a4f40, pine: 0x9c573c, palm: 0xb07c56, spruce: 0x8a88ac }
+const BARK: Partial<Record<ItemId, number>> = { birch: 0xddd2c4, oak: 0x7a4f40, pine: 0x9c573c, palm: 0xb07c56, spruce: 0x8a88ac, moonwood: 0xc4baf0, duskwood: 0x6a3648 }
 /** What runs through each kind of ore, and what it runs through: rock, vein, shine, glow. */
 const ORES: Partial<Record<ItemId, [number, number, number, number]>> = { ore: [0x8f7a72, 0xe8854a, 0.85, 0], ironOre: [0x5d5570, 0xb9c0e4, 0.85, 0], goldOre: [0x9a5a48, 0xffcf45, 0.9, 0.12], frostOre: [0x5c5a8c, 0xbfeaff, 0.8, 0.3] }
 /** Bars: the metal, its lit edge, glow. */
 const BARS: Partial<Record<ItemId, [number, number, number]>> = { copper: [0xe08a4e, 0xffc991, 0], iron: [0x7a7698, 0xd8cfe4, 0], gold: [0xe9a326, 0xfff2a8, 0.05], frostIron: [0x7f9fd8, 0xecfaff, 0.14] }
-const HEART: Partial<Record<ItemId, number>> = { birch: 0xf2deb6, oak: 0xcf9a62, pine: 0xe5a868, palm: 0xe6c088, spruce: 0xeadfe8 }
+const HEART: Partial<Record<ItemId, number>> = { birch: 0xf2deb6, oak: 0xcf9a62, pine: 0xe5a868, palm: 0xe6c088, spruce: 0xeadfe8, moonwood: 0xb8d6ff, duskwood: 0xff7a56 }
 function log(g: Geo, id: ItemId, p: V3, len: number, r: number, ry: number, seed: number) {
   const bark = C(BARK[id]!)
   const heart = C(HEART[id]!)
@@ -39,9 +40,9 @@ function log(g: Geo, id: ItemId, p: V3, len: number, r: number, ry: number, seed
       const z = (k * len) / 2
       g.grid([ring(z, 1.0), ring(z + k * 0.004, 0.84), ring(z + k * 0.005, 0.56), ring(z + k * 0.005, 0.48), ring(z + k * 0.005, 0.2)], (i: number) => ramp(i === 0 ? mix(bark, heart, 0.35) : heart, [0.4, 0.62, 0.36, 0.56, 0.4][i]), { loop: true, cells: true, cap: [false, true], mid: [0, 0, 0] })
     }
-    if (id === 'birch') for (let i = 0; i < 9; i++) {
+    if (id === 'birch' || id === 'moonwood') for (let i = 0; i < 9; i++) {
       const a = i * 2.4
-      g.move(Math.sin(a) * r * 0.95, Math.cos(a) * r * 0.95, (((i * 0.37) % 1) - 0.5) * len * 0.8, () => g.box(0.07 + (i % 3) * 0.02, 0.014, 0.026, C(0x4a3a3e), 0.004, true), 0, 0, -a)
+      g.move(Math.sin(a) * r * 0.95, Math.cos(a) * r * 0.95, (((i * 0.37) % 1) - 0.5) * len * 0.8, () => g.box(0.07 + (i % 3) * 0.02, 0.014, 0.026, C(id === 'birch' ? 0x4a3a3e : 0x6a5cb0), 0.004, true), 0, 0, -a)
     }
   }, ry)
 }
@@ -67,8 +68,32 @@ function hide(g: Geo, id: ItemId) {
   const tone = [0.2, 0.34, 0.5, 0.72]
   const pale = fur ? mix(c, C(0xe9dccb), 0.45) : mix(c, C(0xfbe6bd), 0.5)
   g.grid([at(0.1, 0.115), at(0.4, 0.1), at(0.7, 0.075), at(0.9, 0.045), at(1, 0.012)], (i: number, k: number) => ramp(i === 3 ? pale : c, tone[i] + ((k * 7 + i * 3) % 5) * 0.035), { loop: true, cells: true, mid: [0, -2, 0], cap: [true, false] })
+  if (id === 'hideFox') brush(g)
   if (id === 'hideShark') fin(g)
   else if (!fur) for (const [x, z] of [[0.12, 0.12], [-0.13, 0.2], [-0.08, -0.12], [0.17, -0.16], [0.02, 0.3], [-0.2, -0.24], [0.2, 0.26]]) g.move(x, 0.105, z, () => g.box(0.045, 0.01, 0.045, C(id === 'hideSeal' ? 0x4f5a70 : 0xf6e4c2), 0.004, true), 0.7)
+}
+
+/** The brush of a fox, with an ember at its end. */
+function brush(g: Geo) {
+  const c = C(item('hideFox').color)
+  const at = (t: number): V3 => [0.02 + (1 - Math.cos(t * 1.9)) * 0.27, 0.06, -0.42 - Math.sin(t * 1.9) * 0.4]
+  const along = (t: number): V3 => {
+    const [a, b] = [at(t - 0.02), at(t + 0.02)]
+    return [(b[0] - a[0]) / 0.04, 0, (b[2] - a[2]) / 0.04]
+  }
+  g.loft(Array.from({ length: 9 }, (_, i) => ({ p: at(i / 8), r: [0.07, 0.1, 0.125, 0.14, 0.145, 0.135, 0.11, 0.07, 0.01][i] })), 7, (_x, _y, _z, nx, ny) => ramp(c, 0.4 + ny * 0.26 + nx * 0.12), { along: true, flat: true })
+  // Hair that stands away from it, and embers where it ends.
+  for (let i = 0; i < 26; i++) {
+    const t = 0.12 + (i / 26) * 0.86
+    const [p, d] = [at(t), along(t)]
+    const k = i % 2 ? 1 : -1
+    const l = Math.hypot(d[0], d[2])
+    const [ux, uz] = [d[0] / l, d[2] / l]
+    const w = [0.1, 0.13, 0.14, 0.12, 0.06][Math.min(4, Math.floor(t * 5))]
+    const hot = t > 0.68
+    const tip: V3 = [p[0] - uz * k * w * 1.25 + ux * 0.16, p[1] + 0.02, p[2] + ux * k * w * 1.25 + uz * 0.16]
+    g.finish(0, hot ? 0.55 : 0, () => g.strand([[p[0] - uz * k * w * 0.5, p[1] + 0.05, p[2] + ux * k * w * 0.5], [p[0] - uz * k * w * 1.05 + ux * 0.06, p[1] + 0.05, p[2] + ux * k * w * 1.05 + uz * 0.06], tip], 0.05, ramp(hot ? C(0xffb03c) : c, 0.36 + (i % 3) * 0.14), hot ? C(0xfff0b0) : mix(c, C(0xffd9a0), 0.4), { flat: 0.4, n: 3, up: [0, 1, 0], root: 0.7 }))
+  }
 }
 
 function flower(g: Geo, c: THREE.Color) {
@@ -92,11 +117,11 @@ function flower(g: Geo, c: THREE.Color) {
   }
 }
 
-function bottle(g: Geo, c: THREE.Color) {
+function bottle(g: Geo, c: THREE.Color, glow = 0) {
   const n = 8
   const ring = (r: number, y: number): V3[] => Array.from({ length: n }, (_, i) => [Math.sin((i / n) * TAU + 0.2) * r, y, Math.cos((i / n) * TAU + 0.2) * r])
   const glass = C(0xb9b3d6)
-  g.finish(0.5, 0.05, () => g.grid([ring(0.13, 0), ring(0.185, 0.045), ring(0.2, 0.2), ring(0.178, 0.262)], planes(c, 0.1), { loop: true, cap: [true, false] }))
+  g.finish(0.5, 0.05 + glow, () => g.grid([ring(0.13, 0), ring(0.185, 0.045), ring(0.2, 0.2), ring(0.178, 0.262)], planes(c, 0.1), { loop: true, cap: [true, false] }))
   g.finish(0.55, 0, () => g.grid([ring(0.178, 0.262), ring(0.1, 0.35), ring(0.07, 0.4), ring(0.07, 0.43), ring(0.092, 0.436), ring(0.092, 0.46)], planes(glass, 0.1), { loop: true, cap: [false, true] }))
   g.grid([ring(0.058, 0.455), ring(0.066, 0.55)], planes(C(0xc08a52), 0.1), { loop: true, cap: [false, true] })
   g.grid([ring(0.084, 0.375), ring(0.098, 0.38), ring(0.098, 0.4), ring(0.084, 0.405)], planes(RED, 0.1), { loop: true })
@@ -119,6 +144,8 @@ const FOOD: Partial<Record<ItemId, (g: Geo, p: V3, s: number) => void>> = {
     g.blob(p, 0.125 * s, planes(C(0x7a4c34), 0.24), { detail: 1, flat: true })
     g.blob([p[0], p[1] + 0.055 * s, p[2] + 0.05 * s], 0.088 * s, planes(C(0xf7efdf), 0.08), { detail: 1, flat: true })
   },
+  nut: nutPiece,
+  glowcap: (g, p, s) => g.move(p[0], p[1] - 0.12 * s, p[2], () => cap(g, 0, 0, 0.32 * s, mulberry(3), { wide: 0.56, lean: 0.04, sides: 7 })),
   meat: (g, p, s) => lumpAt(g, p, 0.13 * s, C(0xa85a38)),
   pumpkin: (g, p, s) => lumpAt(g, p, 0.125 * s, C(0xe8832c)),
   cactus: (g, p, s) => cactusPiece(g, [p[0], p[1] - 0.1 * s, p[2]], 0.34 * s, false),
@@ -154,9 +181,11 @@ function cloak(g: Geo, o: Wear) {
 function worn(o: Wear): THREE.BufferGeometry {
   const f = new Figure()
   const sh = new Shape(0.7)
-  if (o.id === 'pack') gearPack(f, sh, o)
-  else if (item(o.id).slot === 'head') gearHead(f, 0.7, o)
-  else gearBody(f, sh, weightsOf(0.7), o, false)
+  moonlit(f, o, () => {
+    if (o.id === 'pack') gearPack(f, sh, o)
+    else if (item(o.id).slot === 'head') gearHead(f, 0.7, o)
+    else gearBody(f, sh, weightsOf(0.7), o, false)
+  })
   const g = f.build()
   if (item(o.id).slot !== 'body') return g
   // Without the boots, so that the rest is large enough to tell apart.
@@ -208,7 +237,7 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
         g.loft([{ p: [x, y + 0.02, 0.1], r: 0.026 }, { p: [x + 0.15, y + 0.13, 0.25], r: 0.012 }], 5, planes(ramp(C(0x9a6c4c), k)), { along: true, flat: true })
       }
       break
-    case 'birch': case 'oak': case 'pine': case 'palm': case 'spruce':
+    case 'birch': case 'oak': case 'pine': case 'palm': case 'spruce': case 'moonwood': case 'duskwood':
       log(g, id, [-0.165, 0.15, 0], 0.86, 0.155, 0.04, 3)
       log(g, id, [0.16, 0.15, 0.03], 0.86, 0.155, -0.05, 5)
       log(g, id, [0, 0.42, -0.02], 0.86, 0.155, 0.02, 8)
@@ -269,7 +298,7 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
       for (const y of [0.29, 0.36]) g.grid([ring(0.08, y - 0.034), ring(0.104, y - 0.024), ring(0.104, y + 0.018), ring(0.08, y + 0.028)], planes(RED, 0.14), { loop: true })
       break
     }
-    case 'hideRabbit': case 'hideDeer': case 'hideBoar': case 'hideWolf': case 'hideMoose': case 'hideBear': case 'hideFrost': case 'hideSeal': case 'hideMammoth': case 'hideShark': hide(g, id); break
+    case 'hideRabbit': case 'hideDeer': case 'hideBoar': case 'hideWolf': case 'hideMoose': case 'hideBear': case 'hideFrost': case 'hideSeal': case 'hideMammoth': case 'hideShark': case 'hideFox': hide(g, id); break
     case 'berry':
       FOOD.berry!(g, [0, 0.14, 0], 2.4)
       for (const k of [-1, 1]) {
@@ -317,6 +346,7 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
     case 'rod': rodPicture(g, parts?.[0] ?? 'birch'); break
     case 'flowerRed': case 'flowerBlue': case 'flowerYellow': flower(g, c); break
     case 'dyeRed': case 'dyeBlue': case 'dyeYellow': case 'dyeWhite': case 'dyeInk': case 'dyeJade': bottle(g, C(item(id).dye!)); break
+    case 'dyeMoon': bottle(g, C(item(id).dye!), 0.45); break
     case 'bandage': {
       const ring = (x: number, r: number): V3[] => Array.from({ length: 10 }, (_, i) => [x, 0.21 + Math.cos((i / 10) * TAU) * r, Math.sin((i / 10) * TAU) * r])
       const linen = C(0xe2d6a4)
@@ -327,7 +357,7 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
       break
     }
     case 'cape': cloak(g, wearOf(s as Stack)!); break
-    case 'grass': case 'leather': case 'fur': case 'plate': case 'hat': case 'hood': case 'skull': case 'helm': case 'pack': return worn(wearOf(s as Stack)!)
+    case 'grass': case 'leather': case 'fur': case 'plate': case 'hat': case 'hood': case 'skull': case 'helm': case 'crown': case 'pack': return worn(wearOf(s as Stack)!)
     case 'bow': {
       const one = toolGeo({ id, n: 1, make: s.make })!
       const [, ty, tz] = BOW.tip
@@ -355,7 +385,7 @@ export function iconTurn(id: ItemId): [number, number, number] {
   if (id === 'bow') return [0.12, -Math.PI / 2 + 0.34, -Math.PI * 0.72]
   if (d.slot === 'hand') return id === 'twin' ? [0.1, -Math.PI / 2 + 0.3, -Math.PI / 2 - 0.1] : [0.12, -Math.PI / 2 + 0.34, -Math.PI * 0.75]
   if (d.slot === 'pack') return [0.24, Math.PI - 0.6, 0]
-  if (d.slot === 'head') return id === 'skull' ? [0.16, 0.5, 0] : [0.2, 0.62, 0]
+  if (d.slot === 'head') return id === 'crown' ? [0.16, 0.34, 0] : id === 'skull' ? [0.16, 0.5, 0] : [0.2, 0.62, 0]
   if (d.slot === 'back') return [0.05, 0.3, 0]
   if (d.slot) return [0.1, 0.36, 0]
   if (d.tags?.includes('hide')) return [1.08, 0.24, 0]
@@ -367,7 +397,10 @@ export function iconTurn(id: ItemId): [number, number, number] {
   if (id === 'sharkTooth' || id === 'coral') return [0.12, 0.25, 0]
   if (id === 'crab') return [0.75, 0.3, 0]
   if (id === 'firepot' || id === 'cactus' || id === 'date' || id === 'frostHeart') return [0.2, 0.35, 0]
-  if (id === 'crystal') return [0.2, 0.3, 0]
+  if (id === 'crystal' || id === 'moonstone' || id === 'heartwood') return [0.2, 0.3, 0]
+  if (id === 'sunhorn') return [0.06, 0.22, 0]
+  if (id === 'glowcap') return [-0.08, 0.3, 0]
+  if (id === 'nut') return [0.12, 0.1, 0]
   if (id === 'lock') return [0.12, 0.46, 0.08]
   if (id === 'wire') return [0.1, 0.2, -0.5]
   return [0.42, 0.62, 0]

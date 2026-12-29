@@ -5,6 +5,9 @@ import { lerp, mulberry } from '../sim/rng.ts'
 import type { ItemId } from '../sim/data.ts'
 import { C, Geo, brushed, curve, lump, mix, planes, ramp, type V3 } from './geo.ts'
 import { ringY } from './goods.ts'
+import { shard } from './flora.ts'
+import { smallSun } from './gear.ts'
+import { broadLeaf, cap } from './glades.ts'
 
 const TAU = Math.PI * 2
 const { sin, cos, PI, max } = Math
@@ -308,6 +311,87 @@ export const snowberryPiece = (g: Geo, p: V3, s: number) => g.finish(0.35, 0.3, 
   for (const [x, y, z, r] of [[0, 0, 0, 1], [0.1, 0.02, 0.05, 0.86], [-0.08, 0.05, 0.06, 0.9], [0.02, 0.11, 0, 0.82]]) g.blob([p[0] + x * s, p[1] + y * s, p[2] + z * s], 0.072 * s * r, lit(C(0x7fb6ff), 0.24), { detail: 1, flat: true })
 })
 
+// ------------------------------------------------------------------ from the island in the mist
+
+/** What was at the middle of a stump that walked: roots wound round something that has not gone out. */
+function heartKnot(g: Geo) {
+  const [dark, red] = [C(0x5c2740), C(0xd2563e)]
+  g.finish(0.1, 0.75, () => g.blob([0, 0.42, 0], [0.2, 0.3, 0.2], (_x, y, _z, nx, ny) => ramp(mix(C(0xf03a14), C(0xffa838), y * 1.1), 0.44 + ny * 0.24 + nx * 0.14), { detail: 1, flat: true }))
+  for (let k = 0; k < 6; k++) {
+    const a = (k / 6) * TAU
+    const at = (t: number, r: number, y: number): V3 => [sin(a + t) * r, y, cos(a + t) * r]
+    const p = curve([at(-0.5, 0.38, -0.02), at(0, 0.27, 0.13), at(0.7, 0.265, 0.4), at(1.35, 0.2, 0.68), at(2, 0.05, 0.9)], 10)
+    g.loft(p.map((q, i) => ({ p: q, r: 0.092 * (1 - (i / 10) * 0.7) })), 6, (_x, y, _z, nx, ny, nz) => ramp(mix(dark, red, 0.2 + y * 0.7), 0.44 + ny * 0.24 + nx * 0.14 + nz * 0.08), { along: true, flat: true })
+  }
+  // It is putting out leaves again.
+  for (const [a, L] of [[0.9, 0.36], [2.9, 0.3], [4.8, 0.24]]) broadLeaf(g, [0, 0.86, 0], a, L, 0.1, 0.16, 0.06, C(0x3a4ab4), C(0x7fd0ff))
+}
+
+/** Mist that has set, in blades. */
+function moonGlass(g: Geo) {
+  const r = mulberry(12)
+  const white = C(0xffffff)
+  g.finish(0.4, 0.5, () => {
+    for (const [x, z, rx, rz, L, q, c] of [[0, 0, 0.05, -0.1, 1, 0.16, 0xa08ff0], [0.2, 0.06, 0.16, -0.5, 0.62, 0.105, 0x8c9cf6], [-0.2, 0.05, 0.14, 0.46, 0.72, 0.115, 0xb890ee], [0.06, 0.2, 0.55, -0.16, 0.46, 0.095, 0x9a9cf8], [-0.1, -0.16, -0.4, 0.2, 0.56, 0.09, 0xa890f0]]) g.move(x, 0.06, z, () => shard(g, L, q, C(c), white, r), 0, rx, rz)
+  })
+  g.finish(0, 1.1, () => { for (const [x, z, L] of [[0.13, 0.24, 0.2], [-0.14, 0.25, 0.16], [0.28, 0.17, 0.15], [-0.3, 0.13, 0.17]]) g.move(x, 0.08, z, () => shard(g, L, 0.045, C(0x7f8cff), C(0xe0f2ff), r), 0, 0.5, -x * 1.6) })
+  lump(g, [0, 0.02, 0.05], 0.24, C(0x5a54b4), 5, 0.42, 14)
+}
+
+/** A horn that held up the sun. */
+function sunAntler(g: Geo) {
+  const gold = (_x: number, y: number, _z: number, nx: number, ny: number, nz: number) => ramp(mix(C(0xbd7626), C(0xfff2c0), Math.min(1, y * 0.88)), 0.46 + ny * 0.2 + nx * 0.14 + nz * 0.1)
+  const tine = (pts: V3[], r: number) => {
+    const p = curve(pts, 11)
+    g.loft(p.map((q, i) => ({ p: q, r: r * (1 - (i / 11) ** 1.4 * 0.86) })), 7, gold, { along: true, flat: true })
+  }
+  g.finish(0.5, 0.28, () => {
+    tine([[-0.3, 0, 0], [-0.3, 0.28, 0.02], [-0.1, 0.58, 0], [0.26, 0.76, -0.02], [0.44, 1.1, 0]], 0.09)
+    tine([[-0.3, 0.2, 0], [-0.48, 0.4, 0.03], [-0.47, 0.68, 0.04]], 0.056)
+    tine([[-0.2, 0.44, 0], [-0.3, 0.74, -0.02], [-0.2, 1.06, -0.02]], 0.056)
+    tine([[0.04, 0.65, 0], [-0.02, 0.92, 0.02], [0.1, 1.22, 0.02]], 0.052)
+  })
+  smallSun(g, [0.2, 0.36, 0.05], 0.2)
+}
+
+/** Three stones in their yellow skin. */
+export const nutPiece = (g: Geo, p: V3, s: number) => g.finish(0.35, 0, () => {
+  for (const [x, y, z, r] of [[0, 0.02, 0, 1], [0.13, -0.02, 0.05, 0.86], [-0.11, -0.01, 0.07, 0.9]]) g.blob([p[0] + x * s, p[1] + y * s, p[2] + z * s], [0.084 * s * r, 0.1 * s * r, 0.084 * s * r], (_x, _y, _z, nx, ny) => ramp(C(r === 1 ? 0xf2bc40 : 0xf6cf6a), 0.46 + ny * 0.26 + nx * 0.14), { detail: 1, flat: true })
+})
+/** The leaf of the yellow trees: a fan with a cut in the middle. */
+function fanLeaf(g: Geo, p: V3, a: number, s: number, tip: number, c: THREE.Color) {
+  const n = 8
+  const at = (i: number): V3 => {
+    const b = a + lerp(-0.86, 0.86, i / n)
+    const r = s * (i === n / 2 ? 0.62 : 1 - Math.abs(i - n / 2) * 0.02 + (i % 2) * 0.06)
+    return [p[0] + sin(b) * r, p[1] + cos(b) * r, p[2] + tip * r + (i % 2) * 0.03]
+  }
+  for (let i = 0; i < n; i++) g.leaf([p, at(i), at(i + 1)], [i % 2 ? 0.3 : -0.3, 0.4, 0.85], ramp(c, i % 2 ? 0.76 : 0.34))
+  g.loft([{ p: [p[0], p[1], p[2]], r: 0.014 }, { p: [p[0] - sin(a) * s * 0.7, p[1] - cos(a) * s * 0.55, p[2]], r: 0.016 }], 4, C(0xc99a2c), { along: true, flat: true })
+}
+function nuts(g: Geo) {
+  fanLeaf(g, [0.06, 0.4, -0.12], 0.56, 0.6, 0.1, C(0xf6cc3e))
+  fanLeaf(g, [-0.12, 0.36, -0.2], -0.74, 0.5, 0.05, C(0xb9c04a))
+  nutPiece(g, [0, 0.24, 0.06], 2.3)
+}
+
+/** The flower that opens at night, with its light in it. */
+function moonBloom(g: Geo) {
+  for (let i = 0; i < 4; i++) broadLeaf(g, [0, 0.03, 0], 0.5 + i * 1.6, 0.4, 0.1, 0.16, 0.08, C(0x1f5a78), C(0x62c4c8))
+  for (const [x, z, y, s] of [[0, 0, 0.66, 1.2], [0.23, 0.08, 0.45, 0.92], [-0.21, 0.1, 0.4, 0.86]]) {
+    g.loft(curve([[x * 0.2, 0, z * 0.2], [x * 0.7, y * 0.5, z * 0.7], [x, y, z]], 3).map((p) => ({ p, r: 0.017 })), 4, C(0x3a7c94), { along: true, flat: true })
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + x
+      const q = (r: number, w: number, up: number): V3 => [x + (sin(a) * r - cos(a) * w) * 0.18 * s, y + up * s, z + (cos(a) * r + sin(a) * w) * 0.18 * s]
+      g.finish(0.1, 0.42, () => {
+        g.face([q(0, 0, 0), q(0.6, 0.36, 0.06), q(1.1, 0, 0.055)], C(0xf0f4ff), [x, y - 1, z])
+        g.face([q(0, 0, 0), q(0.6, -0.36, 0.06), q(1.1, 0, 0.055)], C(0x9fb0ff), [x, y - 1, z])
+      })
+    }
+    g.finish(0, 1.3, () => g.blob([x, y + 0.035 * s, z], [0.05 * s, 0.045 * s, 0.05 * s], C(0xffe9a8), { detail: 0, flat: true }))
+  }
+}
+
 function treasure(g: Geo) {
   const c = C(0xe9cf98)
   // A sheet that has been rolled for years: both ends still curl.
@@ -386,6 +470,18 @@ export function ware(g: Geo, id: ItemId, parts?: ItemId[]): boolean {
         g.face([[0.03, 0.42, 0], [k * 0.16 + 0.03, 0.42, 0.14], [k * 0.3 + 0.03, 0.44, 0.08]], ramp(C(0x7fa3a4), 0.46), [0, -1, 0])
       }
       break
+    case 'heartwood': heartKnot(g); break
+    case 'moonstone': moonGlass(g); break
+    case 'sunhorn': sunAntler(g); break
+    case 'nut': nuts(g); break
+    case 'flowerMoon': moonBloom(g); break
+    case 'glowcap': {
+      const r = mulberry(5)
+      cap(g, 0.08, 0, 1, r, { wide: 0.52, lean: 0.05 })
+      cap(g, -0.36, 0.12, 0.56, r, { wide: 0.5, lean: 0.12 })
+      cap(g, 0.36, 0.26, 0.36, r, { wide: 0.5, lean: 0.1 })
+      break
+    }
     case 'chart': treasure(g); break
     case 'firepot': pot(g); break
     default: return false

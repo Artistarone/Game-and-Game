@@ -245,7 +245,7 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a)
 /** Each kind of light: how strong, its colour, how wide the glow round it is, and how far it reaches where that is not the usual. */
 const SHINE: Record<Light['kind'], [k: number, c: number, size: number, far?: number]> = {
   lamp: [13, 0xffc070, 1.9], fire: [20, 0xff9440, 3], furnace: [9, 0xff9440, 3], rune: [7, 0x6ff5dc, 1.5],
-  sun: [150, 0xffb668, 0, 34], moon: [15, 0x9fc4ff, 2.2, 15], glow: [9, 0xb8d8ff, 1.7], ember: [6, 0xff8a3a, 1.2, 9], gate: [24, 0x9c80ff, 0, 17],
+  sun: [108, 0xffb668, 0, 34], moon: [15, 0x9fc4ff, 2.2, 15], glow: [9, 0xb8d8ff, 1.7], ember: [6, 0xff8a3a, 1.2, 9], gate: [24, 0x9c80ff, 0, 17],
 }
 
 export class Fx {
@@ -406,7 +406,7 @@ export class Fx {
 
   // -------------------------------------------------------------- always going on
 
-  update(dt: number, focus: THREE.Vector3, radius: number, dark: number, lights: Light[], torch: THREE.Vector3 | null) {
+  update(dt: number, focus: THREE.Vector3, radius: number, dark: number, lights: Light[], torches: THREE.Vector3[]) {
     this.clock += dt
     const t = this.clock
     // Fires burn, smoke rises.
@@ -421,12 +421,12 @@ export class Fx {
       if (Math.random() < 0.18) this.add({ x: l.x + rnd(-0.1, 0.1), y: l.y, z: l.z, vy: rnd(1, 2), vx: rnd(-0.3, 0.5), vz: rnd(-0.3, 0.3), life: rnd(0.8, 1.7), size: 0.055, color: C(0xffb648), shape: SHAPE.dot, add: true, lit: true, drag: 0.4 })
       if (Math.random() < 0.13) this.add({ x: l.x, y: l.y + (big ? 0.7 : 1.7), z: l.z - (big ? 0 : 0.5), vy: rnd(0.5, 0.8), vx: 0.25, life: rnd(2, 3.4), size: 0.45, grow: 3.2, color: C(0xc9ccd0), a: 0.17, shape: SHAPE.puff, rise: 0.25 })
     }
-    if (torch && beat) {
+    if (beat) for (const torch of torches) {
       this.add({ x: torch.x, y: torch.y, z: torch.z, vy: rnd(0.6, 1.2), life: rnd(0.25, 0.42), size: rnd(0.22, 0.36), grow: 0.3, color: Math.random() < 0.4 ? C(0xffd257) : C(0xff7a2a), a: 0.9, shape: SHAPE.flame, add: true, lit: true, rise: 0.15 })
       if (Math.random() < 0.12) this.add({ x: torch.x, y: torch.y, z: torch.z, vy: rnd(0.8, 1.6), vx: rnd(-0.4, 0.4), life: 0.9, size: 0.05, color: C(0xffb648), shape: SHAPE.dot, add: true, lit: true })
     }
-    const all: { x: number; y: number; z: number; k: number; c: number; size: number; far?: number }[] = near.map((l) => ({ x: l.x, y: l.y, z: l.z, k: SHINE[l.kind][0] * (l.k ?? 1), c: SHINE[l.kind][1], size: SHINE[l.kind][2] * (l.k ?? 1), far: SHINE[l.kind][3] }))
-    if (torch) all.push({ x: torch.x, y: torch.y, z: torch.z, k: 17, c: 0xffa04a, size: 2.2 })
+    const all: { x: number; y: number; z: number; k: number; c: number; size: number; far?: number }[] = near.map((l) => ({ x: l.x, y: l.y, z: l.z, k: SHINE[l.kind][0] * (l.k ?? 1), c: SHINE[l.kind][1], size: SHINE[l.kind][2] * (l.k ?? 1) * (l.halo ?? 1), far: SHINE[l.kind][3] }))
+    for (const q of torches) all.push({ x: q.x, y: q.y, z: q.z, k: 17, c: 0xffa04a, size: 2.2 })
     all.sort((a, b) => Math.hypot(a.x - focus.x, a.z - focus.z) - Math.hypot(b.x - focus.x, b.z - focus.z))
     let lit = 0
     for (const f of [...this.flashes]) {

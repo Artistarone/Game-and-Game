@@ -6,7 +6,9 @@ import { ITEMS, item, type ItemId, type Stack } from '../sim/data.ts'
 import { crest } from './gear.ts'
 import { C, Geo, mix, ramp, type V3 } from './geo.ts'
 
-const WOODS: Partial<Record<ItemId, number>> = { branch: 0x8f6a48, birch: 0xeadcbc, oak: 0x9c6335, pine: 0xc4824e, palm: 0xbfa170, spruce: 0xc9c2dc }
+const WOODS: Partial<Record<ItemId, number>> = { branch: 0x8f6a48, birch: 0xeadcbc, oak: 0x9c6335, pine: 0xc4824e, palm: 0xbfa170, spruce: 0xc9c2dc, moonwood: 0xd4ccff, duskwood: 0xb04a3c, heartwood: 0xd8583c }
+/** Woods that still have some light in them. */
+const ALIVE: Partial<Record<ItemId, number>> = { moonwood: 0.1, heartwood: 0.42 }
 export const woodColor = (id: ItemId) => C(WOODS[id] ?? ITEMS[id].color)
 const CORD = C(0xcfc27c)
 
@@ -30,6 +32,8 @@ const FINISH: Partial<Record<ItemId, { body: number; edge: number; shine: number
   sharkTooth: { body: 0xb9b5c6, edge: 0xfbf7f0, shine: 0.55, glow: 0 },
   frostHeart: { body: 0x3fb0f0, edge: 0xd4fbff, shine: 0.3, glow: 1.5 },
   coral: { body: 0xd2435c, edge: 0xffb09c, shine: 0.2, glow: 0.2 },
+  moonstone: { body: 0x8d84f2, edge: 0xf4f0ff, shine: 0.35, glow: 0.8 },
+  sunhorn: { body: 0xf0a034, edge: 0xfff6d2, shine: 0.5, glow: 1 },
 }
 const finishOf = (id: ItemId) => {
   const f = FINISH[id]
@@ -43,12 +47,12 @@ const HIDE = C(0x6b3a30)
 function handle(g: Geo, id: ItemId, from: number, to: number, r = 0.021) {
   const c = id === 'birch' ? C(0xe9dcc4) : mix(woodColor(id), C(0x5a3040), 0.22)
   const rng = mulberry(id.length * 7 + 3)
-  const wob = id === 'branch' ? 0.013 : 0.004
+  const wob = id === 'branch' ? 0.013 : id === 'heartwood' ? 0.012 : 0.004
   const n = 6
-  g.loft(Array.from({ length: n }, (_, i) => {
+  g.finish(0, ALIVE[id] ?? 0, () => g.loft(Array.from({ length: n }, (_, i) => {
     const t = i / (n - 1)
     return { p: [(rng() - 0.5) * wob * 2, (rng() - 0.5) * wob * 2, from + (to - from) * t] as V3, r: r * (0.96 + 0.16 * t), c: ramp(c, 0.42 + (i % 2) * 0.14) }
-  }), 6, c, { along: true, flat: true })
+  }), 6, c, { along: true, flat: true }))
   g.move(0, 0, from - 0.004, () => g.blob([0, 0, 0], [r * 1.35, r * 1.35, r * 1.1], ramp(c, 0.36), { detail: 0, flat: true }))
 }
 /** Leather or cord wound round, as one thick faceted sleeve with grooves. */
@@ -165,9 +169,9 @@ function bow(g: Geo, id: ItemId, head: ItemId) {
 export const ROD_TIP: V3 = [0, 0.16, 1.72]
 /** Where the stone of a staff sits, and the light it gives. */
 export const STAFF_TIP = 0.98
-export const STAFF_LIGHT: Partial<Record<ItemId, number>> = { crystal: 0x6fd8ff, obsidian: 0xff7a2a, copper: 0xb58cff, bone: 0x7dffb0, star: 0xffc46a, coral: 0x8dffb4, frostHeart: 0x9fecff }
+export const STAFF_LIGHT: Partial<Record<ItemId, number>> = { crystal: 0x6fd8ff, obsidian: 0xff7a2a, copper: 0xb58cff, bone: 0x7dffb0, star: 0xffc46a, coral: 0x8dffb4, frostHeart: 0x9fecff, moonstone: 0xb8acff, sunhorn: 0xffcf7a }
 /** Stones whose own colour shows through the light they give. */
-const CLEAR = new Set<ItemId>(['crystal', 'star', 'frostHeart', 'coral'])
+const CLEAR = new Set<ItemId>(['crystal', 'star', 'frostHeart', 'coral', 'moonstone', 'sunhorn'])
 /** A long shaft that ends in two horns, with the stone hanging between them. */
 function staff(g: Geo, id: ItemId, handleId: ItemId) {
   const f = finishOf(id)

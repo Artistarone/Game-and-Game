@@ -23,6 +23,7 @@ import { Lines, type Angler } from './angle.ts'
 import { Bang } from './bang.ts'
 import { BeastView } from './beasts.ts'
 import { BoatView } from './boats.ts'
+import { moonDyed } from './body.ts'
 import { Crowd, onChair } from './crowd.ts'
 import { strokeOf } from './daily.ts'
 import { uFeet } from './decor.ts'
@@ -30,7 +31,7 @@ import { Door, pause, pulse, type Isle, type Way } from './door.ts'
 import { Fx, SHAPE } from './fx.ts'
 import { GateView } from './gates.ts'
 import { C } from './geo.ts'
-import { Ghost, HouseView } from './houses.ts'
+import { Ghost, HouseView, type Light } from './houses.ts'
 import { Icons } from './icons.ts'
 import { levelAt } from './level.ts'
 import { NodeView } from './nodes.ts'
@@ -2096,9 +2097,20 @@ class Game {
     decor.level.value = this.nodes.level.value = this.beasts.level.value = level
     this.fx.light.value.copy(st.waterLight)
     uFeet.value.set(spot.x, spot.z, 0)
-    let torch: THREE.Vector3 | null = null
-    if (man?.torch) torch = man.tip.getWorldPosition(new THREE.Vector3())
-    this.fx.update(dt, f, R, st.dark, [...this.houses.lights, ...this.boats.lights, ...this.beasts.lights, ...this.gates.lights], torch)
+    // Everybody who carries a flame, and everybody who shines without one.
+    const torches: THREE.Vector3[] = []
+    const shine: Light[] = []
+    if (man?.torch) torches.push(man.tip.getWorldPosition(new THREE.Vector3()))
+    if (this.playing) for (const q of w.players) {
+      const v = q === me ? man : Math.hypot(q.x - f.x, q.z - f.z) < R + 4 ? this.crowd.view(q.id) : null
+      if (!v || q.dead) continue
+      if (v.torch && q !== me && torches.length < 4) torches.push(v.tip.getWorldPosition(new THREE.Vector3()))
+      const [x, y, z] = v.group.position.toArray()
+      if (q.gear.head?.id === 'crown') shine.push({ x, y: y + 1.95, z, kind: 'lamp', k: 0.95, halo: 0.42, id: -3000 })
+      else if (q.auras.some((a) => a.k === 'glow')) shine.push({ x, y: y + 1, z, kind: 'glow', halo: 0, id: -3000 })
+      else if (moonDyed(q.gear.body) || moonDyed(q.gear.back)) shine.push({ x, y: y + 1, z, kind: 'glow', k: 0.45, halo: 0, id: -3000 })
+    }
+    this.fx.update(dt, f, R, st.dark, [...this.houses.lights, ...this.boats.lights, ...this.beasts.lights, ...this.gates.lights, ...shine], torches)
     // In a fight one has to see who is coming.
     this.over = lerp(this.over, p && (p.heat > 0 || this.foe) ? 6 : p?.aboard ? 3.4 : 2.4, 1 - Math.exp(-dt * 3))
     st.hole(new THREE.Vector3(spot.x, spot.y + 1, spot.z), this.playing ? 1.7 : 0.01, this.playing ? this.over : 0.01)
@@ -2110,7 +2122,7 @@ class Game {
       this.ui!.bars.update(dt, this.facing())
       this.sound.ambience(dt, {
         x: me.x, z: me.z, yaw: st.yaw, sea: Math.max(0, w.terrain.coastal(me.x, me.z) - 5), high: smoothstep(3, 9, me.y),
-        fall: Math.hypot(me.x - LAKE.x, me.z - (LAKE.z - LAKE.rz)), fire: Math.min(99, ...this.houses.lights.filter((l) => l.kind !== 'lamp').map((l) => Math.hypot(l.x - me.x, l.z - me.z))), dark: st.dark, indoors: this.houses.inside,
+        fall: Math.hypot(me.x - LAKE.x, me.z - (LAKE.z - LAKE.rz)), fire: Math.min(99, ...this.houses.lights.filter((l) => l.kind === 'fire' || l.kind === 'furnace').map((l) => Math.hypot(l.x - me.x, l.z - me.z))), dark: st.dark, indoors: this.houses.inside,
         fight: this.boss !== null ? 1.6 : me.dead > 0 ? 0 : me.heat > 0 && this.foe ? 0.8 : 0,
         land: w.terrain.over(me.x, me.z)?.id ?? null, sky: w.sky(me.x, me.z), gate: this.gates.far, boat: me.helm === 'sail' || boatOf(w, me)?.kind === 'sail' ? 1 : me.aboard === null || me.aboard === WHALE ? 0 : 0.5,
       })

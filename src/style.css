@@ -128,6 +128,8 @@ canvas:focus-visible { outline: none; }
 .art.storm { --a: #ab97f6; --b: #3e2b89; }
 .art.soul { --a: #74d6a5; --b: #1b5850; }
 .art.star { --a: #f3cf6b; --b: #6b3292; }
+.art.moon { --a: #bdb6ff; --b: #4a3a9c; }
+.art.sun { --a: #ffcf5a; --b: #c2561c; }
 .art .face { width: 74%; height: 74%; display: grid; pointer-events: none; filter: drop-shadow(0 1.5px 1px rgba(28, 12, 20, 0.55)); }
 .art svg { width: 100%; height: 100%; overflow: visible; }
 .glyph .f { fill: #fff4dc; }
@@ -285,8 +287,10 @@ canvas:focus-visible { outline: none; }
 .pin.dmg.storm { color: #d0c0ff; }
 .pin.dmg.soul { color: #9df3c4; }
 .pin.dmg.star { color: #ffe58a; }
+.pin.dmg.moon { color: #d3cbff; }
+.pin.dmg.sun { color: #ffd86a; }
 .pin.dmg.big { font-size: 31px; }
-.pin.dmg.big:not(.me, .fire, .frost, .storm, .soul, .star, .bleed) { color: #ffd04a; }
+.pin.dmg.big:not(.me, .fire, .frost, .storm, .soul, .star, .moon, .sun, .bleed) { color: #ffd04a; }
 .pin.dmg.dot { font-size: 15px; }
 .pin.dmg.far { font-size: 14px; opacity: 0.8; }
 .pin.dmg.me.me { color: #ff7a62; font-size: 23px; }
