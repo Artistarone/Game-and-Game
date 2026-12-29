@@ -3,7 +3,7 @@
 import { clamp, lerp, mulberry, polyDist, range, segDist, smoothstep, turn, type Rng } from './rng.ts'
 import { HALF, HUT, KEEPER_ROUTE, RUINS, SIZE, SPAWN, Terrain, WORLD, cellAt, type Biome, type LandId } from './terrain.ts'
 import { GROUND, WATER, type Land } from './land.ts'
-import { FIRST, makeNode, populate, strew, type Node } from './populate.ts'
+import { FIRST, landOf, makeNode, populate, strew, type Node } from './populate.ts'
 import { clear, findPath, type Ground } from './path.ts'
 import {
   CROPS, DISHES, DRIFT_NOTES, ITEMS, LOOT, NODES, NOTES, PIECES, RECIPES, SKILL_IDS, SPECIES, item, stackMax, statsOf, titleOf,
@@ -194,6 +194,36 @@ export interface Player {
   sow: ItemId | null
   /** People who live here on their own have one. */
   mind?: Mind
+  /** Those who play from somewhere else have one. */
+  led?: Led
+}
+/**
+ * Somebody whose feet are moved on another screen. There every step is taken at once, and here the body
+ * follows to where it is said to be. Only when the world itself moves it, by a blow or a boat, the word
+ * of the world counts, until it has been heard on the other side.
+ */
+export interface Led {
+  x: number
+  z: number
+  dir: number
+  /** On their way somewhere, so that they do not turn round to strike back. */
+  busy: boolean
+  /** How often the world has moved them, and how often they know of. */
+  hop: number
+  seen: number
+  /** Where the world has left them last. */
+  px: number
+  pz: number
+  /** Seconds they have been somewhere else than they say. */
+  off: number
+  /** Where the world would like them to walk, and how often it has asked. */
+  to: { x: number; z: number; n: number } | null
+}
+export const newLed = (p: { x: number; z: number; dir: number }): Led => ({ x: p.x, z: p.z, dir: p.dir, busy: false, hop: 1, seen: 0, px: p.x, pz: p.z, off: 0, to: null })
+/** What has changed since somebody last looked. */
+export interface Changes {
+  nodes: Set<number>
+  structs: Set<number>
 }
 
 /** Things that happened, for the client to show and sound. */
@@ -268,6 +298,8 @@ export type Ev =
   | { t: 'dug'; by: string; x: number; z: number }
   | { t: 'land'; id: LandId }
   | { t: 'dice'; by: string; who: string; mine: [number, number]; his: [number, number]; won: boolean; n: number }
+  | { t: 'came'; who: string; name: string; on: boolean }
+  | { t: 'meet'; by: string; who: string }
   | { t: 'bell'; x: number; z: number }
   | { t: 'news'; text: string }
 
@@ -345,6 +377,17 @@ export class World implements Ground {
   pirateBack = 0
   /** What two in the fighting ring have put down. */
   stake: { by: string; who: string; n: number } | null = null
+  /** People who play, but not right now. They are kept as they left. */
+  away: Player[] = []
+  /**
+   * On a visitor's screen this is only a likeness of a world that goes on elsewhere. It is drawn and walked
+   * about in like any other, but what comes of things is decided over there.
+   */
+  mirror = false
+  /** People of the island who are out of sight of a visitor. */
+  yonder: Player[] = []
+  /** Kept up to date for those who keep likenesses alive. */
+  changes: Changes | null = null
   /** Whom the red sail has told to stop, and until when there is time to answer. */
   parley: { who: string; from: number; until: number; last?: boolean } | null = null
   floors = new Map<string, Struct>()
@@ -439,10 +482,10 @@ export class World implements Ground {
     this.sown.set(l.id, { lay, last: FIRST(k) + nodes.length })
     for (const n of nodes) this.addNode(n)
     this.fix(l)
-    if (kept?.lay === lay) this.restore(kept)
+    if (kept && (this.mirror || kept.lay === lay)) this.restore(kept)
     // Where somebody has built nothing stands in the way.
     for (const s of this.structs.values()) if (Math.abs(s.x - l.ox) < HALF && Math.abs(s.z - l.oz) < HALF) this.trim(s)
-    settleLand(this, l)
+    if (!this.mirror) settleLand(this, l)
     this.emit({ t: 'land', id: l.id })
   }
   /** The same, at once, for whoever is suddenly there. */
@@ -455,8 +498,7 @@ export class World implements Ground {
     if (!l.ready) for (const _ of this.bear(l));
     this.up.add(l.id)
   }
-  private tickLands() {
-    const real = this.players.filter((p) => !p.mind)
+  private tickLands(real = this.players.filter((p) => !p.mind)) {
     this.up.clear()
     for (const l of this.terrain.lands) {
       let d = real.length || l !== this.terrain.home ? Infinity : 0
@@ -476,11 +518,8 @@ export class World implements Ground {
   tick(dt: number) {
     this.now += dt
     this.tickLands()
-    // Nights pass a little faster than days.
-    const h = this.hour
-    const pace = h > 20.5 || h < 4.8 ? 1.9 : 0.78
     const before = this.hour
-    this.days += (dt / DAY_SECONDS) * pace
+    this.days += (dt / DAY_SECONDS) * this.haste
     if (before < 5 && this.hour >= 5) {
       this.morning()
     }
@@ -493,11 +532,7 @@ export class World implements Ground {
       const n = this.nodes.get(id)
       if (!n) this.gone.delete(id)
       else if (n.back && this.days >= n.back && !this.players.some((p) => Math.hypot(p.x - n.x, p.z - n.z) < 1.2)) {
-        n.gone = false
-        n.hp = NODES[n.kind].hp
-        n.bare = 0
-        this.gone.delete(id)
-        this.block(n, 1)
+        this.comeBack(n)
         this.emit({ t: 'nodeBack', id })
       }
     }
@@ -514,6 +549,41 @@ export class World implements Ground {
     tickAnimals(this, dt)
     tickFight(this, dt)
     tickKeeper(this, dt)
+  }
+  /** On a visitor's screen: time goes by, and islands rise ahead of this one person. */
+  pass(p: Player | null, dt: number) {
+    this.now += dt
+    this.days += (dt / DAY_SECONDS) * this.haste
+    if (p) this.tickLands([p])
+  }
+  /** Nights pass a little faster than days. */
+  private get haste() {
+    const h = this.hour
+    return h > 20.5 || h < 4.8 ? 1.9 : 0.78
+  }
+  /** On a visitor's screen: what has become of one thing that grows, `0` if it is no more. */
+  turnOut(id: number, to: 0 | [back: number, bare: number] | Node) {
+    const n = this.nodes.get(id)
+    if (to === 0 || !Array.isArray(to)) {
+      if (n) this.dropNode(n)
+      if (to) this.addNode({ ...to })
+      else if (!n) this.keep(id)?.lost.push(id)
+      return
+    }
+    const [back, bare] = to
+    if (!n) return void this.keep(id)?.changed.push([id, back, bare])
+    if (back && !n.gone) {
+      this.block(n, -1)
+      n.gone = true
+      this.gone.add(id)
+    } else if (!back && n.gone) this.comeBack(n)
+    n.back = back || n.back
+    n.bare = bare
+  }
+  /** What is remembered of an island that has not risen yet. */
+  private keep(id: number): Kept | null {
+    const l = this.terrain.lands[landOf(id)]
+    return !l || l.ready ? null : (this.kept[l.id] ??= { lay: 0, changed: [], lost: [] })
   }
   /** Anyone who can be struck, by the word or number they are known by. */
   body(id: Ref): Body | undefined {
@@ -703,6 +773,7 @@ export class World implements Ground {
     return (Math.floor((x + HALF) / 4) + 512) * 4096 + Math.floor((z + HALF) / 4) + 512
   }
   addNode(n: Node) {
+    this.changes?.nodes.add(n.id)
     this.nodes.set(n.id, n)
     const k = this.cellKey(n.x, n.z)
     const list = this.nodeCells.get(k)
@@ -712,6 +783,7 @@ export class World implements Ground {
     else this.block(n, 1)
   }
   dropNode(n: Node) {
+    this.changes?.nodes.add(n.id)
     if (!n.gone) this.block(n, -1)
     this.nodes.delete(n.id)
     this.gone.delete(n.id)
@@ -741,7 +813,16 @@ export class World implements Ground {
         if (list) yield* list
       }
   }
+  private comeBack(n: Node) {
+    this.changes?.nodes.add(n.id)
+    n.gone = false
+    n.hp = NODES[n.kind].hp
+    n.bare = 0
+    this.gone.delete(n.id)
+    this.block(n, 1)
+  }
   private finishNode(n: Node, by: string, dir: number) {
+    this.changes?.nodes.add(n.id)
     n.gone = true
     this.block(n, -1)
     this.emit({ t: 'nodeGone', id: n.id, x: n.x, z: n.z, kind: n.kind, by, dir })
@@ -967,7 +1048,8 @@ export class World implements Ground {
     p.goal = null
     p.talking = null
     if (p.aboard !== null) return sailTo(this, p, x, z)
-    p.path = this.route(this.gait(p), p.x, p.z, x, z, 0.6, p.mind ? 7000 : undefined)
+    if (p.led) p.led.to = { x, z, n: (p.led.to?.n ?? 0) + 1 }
+    else p.path = this.route(this.gait(p), p.x, p.z, x, z, 0.6, p.mind ? 7000 : undefined)
     p.walk.left = -1
     if (!this.busy(p)) p.act = { k: 'idle' }
   }
@@ -1286,6 +1368,7 @@ export class World implements Ground {
     }
     if (p.food > 0 && this.now - p.hurtAt > 5 && Math.abs(p.warm) < 80) p.hp += dt * (p.food > 60 ? 1.4 : 0.7)
     p.hp = Math.min(p.hp, most)
+    if (p.led) this.heed(p, p.led, dt)
     if (bound(p)) {
       p.speed = 0
       if (p.aboard === null) p.y = lerp(p.y, this.feetY(p), clamp(dt * 18))
@@ -1299,28 +1382,21 @@ export class World implements Ground {
     } else p.next = null
 
     const a = p.act
-    const pace_ = pace(p) * (p.ride ? SPECIES[p.ride.sp].mount! : p.swim ? SWIM : RUN) * (Math.abs(p.warm) > 50 ? 0.86 : 1)
+    const pace_ = this.legs(p)
     let vx = 0
     let vz = 0
     let turned = false
+    /** Whether the feet are moved by whoever plays. */
+    let own = false
     if (a.k === 'roll') {
       a.t += dt
-      const v = 9.5 * (1 - (a.t / a.len) * 0.55)
-      vx = a.dx * v
-      vz = a.dz * v
+      const v = tumble(a)
+      if (p.led) [[vx, vz], own] = [this.trail(p, p.led, 12), true]
+      else [vx, vz] = [a.dx * v, a.dz * v]
       if (a.t >= a.len) p.act = { k: 'idle' }
     } else if (a.k === 'sleep') {
       a.t += dt
-      if (a.t >= a.len && !p.mind) {
-        const h = this.hour
-        const skip = h < 6 ? 6 - h : 30 - h
-        const crossed = h >= 5
-        this.days += skip / 24
-        if (crossed || h < 5) this.morning()
-        p.food = Math.max(12, p.food - 14)
-        p.hp = most
-        p.act = { k: 'wake', t: 0, len: 1.2 }
-      }
+      if (a.t >= a.len && !p.mind) this.slumber(p, a, dt)
     } else if (a.k === 'wake') {
       a.t += dt
       if (a.t >= a.len) {
@@ -1357,15 +1433,8 @@ export class World implements Ground {
         turned = true
       } else if (ARTS[a.art].move && a.t > 0) {
         const k = pace_ * ARTS[a.art].move!
-        if (p.aboard !== null) [vx, vz] = [0, 0]
-        else if (p.input.x || p.input.z) [vx, vz] = [p.input.x * k, p.input.z * k]
-        else if (p.path) [vx, vz] = this.follow(p, k, dt)
-        else if (p.goal && 'hit' in p.goal && p.goal.hit) {
-          // Goes along with whoever it is meant for.
-          const q = this.body(p.goal.id)
-          const d = q ? Math.hypot(q.x - p.x, q.z - p.z) : 0
-          if (q && d > 1.5) [vx, vz] = [((q.x - p.x) / d) * k, ((q.z - p.z) / d) * k]
-        }
+        if (p.led && p.aboard === null) [[vx, vz], own] = [this.trail(p, p.led, k * 1.5), true]
+        else [vx, vz] = this.amble(p, k, dt)
       }
     }
 
@@ -1380,12 +1449,14 @@ export class World implements Ground {
       return
     }
     if (p.act.k === 'idle' || p.act.k === 'eat') {
-      if (p.input.x || p.input.z) {
+      own = !!p.led
+      if (p.led && !p.goal) [vx, vz] = this.trail(p, p.led, pace_ * 1.5)
+      else if (p.input.x || p.input.z) {
         vx = p.input.x * pace_
         vz = p.input.z * pace_
       } else if (p.goal) [vx, vz] = this.pursue(p, dt, pace_)
       else if (p.path) [vx, vz] = this.follow(p, pace_, dt)
-      else if (!p.mind && !p.swim && p.heat > 0 && this.now - p.hurtAt < 4) {
+      if (!p.mind && !p.goal && !p.swim && p.heat > 0 && this.now - p.hurtAt < 4 && !(p.led ? p.led.busy : p.input.x || p.input.z || p.path)) {
         // Whoever stands there being struck strikes back.
         const foe = this.nearFoe(p, p.x, p.z, 4.5, (b) => (isPerson(b) ? b.mind?.foe : b.foe) === p.id)
         if (foe) p.goal = aimAt(foe)
@@ -1393,19 +1464,44 @@ export class World implements Ground {
       if (p.arm && !(p.goal && (p.goal.t === 'node' || p.goal.t === 'struct')) && ((p.armWait += dt) > 1.6 || p.heat > 0)) this.rearm(p)
       if (p.goal?.t === 'node') p.armWait = 0
     }
-    const moving = Math.hypot(vx, vz)
-    if (moving > 0.01) {
-      const wade = p.swim ? 1 : 1 - 0.45 * clamp(this.wet(p.x, p.z) / 0.6)
+    this.go(p, vx, vz, dt, a.k !== 'roll' && !turned, !!p.led && own)
+    if (p.led && own) {
+      p.led.px = p.x
+      p.led.pz = p.z
+      if (p.led.hop === p.led.seen && (p.act.k === 'idle' || p.act.k === 'eat' || p.act.k === 'roll')) p.dir = p.led.dir
+    }
+  }
+  /** Metres per second at a run, in the saddle or in the water. */
+  private legs(p: Player): number {
+    return pace(p) * (p.ride ? SPECIES[p.ride.sp].mount! : p.swim ? SWIM : RUN) * (Math.abs(p.warm) > 50 ? 0.86 : 1)
+  }
+  /** Walks on in the middle of an art that leaves the feet free. */
+  private amble(p: Player, k: number, dt: number): [number, number] {
+    if (p.aboard !== null) return [0, 0]
+    if (p.input.x || p.input.z) return [p.input.x * k, p.input.z * k]
+    if (p.path) return this.follow(p, k, dt)
+    if (p.goal && 'hit' in p.goal && p.goal.hit) {
+      // Goes along with whoever it is meant for.
+      const q = this.body(p.goal.id)
+      const d = q ? Math.hypot(q.x - p.x, q.z - p.z) : 0
+      if (q && d > 1.5) return [((q.x - p.x) / d) * k, ((q.z - p.z) / d) * k]
+    }
+    return [0, 0]
+  }
+  /** Moves the body, turns it the way it goes and sets its feet on the ground. `loose`: the wading has been done already. */
+  private go(p: Player, vx: number, vz: number, dt: number, face: boolean, loose = false) {
+    if (Math.hypot(vx, vz) > 0.01) {
+      const wade = p.swim || loose ? 1 : 1 - 0.45 * clamp(this.wet(p.x, p.z) / 0.6)
       const [ox, oz] = [p.x, p.z]
       const went = this.slide(p, vx * dt * wade, vz * dt * wade, p.ride ? 0.45 : 0.3, this.gait(p))
       p.speed = lerp(p.speed, dt > 0 ? went / dt : 0, p.ride ? 0.12 : 0.4)
-      if (a.k !== 'roll' && !turned) {
+      if (face) {
         const to = Math.atan2(vx, vz)
         // An animal turns in an arc, a person on the spot.
         p.dir = p.ride ? p.dir + clamp(turn(p.dir, to), -9 * dt, 9 * dt) : to
       }
       // Nobody rides into a house.
-      if (p.ride && this.roofs.has(tileKey(tileOf(p.x), tileOf(p.z)))) {
+      if (!this.mirror && p.ride && this.roofs.has(tileKey(tileOf(p.x), tileOf(p.z)))) {
         const [ix, iz] = [p.x, p.z]
         p.x = ox
         p.z = oz
@@ -1416,6 +1512,80 @@ export class World implements Ground {
     } else p.speed = lerp(p.speed, 0, p.ride ? 0.16 : 0.5)
     p.y = lerp(p.y, this.feetY(p), clamp(dt * (p.swim ? 7 : 18)))
     if (p.ride) Object.assign(p.ride, { x: p.x, z: p.z, dir: p.dir, speed: p.speed, st: p.speed > 0.3 ? 'walk' : 'idle', hurt: 0 })
+  }
+
+  // Feet that are moved on another screen --------------------------------
+
+  /** Notices when the world has moved such a body, and when it is not where it is said to be. */
+  private heed(p: Player, q: Led, dt: number) {
+    if (Math.hypot(p.x - q.px, p.z - q.pz) > 0.004) q.hop++
+    q.px = p.x
+    q.pz = p.z
+    // Until they have heard of it, what they say is about somewhere else.
+    if (q.hop !== q.seen) {
+      Object.assign(q, { x: p.x, z: p.z, off: 0 })
+      return
+    }
+    const d = Math.hypot(q.x - p.x, q.z - p.z)
+    q.off = d > 1.4 ? q.off + dt : 0
+    if (q.off < 1.2 && d < 12) return
+    q.hop++
+    q.off = 0
+  }
+  /** After them, at no more than so many metres per second. */
+  private trail(p: Player, q: Led, most: number): [number, number] {
+    const [dx, dz] = [q.x - p.x, q.z - p.z]
+    const d = Math.hypot(dx, dz)
+    if (q.hop !== q.seen || d < 0.02) return [0, 0]
+    const v = Math.min(most, d / 0.1)
+    return [(dx / d) * v, (dz / d) * v]
+  }
+  /** On a visitor's screen: their own feet move at once, the way the world will move them a moment later. */
+  tread(p: Player, dt: number) {
+    p.swim = p.aboard === null && !p.dead && this.terrain.deep(p.x, p.z) && !this.floorAt(p.x, p.z)
+    if (p.aboard !== null || p.dead > 0) {
+      p.speed = 0
+      return
+    }
+    const a = p.act
+    let v: [number, number] = [0, 0]
+    if (a.k === 'roll') {
+      a.t += dt
+      v = [a.dx * tumble(a), a.dz * tumble(a)]
+      if (a.t >= a.len) p.act = { k: 'idle' }
+    } else if (!bound(p)) {
+      const k = this.legs(p)
+      if (a.k === 'cast' && ARTS[a.art].move && a.t > 0) v = this.amble(p, k * ARTS[a.art].move!, dt)
+      else if (a.k === 'idle' || a.k === 'eat') {
+        if (p.input.x || p.input.z) v = [p.input.x * k, p.input.z * k]
+        else if (p.goal) v = this.pursue(p, dt, k)
+        else if (p.path) v = this.follow(p, k, dt)
+      }
+    }
+    this.go(p, ...v, dt, a.k !== 'roll')
+    this.look(p)
+  }
+
+  /** The night is only skipped when nobody is left awake. Until then one lies there and rests. */
+  private slumber(p: Player, a: Extract<Act, { k: 'sleep' }>, dt: number) {
+    const real = this.players.filter((q) => !q.mind)
+    const h = this.hour
+    if (real.some((q) => q.act.k !== 'sleep' || q.act.t < q.act.len)) {
+      p.hp = Math.min(maxHp(p), p.hp + dt * 3)
+      if (a.t > a.len + 45 || (a.t > a.len + 4 && h > 6 && h < 18.5 && p.hp > maxHp(p) - 1)) this.rise(p)
+      return
+    }
+    this.days += (h < 6 ? 6 - h : 30 - h) / 24
+    this.morning()
+    for (const q of real) {
+      q.food = Math.max(12, q.food - 14)
+      q.hp = maxHp(q)
+      this.rise(q)
+    }
+  }
+  /** Gets up from a bed. */
+  rise(p: Player) {
+    if (p.act.k === 'sleep') p.act = { k: 'wake', t: 0, len: 1.2 }
   }
 
   /** Height of the soles: on the ground, or hanging in the water. */
@@ -1549,52 +1719,47 @@ export class World implements Ground {
     return [0, 0]
   }
 
+  /** Where whatever is after lies, and how close one has to come to lay hands on it. */
+  private within(p: Player, g: Target): [x: number, z: number, reach: number] | null {
+    if (g.t === 'node') {
+      const n = this.nodes.get(g.id)
+      return !n || n.gone ? null : [n.x, n.z, NODES[n.kind].solid ? NODES[n.kind].solid * n.s + 0.85 : NODES[n.kind].afloat ? 1.6 : 0.95]
+    }
+    if (g.t === 'animal' || g.t === 'person') {
+      const n = this.body(g.id)
+      if (!n || n.hp <= 0 || (isPerson(n) ? n.dead > 0 : n.under === DEEP)) return null
+      let reach = g.hit ? girth(n) + reachOf(p) * 0.85 : girth(n) + 1.3
+      if (g.hit && far(p.gear.hand)) {
+        reach = reachOf(p)
+        if (Math.hypot(n.x - p.x, n.z - p.z) < reach && (this.walled(p.x, p.z, n.x, n.z) || !this.clearShot(p, n))) reach = 1.5
+      }
+      return [n.x, n.z, reach]
+    }
+    if (g.t === 'struct' || g.t === 'pile') {
+      const s = (g.t === 'pile' ? this.piles : this.structs).get(g.id)
+      return s ? [s.x, s.z, g.t === 'struct' || p.swim ? 1.5 : 1.1] : null
+    }
+    if (g.t === 'boat') {
+      const b = this.boats.get(g.id)
+      return b ? [...nearSide(b, p.x, p.z), 3.4] : null
+    }
+    return [this.keeper.x, this.keeper.z, 3.4]
+  }
   /** Walks up to whatever was asked for and starts on it. */
   private pursue(p: Player, dt: number, pace: number): [number, number] {
     const g = p.goal!
-    let tx = 0
-    let tz = 0
-    let reach = 1
-    if (g.t === 'node') {
-      const n = this.nodes.get(g.id)
-      if (!n || n.gone) return this.forget(p)
-      ;[tx, tz] = [n.x, n.z]
-      reach = NODES[n.kind].solid ? NODES[n.kind].solid * n.s + 0.85 : NODES[n.kind].afloat ? 1.6 : 0.95
-    } else if (g.t === 'animal' || g.t === 'person') {
-      const n = this.body(g.id)
-      if (!n || n.hp <= 0 || (isPerson(n) ? n.dead > 0 : n.under === DEEP)) return this.forget(p)
-      ;[tx, tz] = [n.x, n.z]
-      reach = g.hit ? girth(n) + reachOf(p) * 0.85 : girth(n) + 1.3
-      if (g.hit && far(p.gear.hand)) {
-        reach = reachOf(p)
-        if (Math.hypot(tx - p.x, tz - p.z) < reach && (this.walled(p.x, p.z, tx, tz) || !this.clearShot(p, n))) reach = 1.5
-      }
-    } else if (g.t === 'struct') {
-      const s = this.structs.get(g.id)
-      if (!s) return this.forget(p)
-      ;[tx, tz] = [s.x, s.z]
-      reach = 1.5
-    } else if (g.t === 'pile') {
-      const s = this.piles.get(g.id)
-      if (!s) return this.forget(p)
-      ;[tx, tz] = [s.x, s.z]
-      reach = p.swim ? 1.5 : 1.1
-    } else if (g.t === 'boat') {
-      const b = this.boats.get(g.id)
-      if (!b) return this.forget(p)
-      ;[tx, tz] = nearSide(b, p.x, p.z)
-      reach = 3.4
-    } else {
-      ;[tx, tz] = [this.keeper.x, this.keeper.z]
-      reach = 3.4
-    }
+    const at = this.within(p, g)
+    if (!at) return this.forget(p)
+    const [tx, tz, reach] = at
     const d = Math.hypot(tx - p.x, tz - p.z)
-    if (d <= reach) {
+    // Between two screens there is always a little play. A visitor goes a hand closer and waits for word.
+    if (d <= reach + (p.led ? 0.45 : this.mirror ? -0.15 : 0)) {
       p.path = null
       p.dir = Math.atan2(tx - p.x, tz - p.z)
-      this.arrive(p, g)
+      if (!this.mirror) this.arrive(p, g)
       return [0, 0]
     }
+    if (p.led) return this.trail(p, p.led, pace * 1.5)
     p.repath -= dt
     if (!p.path || ((g.t === 'animal' || g.t === 'person') && p.repath <= 0)) {
       p.repath = 0.35
@@ -1740,6 +1905,7 @@ export class World implements Ground {
       const skill = p.skills[d.skill]
       if (a.tool === 'hand' && d.tool) {
         n.bare++
+        this.changes?.nodes.add(n.id)
         const b = d.bare!
         this.give(p, { id: b.id, n: Math.round(range(this.rng, b.n[0], b.n[1])) })
         this.gain(p, 'forage', 0.5)
@@ -2100,6 +2266,7 @@ export class World implements Ground {
     return null
   }
   addStruct(s: Struct) {
+    this.changes?.structs.add(s.id)
     this.structs.set(s.id, s)
     const layer = PIECES[s.piece].layer
     if (layer === 'floor') {
@@ -2154,7 +2321,8 @@ export class World implements Ground {
     this.remove(s, p)
     return null
   }
-  private remove(s: Struct, p: Player | null) {
+  remove(s: Struct, p: Player | null) {
+    this.changes?.structs.add(s.id)
     this.structs.delete(s.id)
     const layer = PIECES[s.piece].layer
     if (layer === 'floor') {
@@ -2287,7 +2455,7 @@ export class World implements Ground {
       structs: [...this.structs.values()].map((s) => ({ ...s, born: -99 })), piles: [...this.piles.values()],
       animals: this.animals.filter((a) => a.sp !== 'sprite' && a.sp !== 'shark').map((a) => ({ ...a, foe: null, prey: null, st: 'idle' as const, t: 1, cast: null, auras: [], cds: {} })),
       keeper: this.keeper, stoneBack: this.stoneBack, camp: this.camp, village: this.village, raidDay: this.raidDay, plot: this.plot, tales: this.tales,
-      players: this.players.filter((p) => !p.mind).map(resting),
+      players: [...this.players.filter((p) => !p.mind), ...this.away].map(resting),
       folk: [...this.players.filter((p) => p.mind && p.band !== 'pirate'), ...this.resting].map(resting),
     }
   }
@@ -2331,7 +2499,9 @@ export class World implements Ground {
       const ride = p.ride && p.ride.sp in SPECIES ? { ...p.ride, auras: [], cds: {}, cast: null } : null
       const q: Player = { ...p, ...FRESH(), band: p.band ?? 'free', max: p.max ?? 100, skills, gear, bag: bag(p.bag, Math.max(p.bag.length, BAG_SLOTS)), seen, saw, sailed, aboard, warm: p.warm ?? 0, crosses: p.crosses ?? [], been: (p.been ?? []).filter((k) => k in PLACES), ride, deeds: { ...DEEDS(), ...p.deeds } }
       if (q.mind) q.mind = { ...MIND(), ...q.mind }
-      ;(q.mind && q.mind.back > w.days ? w.resting : w.players).push(q)
+      // Whoever came to visit is not here before they knock again.
+      if (!q.mind && q.id !== 'me') q.aboard = null
+      ;(q.mind ? (q.mind.back > w.days ? w.resting : w.players) : q.id === 'me' ? w.players : w.away).push(q)
     }
     for (const p of w.players) if (!p.mind) w.arriveAt(p.x, p.z)
     // Everyone aboard has a place there, and no place is kept for somebody who is gone.
@@ -2346,6 +2516,8 @@ export class World implements Ground {
   }
 }
 
+/** How fast a roll goes at a moment. */
+const tumble = (a: { t: number; len: number }) => 9.5 * (1 - (a.t / a.len) * 0.55)
 /** Tells one way of strewing an island from another. */
 function layOf(nodes: Node[]): number {
   let lay = nodes.length
@@ -2354,7 +2526,7 @@ function layOf(nodes: Node[]): number {
 }
 /** A person as they are put away: standing still, with nothing going on. */
 const resting = (p: Player) => ({
-  ...p, ...FRESH(), band: p.band, act: { k: 'idle' as const }, goal: null, path: null, input: { x: 0, z: 0 }, dead: 0, hp: p.dead ? 70 : p.hp, hurtAt: -99, seen: p.mind ? '' : [...p.seen].join(''), sailed: p.mind || !p.sailed.includes(1) ? '' : [...p.sailed].join(''), saw: Object.fromEntries(Object.entries(p.saw).map(([k, v]) => [k, [...v!].join('')])),
+  ...p, ...FRESH(), led: undefined, band: p.band, act: { k: 'idle' as const }, goal: null, path: null, input: { x: 0, z: 0 }, dead: 0, hp: p.dead ? 70 : p.hp, hurtAt: -99, seen: p.mind ? '' : [...p.seen].join(''), sailed: p.mind || !p.sailed.includes(1) ? '' : [...p.sailed].join(''), saw: Object.fromEntries(Object.entries(p.saw).map(([k, v]) => [k, [...v!].join('')])),
   ...(p.mind ? { mind: { ...p.mind, foe: null, st: 'idle' as const, wait: 0, hunt: null, held: null, flee: null, home: p.mind.base ?? p.mind.home, base: undefined, step: null } } : {}),
 })
 /** Korean particles depend on whether the last syllable is closed. */

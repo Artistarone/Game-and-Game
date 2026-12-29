@@ -179,6 +179,8 @@ const CLEAR: Partial<Record<LandId, [{ x: number; z: number }, number][]>> = {
 }
 /** Numbers of the things on the k-th island begin here. */
 export const FIRST = (k: number) => k * 10_000_000
+/** Which island something with this number was strewn on. */
+export const landOf = (id: number) => Math.floor(id / 10_000_000)
 /** What grows on an island across the sea. Places in the answer count from the middle of the world. */
 export function strew(l: Land, k: number): Node[] {
   const rng = mulberry(l.seed * 9973 + 5)
