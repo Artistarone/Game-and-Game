@@ -3,7 +3,7 @@
 import * as THREE from 'three'
 import { summonMount } from '../sim/animals.ts'
 import { ARTS, artAt } from '../sim/arts.ts'
-import { hostile, isPerson, maxHp, SLOTS, type Body, type Ref, type Slot } from '../sim/fight.ts'
+import { begin, hostile, isPerson, maxHp, SLOTS, type Body, type Ref, type Slot } from '../sim/fight.ts'
 import { clamp, lerp, smoothstep } from '../sim/rng.ts'
 import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type NodeKind } from '../sim/data.ts'
 import { LAKE, SPAWN } from '../sim/terrain.ts'
@@ -90,6 +90,7 @@ class Game {
   private boss: Ref | null = null
   /** Seconds the picture still holds its breath after a heavy blow. */
   private stall = 0
+  private readonly tipAt = new THREE.Vector3()
   private steps = 0
   private zoomIn = 0
   private titleYaw = 0
@@ -687,7 +688,7 @@ class Game {
     }
     if (f.target.t === 'pile') {
       const p = w.piles.get(f.target.id)
-      return p ? [p.kind === 'grave' ? (p.owner === me!.id ? '두고 온 가방' : '누군가의 가방') : '내려놓은 물건', '줍기'] : null
+      return p ? [p.kind === 'grave' ? (p.owner === me!.id ? '두고 온 가방' : '떨어뜨린 짐') : '내려놓은 물건', '줍기'] : null
     }
     if (f.target.t !== 'struct') return ['섬지기', '']
     const s = w.structs.get(f.target.id)
@@ -1132,7 +1133,7 @@ class Game {
       this.bang.update(dt, f, R, (by) => {
         const b = w.body(by)
         return by === me.id || (!!b && !hostile(w, b, me))
-      }, (b) => b.auras.some((a) => a.k === 'hidden') && b !== me)
+      }, (b) => b.auras.some((a) => a.k === 'hidden') && b !== me, (b) => (b === me ? man : isPerson(b) ? this.crowd.view(b.id) : null)?.tip.getWorldPosition(this.tipAt) ?? null)
       if (this.bang.shake > 0) {
         st.shake = Math.max(st.shake, this.bang.shake)
         this.bang.shake = 0
@@ -1187,7 +1188,7 @@ class Game {
     }
     for (const q of w.animals) {
       const max = maxHp(q)
-      if ((q.hp < max - 0.5 && this.clock - (this.hurtOf.get(q.id) ?? -99) < 8) || (q.foe === me.id && !SPECIES[q.sp].boss)) pins.hold(`a${q.id}`, q.owner === me.id ? 'life own' : 'life', q.x, w.groundY(q.x, q.z) + SPECIES[q.sp].tall + 0.45, q.z, '', q.hp / max)
+      if (!SPECIES[q.sp].boss && ((q.hp < max - 0.5 && this.clock - (this.hurtOf.get(q.id) ?? -99) < 8) || q.foe === me.id)) pins.hold(`a${q.id}`, q.owner === me.id ? 'life own' : 'life', q.x, w.groundY(q.x, q.z) + SPECIES[q.sp].tall + 0.45, q.z, '', q.hp / max)
     }
     for (const q of w.players) {
       if (q === me || !this.crowd.view(q.id) || q.dead) continue
@@ -1226,7 +1227,8 @@ async function start(from: Next) {
   const g = new Game(w, settings, from)
   hot?.snapshot?.(() => g.hand())
   await g.build()
-  Object.assign(window, { game: g, ready: true })
+  // For tools/play.mjs, which looks at the game from outside.
+  Object.assign(window, { game: g, begin, ready: true })
 }
 
 /** Where this page is shown, a newer version can take over from the open one without losing the player's place. */

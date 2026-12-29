@@ -61,7 +61,7 @@ export class Pins {
     if (this.floating.length > 24) this.floating.shift()!.el.remove()
     const el = h('div', { class: `pin ${cls}` }, text)
     this.root.append(el)
-    this.floating.push({ el, x, y, z, t: 0, life, rise, side: (Math.random() - 0.5) * 0.5 })
+    this.floating.push({ el, x, y, z, t: 0, life, rise, side: (Math.random() - 0.5) * 1.1 })
   }
   end(dt: number) {
     for (const [k, p] of this.held) if (!p.used) {

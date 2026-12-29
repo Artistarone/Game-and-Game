@@ -64,10 +64,16 @@ export function buildGolem(s: Skin): THREE.BufferGeometry {
     block(g, [0.6, 3.24, -0.44], [0.2, 0.5, 0.14], 7, 0.4, ST.cool, [0.28, 0, -0.2])
     beard(g, [0, 3.12, -0.34], 0.78, 0.44, 18, 0.34, 8)
     beard(g, [0, 1.6, 0], 0.5, 0.42, 14, 0.36, 9)
-    star(g, [0, 2.44, 0.74], 0.25)
-    for (const [a, L] of [[0.5, 0.62], [1.5, 0.72], [2.5, 0.55], [3.7, 0.5], [4.8, 0.72], [5.8, 0.6]]) {
-      const p = (r: number, w: number): V3 => [Math.sin(a + w) * r, 2.44 + Math.cos(a + w) * r * 0.8, 0.77 - r * r * 0.26]
-      crack(g, [p(0.2, 0), p(L * 0.55, 0.14), p(L * 0.8, -0.1), p(L, 0.08)], 0.03)
+    // The star sits in a hollow, and the chest has split all round it.
+    block(g, [0, 2.44, 0.7], [0.36, 0.33, 0.1], 21, 0, ST.deep)
+    star(g, [0, 2.44, 0.79], 0.19)
+    for (let i = 0; i < 9; i++) {
+      const a = i * 0.698 + (i % 3) * 0.12
+      const L = [0.95, 0.6, 0.78][i % 3]
+      const k = i % 2 ? 1 : -1
+      const p = (r: number, w: number): V3 => [Math.sin(a + w) * r * 1.15, 2.44 + Math.cos(a + w) * r * 0.62, 0.785 - r * r * 0.07]
+      crack(g, [p(0.3, 0), p(L * 0.5, 0.2 * k), p(L * 0.62, 0.02), p(L * 0.85, 0.16 * k), p(L, 0.05)], 0.014)
+      crack(g, [p(L * 0.5, 0.2 * k), p(L * 0.68, 0.42 * k), p(L * 0.8, 0.4 * k)], 0.009)
     }
     for (const k of [-1, 1]) g.strand([[k * 0.4, 1.3, 0.35], [k * 0.66, 1.75, 0.42], [k * 0.5, 2.1, 0.62], [k * 0.86, 2.5, 0.62]], 0.055, ST.root, ST.moss, { flat: 0.8, n: 6, up: [0, 0, 1], root: 1 })
   }, 20)

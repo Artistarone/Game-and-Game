@@ -2,7 +2,8 @@
 
 import * as THREE from 'three'
 import { clamp, lerp, mulberry, smoothstep } from '../sim/rng.ts'
-import { girth, isPerson, type Body, type Element, type Mark, type Ref, type Shot, type Zone } from '../sim/fight.ts'
+import { ARTS } from '../sim/arts.ts'
+import { girth, isPerson, type Body, type Cast, type Element, type Mark, type Ref, type Shot, type Zone } from '../sim/fight.ts'
 import { SPECIES } from '../sim/data.ts'
 import type { Ev, World } from '../sim/world.ts'
 import { boulder, stonePaint, stonePoints } from './flora.ts'
@@ -64,6 +65,8 @@ const NOISE = `
 float h21( vec2 p ) { p = fract( p * vec2( 123.34, 456.21 ) ); p += dot( p, p + 45.32 ); return fract( p.x * p.y ); }
 float vnoise( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.0 * f );
   return mix( mix( h21( i ), h21( i + vec2( 1, 0 ) ), f.x ), mix( h21( i + vec2( 0, 1 ) ), h21( i + vec2( 1, 1 ) ), f.x ), f.y ); }`
+/** How squarely the wall of something round faces the camera: its sides fade by this. */
+const FACING = 'float facing( vec4 p ) { return abs( dot( normalize( ( modelViewMatrix * vec4( position.x, 0.0, position.z, 0.0 ) ).xyz ), normalize( p.xyz ) ) ); }'
 /** How a sheet is painted. All get t (0 to 1 over its time), and the colours of its force. */
 const PAINT = {
   // Fills up until the blow lands.
@@ -89,7 +92,7 @@ const PAINT = {
     float rag = smoothstep( 0.0, 0.5, e - 0.5 * vnoise( p * 3.0 ) ); a = ( 0.46 + 0.4 * v ) * rag * grow; c = mix( uA * 1.05, uB, 0.45 + 0.55 * v );`,
   // Fire on the ground.
   fire: `vec2 p = vAt.w * vec2( cos( vAt.z ), sin( vAt.z ) ); float n = vnoise( p * 2.0 + vec2( uTime * 0.7, -uTime * 1.3 ) ) * 0.65 + vnoise( p * 5.0 - uTime * 2.0 ) * 0.35;
-    float rag = smoothstep( 0.0, 0.6, e - 0.5 * n ); float hot = smoothstep( 0.42, 0.72, n ); a = rag * ( 0.5 + 0.4 * hot ); c = mix( uA * 0.75, uB, hot );`,
+    float rag = smoothstep( 0.0, 0.6, e - 0.5 * n ); float hot = smoothstep( 0.42, 0.72, n ); a = rag * ( 0.42 + 0.46 * hot ); c = mix( uA * vec3( 0.95, 0.72, 0.6 ), uB, hot );`,
   // Arms that turn: storms, souls, the foot of a whirlwind.
   swirl: `float arm = 0.5 + 0.5 * sin( vAt.z * 3.0 + vAt.w * 2.2 - uTime * 7.0 ); float n = vnoise( vec2( vAt.z * 3.0 - uTime * 2.0, vAt.w * 1.6 ) );
     float line = smoothstep( 0.0, 0.05, e ) * smoothstep( 0.2, 0.08, e ); a = smoothstep( 0.0, 0.7, e ) * ( 0.12 + 0.42 * arm * n ) + line * 0.55; c = mix( uA, uB, arm * n + line * 0.6 );`,
@@ -163,7 +166,7 @@ class Arc {
       uniforms: { uT: { value: 0 }, uHalf: { value: o.half }, uR: { value: o.r }, uW: { value: o.width ?? 0.5 }, uSide: { value: o.side ?? 1 }, uA: { value: C(o.a) }, uB: { value: C(o.b) }, uKeep: { value: o.keep ?? 0.9 } },
       transparent: true, depthWrite: false, side: THREE.DoubleSide,
       vertexShader: `uniform float uHalf; uniform float uR; uniform float uW; uniform float uSide; uniform float uT; varying vec2 vUv;
-        void main() { vUv = uv; float a = ( uv.x * 2.0 - 1.0 ) * uHalf * uSide; float body = pow( sin( clamp( uv.x, 0.02, 0.98 ) * 3.14159 ), 0.55 );
+        void main() { vUv = uv; float a = ( uv.x * 2.0 - 1.0 ) * uHalf * uSide; float body = pow( sin( clamp( uv.x, 0.02, 0.98 ) * 3.14159 ), 0.55 ) * smoothstep( -0.02, 0.34, uT * 2.6 - uv.x );
           float r = uR * mix( 1.0 - uW * body, 1.0, uv.y ) * ( 0.94 + 0.1 * uT ); vec3 p = vec3( sin( a ) * r, ( 1.0 - uv.y ) * 0.1 * uR * 0.3, cos( a ) * r );
           gl_Position = projectionMatrix * modelViewMatrix * vec4( p, 1.0 ); }`,
       fragmentShader: `uniform float uT; uniform vec3 uA; uniform vec3 uB; uniform float uKeep; varying vec2 vUv;
@@ -412,7 +415,7 @@ export class Bang {
         return
       }
       case 'thrust': {
-        const y = mid + 0.12
+        const y = mid - 0.16
         const [ex, ez] = [x + Math.sin(dir) * r, z + Math.cos(dir) * r]
         this.lance(x + Math.sin(dir) * 0.8, y, z + Math.cos(dir) * 0.8, ex, y, ez, 0.42, c[0], c[1], 0.2)
         this.motes(8, (i) => ({ x: lerp(x, ex, (i + 2) / 10), y, z: lerp(z, ez, (i + 2) / 10), vx: Math.sin(dir) * 5, vz: Math.cos(dir) * 5, life: 0.2, size: 0.34, grow: 0.3, color: C(0xffffff), a: 0.6, shape: SHAPE.dot, add: true, lit: true }))
@@ -497,7 +500,7 @@ export class Bang {
           const h = lerp(1.9, 0.7, d / r) * rnd(0.75, 1.2)
           this.spikes.add({ x: px, y: this.w.groundY(px, pz), z: pz, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.42 * (d / r), a, 0, 'YXZ')), s: new THREE.Vector3(h * 0.75, h, h * 0.75), t: -d * 0.045, up: 0.12, hold: rnd(0.9, 1.4) })
         }
-        this.flash(x, g + 1, z, 0x7fd0ff, 40, 0.3)
+        this.flash(x, g + 1, z, 0x6a7cff, 26, 0.3)
         this.sheet('disc', 'ring', x, z, 0, r * 1.2, 0, FORCE.frost, 0.3, { r: r * 1.2, fade: 0.2, order: 4 })
         this.motes(26, () => { const a = Math.random() * 6.283; const d = Math.random() * r; return { x: x + Math.sin(a) * d, y: g + rnd(0.1, 1), z: z + Math.cos(a) * d, vy: rnd(0.5, 3), vx: rnd(-1, 1), vz: rnd(-1, 1), life: rnd(0.5, 1), size: rnd(0.14, 0.3), rot: rnd(0, 2), color: C(0xdff8ff), shape: SHAPE.star, add: true, lit: true, grav: 3 } })
         this.quake(x, z, 0.6)
@@ -554,7 +557,7 @@ export class Bang {
       case 'bolt': return this.bolt(x, z, r)
       case 'arc': {
         const y = g + 1
-        this.zap(x, y, z, e.tx!, this.w.groundY(e.tx!, e.tz!) + 1, e.tz!, 0.09)
+        this.zap(x, y, z, e.tx!, this.w.groundY(e.tx!, e.tz!) + 1, e.tz!, 0.4, 1)
         return
       }
       case 'burst': {
@@ -622,25 +625,29 @@ export class Bang {
       m.material.uniforms.uA1.value = 1 - q ** 1.6
     })
   }
-  private zap(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, w: number) {
-    const n = 9
+  private zap(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, w: number, arms = 0) {
+    const n = 10
     const pts: THREE.Vector3[] = []
     const d = Math.hypot(x1 - x0, y1 - y0, z1 - z0)
     for (let i = 0; i <= n; i++) {
       const t = i / n
-      const j = i === 0 || i === n ? 0 : d * 0.07
+      const j = i === 0 || i === n ? 0 : d * 0.065
       pts.push(new THREE.Vector3(lerp(x0, x1, t) + rnd(-j, j), lerp(y0, y1, t) + rnd(-j, j) * 0.5, lerp(z0, z1, t) + rnd(-j, j)))
     }
-    for (const [wide, col, op] of [[w * 4.5, 0x8a6cff, 0.42], [w * 1.4, 0xf6f0ff, 1]]) {
-      const mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
-      const m = new THREE.Mesh(jagged(pts, wide), mat)
-      m.renderOrder = 7
-      this.once(m, 0.2, (q) => { mat.opacity = op * (q < 0.35 ? 1 : q < 0.5 ? 0.25 : 1 - q) })
+    const lines = [{ pts, w }]
+    for (let k = 0; k < arms; k++) {
+      const p = pts[2 + Math.floor(Math.random() * (n - 4))].clone()
+      const v = new THREE.Vector3(rnd(-1, 1), rnd(-1, -0.2), rnd(-1, 1)).normalize()
+      lines.push({ pts: Array.from({ length: 5 }, (_, i) => p.clone().addScaledVector(v, i * d * 0.065).add(new THREE.Vector3(rnd(-0.2, 0.2), rnd(-0.2, 0.2), rnd(-0.2, 0.2)).multiplyScalar(i ? 1 : 0))), w: w * 0.5 })
     }
+    const mat = zapMat(0x7a58ff, 0xffffff)
+    const m = new THREE.Mesh(ribbons(lines), mat)
+    m.renderOrder = 7
+    this.once(m, 0.22, (q) => { mat.uniforms.uA1.value = q < 0.35 ? 1 : q < 0.5 ? 0.3 : 1.2 - q })
   }
   private bolt(x: number, z: number, r: number) {
     const g = this.w.groundY(x, z)
-    this.zap(x + rnd(-2.4, 2.4), g + 12, z + rnd(-2.4, 2.4), x, g, z, 0.13)
+    this.zap(x + rnd(-2.4, 2.4), g + 12, z + rnd(-2.4, 2.4), x, g, z, 0.62, 3)
     this.flash(x, g + 1.2, z, 0xb49cff, 55, 0.22)
     this.sheet('disc', 'ring', x, z, 0, r * 1.2, 0, FORCE.storm, 0.22, { r: r * 1.2, fade: 0.12, add: true, order: 4 })
     this.sheet('disc', 'crack', x, z, 0, r * 0.8, 0, FORCE.storm, 0.9, { fade: 0.4 })
@@ -648,60 +655,120 @@ export class Bang {
     this.quake(x, z, 0.45)
   }
 
-  /** Pale shapes that stay behind whoever moves too fast. */
-  private readonly ghosts: { who: Ref; t: number; c: [number, number]; pts: THREE.Vector3[]; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> }[] = []
+  /** Streaks that stay behind whoever moves too fast. */
+  private readonly ghosts: { who: Ref; t: number; now: number; was: { t: number; x: number; y: number; z: number }[]; rows: { h: number; o: number; w: number; lag: number; len: number }[]; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> }[] = []
   private trail(who: Ref | undefined, time: number, c: [number, number]) {
     if (who === undefined) return
+    const [rows, n] = [9, STREAK]
     const g = new THREE.BufferGeometry()
-    const N = 18
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 2 * 3), 3))
     const uv: number[] = []
     const idx: number[] = []
-    for (let i = 0; i < N; i++) {
-      uv.push(i / (N - 1), 0, i / (N - 1), 1)
-      if (i < N - 1) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
+    for (let k = 0; k < rows; k++) for (let i = 0; i < n; i++) {
+      uv.push(i / (n - 1), -1, i / (n - 1), 1)
+      const p = (k * n + i) * 2
+      if (i < n - 1) idx.push(p, p + 1, p + 2, p + 1, p + 3, p + 2)
     }
+    for (const a of ['position', 'aNext']) g.setAttribute(a, new THREE.BufferAttribute(new Float32Array(rows * n * 2 * 3), 3))
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+    g.setAttribute('aW', new THREE.BufferAttribute(new Float32Array(rows * n * 2 * 2), 2))
     g.setIndex(idx)
     const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
       uniforms: { uA: { value: C(c[0]) }, uB: { value: C(c[1]) }, uA1: { value: 1 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
-      fragmentShader: `varying vec2 vUv; uniform vec3 uA; uniform vec3 uB; uniform float uA1; void main() { float s = sin( vUv.y * 3.14159 ); float line = pow( abs( sin( vUv.y * 9.4 ) ), 3.0 );
-        float a = ( 1.0 - vUv.x ) * ( 0.16 + 0.34 * line ) * s * uA1; if ( a < 0.01 ) discard; gl_FragColor = vec4( mix( uA, uB, line ), a );
+      vertexShader: `attribute vec3 aNext; attribute vec2 aW; varying vec2 vUv; varying float vK;
+        void main() { vUv = uv; vK = aW.y; vec4 a = modelViewMatrix * vec4( position, 1.0 ); vec4 b = modelViewMatrix * vec4( aNext, 1.0 ); vec2 d = b.xy - a.xy; float l = length( d ); d = l > 1e-4 ? d / l : vec2( 1.0, 0.0 );
+          a.xy += vec2( -d.y, d.x ) * uv.y * aW.x * sin( clamp( 0.12 + uv.x * 0.88, 0.0, 1.0 ) * 3.14159 ); gl_Position = projectionMatrix * a; }`,
+      fragmentShader: `varying vec2 vUv; varying float vK; uniform vec3 uA; uniform vec3 uB; uniform float uA1;
+        void main() { float s = 1.0 - abs( vUv.y ); float a = smoothstep( 0.0, 0.7, s ) * smoothstep( 1.0, 0.25, vUv.x ) * vK * 0.85 * uA1; if ( a < 0.01 ) discard; gl_FragColor = vec4( mix( uA, uB, s ), a );
         #include <colorspace_fragment>
         }`,
     }))
     mesh.frustumCulled = false
     mesh.renderOrder = 6
     this.group.add(mesh)
-    this.ghosts.push({ who, t: time, c, pts: [], mesh })
+    this.ghosts.push({ who, t: time, now: 0, was: [], mesh, rows: Array.from({ length: rows }, (_, k) => ({ h: (k + 0.6) / rows, o: rnd(-0.3, 0.3), w: k % 3 === 1 ? rnd(0.1, 0.17) : rnd(0.025, 0.06), lag: rnd(0, 0.05), len: rnd(0.13, 0.27) })) })
   }
   private tickTrails(dt: number) {
     for (const g of [...this.ghosts]) {
       g.t -= dt
+      g.now += dt
       const b = this.w.body(g.who)
-      if (b && g.t > 0) {
-        const h = isPerson(b) ? 1.75 : SPECIES[b.sp].tall
-        g.pts.unshift(new THREE.Vector3(b.x, this.lifts.get(b.id) ?? this.w.groundY(b.x, b.z), b.z), new THREE.Vector3(0, h, 0))
-        if (g.pts.length > 36) g.pts.length = 36
-      } else g.pts.splice(-2, 2)
-      if (g.t < -0.35 || !g.pts.length) {
+      if (b && g.t > 0) g.was.push({ t: g.now, x: b.x, y: this.lifts.get(b.id) ?? this.w.groundY(b.x, b.z), z: b.z })
+      if (g.t < -0.34 || !b || !g.was.length) {
         this.group.remove(g.mesh)
         g.mesh.geometry.dispose()
         g.mesh.material.dispose()
         this.ghosts.splice(this.ghosts.indexOf(g), 1)
         continue
       }
-      const p = g.mesh.geometry.getAttribute('position') as THREE.BufferAttribute
-      const n = g.pts.length / 2
-      for (let i = 0; i < 18; i++) {
-        const k = Math.min(n - 1, i) * 2
-        const [q, h] = [g.pts[k], g.pts[k + 1]]
-        p.setXYZ(i * 2, q.x, q.y + 0.15, q.z)
-        p.setXYZ(i * 2 + 1, q.x, q.y + h.y * 0.95, q.z)
+      const h = isPerson(b) ? 1.75 : SPECIES[b.sp].tall
+      const geo = g.mesh.geometry
+      const [p, q, w] = [geo.getAttribute('position'), geo.getAttribute('aNext'), geo.getAttribute('aW')] as THREE.BufferAttribute[]
+      /** Where the body was a while ago. */
+      const at = (t: number): [number, number, number] => {
+        const l = g.was
+        let i = l.length - 1
+        while (i > 0 && l[i - 1].t > t) i--
+        if (!i || t >= l[l.length - 1].t) return t >= l[l.length - 1].t ? [l[l.length - 1].x, l[l.length - 1].y, l[l.length - 1].z] : [l[0].x, l[0].y, l[0].z]
+        const k = clamp((t - l[i - 1].t) / Math.max(1e-5, l[i].t - l[i - 1].t))
+        return [lerp(l[i - 1].x, l[i].x, k), lerp(l[i - 1].y, l[i].y, k), lerp(l[i - 1].z, l[i].z, k)]
       }
-      p.needsUpdate = true
-      g.mesh.material.uniforms.uA1.value = clamp(1 + g.t / 0.35)
+      const a = g.was[0]
+      const z = g.was[g.was.length - 1]
+      const len = Math.hypot(z.x - a.x, z.z - a.z) || 1
+      const [ox, oz] = [(z.z - a.z) / len, -(z.x - a.x) / len]
+      g.rows.forEach((r, k) => {
+        for (let i = 0; i < STREAK; i++) {
+          const t = g.now - r.lag - (i / (STREAK - 1)) * r.len
+          const [x, y, zz] = at(t)
+          // Nothing shows where the body has not been.
+          const seen = clamp((z.t - t) / 0.05) * clamp((t - a.t) / 0.02 + 0.2)
+          const o = (k * STREAK + i) * 2
+          for (const m of [o, o + 1]) {
+            p.setXYZ(m, x + ox * r.o, y + 0.1 + h * r.h * 0.95, zz + oz * r.o)
+            w.setXY(m, r.w, seen)
+            if (i) q.setXYZ(m - 2, p.getX(m), p.getY(m), p.getZ(m))
+            if (i === STREAK - 1) q.setXYZ(m, p.getX(m) * 2 - p.getX(m - 2), p.getY(m) * 2 - p.getY(m - 2), p.getZ(m) * 2 - p.getZ(m - 2))
+          }
+        }
+      })
+      for (const t of [p, q, w]) t.needsUpdate = true
+      g.mesh.material.uniforms.uA1.value = clamp(1 + g.t / 0.34)
+    }
+  }
+  /** Who is calling something up right now, and which art it was when it was last looked at. */
+  private readonly calling = new Map<Ref, Cast>()
+  private tickCalls(beat: boolean, near: (x: number, z: number) => boolean, mine: (by: Ref) => boolean, tip: (b: Body) => THREE.Vector3 | null) {
+    for (const b of [...this.w.players, ...this.w.animals]) {
+      const c = isPerson(b) ? (b.act.k === 'cast' ? b.act : null) : b.cast
+      const bar = c ? ARTS[c.art].bar : undefined
+      if (!c || bar === undefined || c.t < 0 || c.t > bar || !near(b.x, b.z)) {
+        if (this.calling.has(b.id)) this.calling.delete(b.id)
+        continue
+      }
+      const col = c.el ? tone(c.el) : mine(b.id) ? FORCE.gold : FORCE.foe
+      const r = isPerson(b) ? 1.25 : girth(b) + 1.1
+      if (this.calling.get(b.id) !== c) {
+        this.calling.set(b.id, c)
+        this.sheet('disc', 'swirl', b.x, b.z, 0, r, 0, col, bar - c.t, { fade: 0.2 })
+      }
+      if (!beat) continue
+      const q = c.t / bar
+      const at = isPerson(b) && b.gear.hand?.id === 'staff' ? tip(b) : null
+      const g = this.w.groundY(b.x, b.z)
+      if (at) {
+        const el = c.el
+        this.fx.add({ x: at.x, y: at.y, z: at.z, life: 0.13, size: 0.7 + q * 1.3, grow: 0.8, color: C(col[0]), a: 0.55 + q * 0.4, shape: SHAPE.puff, add: true, lit: true })
+        this.fx.add({ x: at.x, y: at.y, z: at.z, life: 0.1, size: 0.5 + q * 0.9, grow: 0.8, rot: rnd(0, 1.6), color: C(col[1]), a: 0.9, shape: SHAPE.star, add: true, lit: true })
+        this.motes(3, () => {
+          const [a, h] = [Math.random() * 6.283, rnd(-0.8, 0.8)]
+          const d = rnd(0.7, 1.3)
+          return { x: at.x + Math.sin(a) * d, y: at.y + h, z: at.z + Math.cos(a) * d, vx: -Math.sin(a) * d * 3.6, vy: -h * 3.6, vz: -Math.cos(a) * d * 3.6, life: 0.26, size: rnd(0.12, 0.26), grow: 0.3, color: C(Math.random() < 0.5 ? col[0] : col[1]), shape: el === 'fire' ? SHAPE.flame : el === 'frost' || el === 'star' ? SHAPE.star : SHAPE.dot, add: true, lit: true }
+        })
+        if (Math.random() < 0.5) this.fx.flashes.push({ x: at.x, y: at.y - 0.4, z: at.z, c: col[0], k: 5 + q * 9, life: 0.12, t: 0 })
+      } else this.motes(2, () => {
+        const a = Math.random() * 6.283
+        return { x: b.x + Math.sin(a) * r, y: g + 0.1, z: b.z + Math.cos(a) * r, vx: -Math.sin(a) * 1.4, vy: rnd(1.5, 3.6), vz: -Math.cos(a) * 1.4, life: rnd(0.35, 0.6), size: rnd(0.16, 0.34), grow: 0.3, color: C(Math.random() < 0.5 ? col[0] : col[1]), shape: SHAPE.dot, add: true, lit: true }
+      })
     }
   }
   /** Height of those who are off the ground, told by whoever draws them. */
@@ -709,8 +776,8 @@ export class Bang {
 
   // -------------------------------------------------------------------------- always going on
 
-  /** `mine` tells friend from foe. */
-  update(dt: number, focus: THREE.Vector3, radius: number, mine: (by: Ref) => boolean, hidden: (b: Body) => boolean) {
+  /** `mine` tells friend from foe, `tip` where the stone of somebody's staff is. */
+  update(dt: number, focus: THREE.Vector3, radius: number, mine: (by: Ref) => boolean, hidden: (b: Body) => boolean, tip: (b: Body) => THREE.Vector3 | null) {
     this.clock += dt
     this.focus.copy(focus)
     this.beat += dt
@@ -768,6 +835,7 @@ export class Bang {
       this.brief.splice(this.brief.indexOf(b), 1)
     }
     this.tickTrails(dt)
+    this.tickCalls(beat, near, mine, tip)
     this.tickZones(beat, near)
     this.tickShots(beat, near)
     this.tickAuras(beat, focus, radius, hidden)
@@ -851,12 +919,18 @@ export class Bang {
       })
     }
     if (z.k === 'fall') {
-      const mat = z.el ? new THREE.MeshBasicMaterial({ color: 0xfff0c0 }) : (this.slabs.mesh.material as THREE.Material)
+      const mat = z.el ? stylize(lambert({ side: THREE.DoubleSide, emissive: 0xffa83a, emissiveIntensity: 1.05 }), { rim: 1.2, key: 'ice' }) : (this.slabs.mesh.material as THREE.Material)
       own.stone = new THREE.Mesh(this.chunks.mesh.geometry, mat)
-      own.stone.scale.setScalar(z.el ? 2.4 : 2)
+      own.stone.scale.setScalar(z.el ? 1.9 : 2)
       own.stone.castShadow = !z.el
       g.add(own.stone)
-      if (z.el) parts.push(mat)
+      if (z.el) {
+        const halo = new THREE.SpriteMaterial({ map: glowTexture(), color: c[0], blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })
+        const s = new THREE.Sprite(halo)
+        s.scale.setScalar(3.4)
+        own.stone.add(s)
+        parts.push(mat, halo)
+      }
     }
     return { obj: g, seen: true, data: own, free: () => parts.forEach((p) => p.dispose()) }
   }
@@ -924,7 +998,7 @@ export class Bang {
       return
     }
     if (z.k === 'fire' && beat) {
-      this.motes(2, () => { const a = Math.random() * 6.283; const d = Math.sqrt(Math.random()) * z.r * 0.85; const [px, pz] = [z.x + Math.sin(a) * d, z.z + Math.cos(a) * d]; return { x: px, y: this.w.groundY(px, pz) + 0.15, z: pz, vy: rnd(0.8, 2), life: rnd(0.35, 0.7), size: rnd(0.4, 0.8), grow: 0.35, color: C(Math.random() < 0.4 ? 0xffd257 : 0xff7a2a), a: 0.85, shape: SHAPE.flame, add: true, lit: true, rise: 0.15 } })
+      this.motes(4, () => { const a = Math.random() * 6.283; const d = Math.sqrt(Math.random()) * z.r * 0.85; const [px, pz] = [z.x + Math.sin(a) * d, z.z + Math.cos(a) * d]; return { x: px, y: this.w.groundY(px, pz) + 0.15, z: pz, vy: rnd(0.8, 2.2), life: rnd(0.4, 0.8), size: rnd(0.5, 1.15), grow: 0.3, color: C(Math.random() < 0.4 ? 0xffd257 : 0xff7a2a), a: 0.85, shape: SHAPE.flame, add: true, lit: true, rise: 0.15 } })
       return
     }
     if (z.k === 'rain' && beat && t > 0) {
@@ -1106,7 +1180,8 @@ export class Bang {
           } else if (a.k === 'root') {
             const k = Math.min(1, (a.len - a.t) * 8) * Math.min(1, a.t * 6)
             o.position.set(b.x, y - (1 - k) * 0.6, b.z)
-            o.scale.set(r + 0.45, 0.6 + tall * 0.25, r + 0.45)
+            o.scale.set(r + 0.24, tall * 0.62, r + 0.24)
+            o.rotation.y = b.dir
           } else if (a.k === 'shield') {
             o.position.set(b.x, y + tall * 0.5, b.z)
             o.scale.set(r + 0.5, tall * 0.62, r + 0.5)
@@ -1140,7 +1215,9 @@ export class Bang {
 
 // ---------------------------------------------------------------------------------- shapes and paints
 
-const BALL = new THREE.IcosahedronGeometry(1, 2)
+const BALL = new THREE.IcosahedronGeometry(1, 6)
+/** Points along a streak. */
+const STREAK = 12
 const HALF = new THREE.SphereGeometry(1, 14, 10, Math.PI * 0.02, Math.PI * 0.96, 0.5, 2.1)
 const TUBE = new THREE.CylinderGeometry(1, 0.8, 1, 18, 6, true).translate(0, 0.5, 0)
 const TOOL = stylize(lambert({ side: THREE.DoubleSide }), { rim: 0.5, gloss: true, key: 'tool' })
@@ -1169,11 +1246,13 @@ let VINE: THREE.BufferGeometry | null = null
 function vineGeo() {
   if (VINE) return VINE
   const g = new Geo()
-  for (let i = 0; i < 7; i++) {
-    const a = i * 0.9
-    const p = (r: number, y: number, t: number): V3 => [Math.sin(a + t) * r, y, Math.cos(a + t) * r]
-    g.strand([p(1.1, -0.1, 0), p(0.9, 0.32, 0.5), p(0.72, 0.62, 1.1), p(0.6, 1 + (i % 3) * 0.16, 1.7)], 0.09, C(0x5a3f30), C(0x8a9a44), { flat: 0.8, n: 6, up: [0, 1, 0], root: 1.2 })
+  // Rope thrown about the legs, wound three times and knotted.
+  const p = (a: number, y: number, r: number): V3 => [Math.sin(a) * r, y, Math.cos(a) * r]
+  for (const [y, lean, turn] of [[0.2, 0.09, 0.3], [0.42, -0.1, 1.9], [0.62, 0.08, 4]]) {
+    const pts = Array.from({ length: 15 }, (_, i): V3 => p(turn + (i / 14) * 6.283, y + Math.sin((i / 14) * 6.283) * lean, 1 + Math.sin(i * 2.3) * 0.03))
+    g.loft(pts.map((q) => ({ p: q, r: 0.075 })), 6, ramp(C(0xd9b67a), 0.55), { along: true, flat: true })
   }
+  for (const k of [-0.35, 0.3]) g.loft([{ p: p(k, 0.45, 1.02), r: 0.07 }, { p: p(k * 1.6, 0.2, 1.35), r: 0.06 }, { p: p(k * 2, -0.02, 1.8), r: 0.05 }], 6, ramp(C(0xc9a368), 0.5), { along: true, flat: true })
   return (VINE = g.build())
 }
 /** A round shell that shows most at its rim. */
@@ -1181,16 +1260,16 @@ const shellMat = (a: number, b: number) => new THREE.ShaderMaterial({
   uniforms: { uA: { value: C(a) }, uB: { value: C(b) }, uA1: { value: 1 }, uTime: U.uTime }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
   vertexShader: 'varying vec3 vN; varying vec3 vV; varying vec3 vP; void main() { vP = position; vec4 p = modelViewMatrix * vec4( position, 1.0 ); vN = normalize( normalMatrix * normal ); vV = normalize( -p.xyz ); gl_Position = projectionMatrix * p; }',
   fragmentShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP; uniform vec3 uA; uniform vec3 uB; uniform float uA1; uniform float uTime;
-    void main() { float f = pow( 1.0 - abs( dot( normalize( vN ), normalize( vV ) ) ), 2.2 ); float hex = step( 0.5, fract( ( vP.y + vP.x * 0.5 ) * 4.0 + uTime * 0.5 ) ) * 0.05;
+    void main() { float f = pow( 1.0 - abs( dot( normalize( vN ), normalize( vV ) ) ), 2.6 ); float hex = step( 0.5, fract( ( vP.y + vP.x * 0.5 ) * 4.0 + uTime * 0.5 ) ) * 0.05;
       float a = ( 0.06 + f * 0.95 + hex ) * uA1; gl_FragColor = vec4( mix( uA, uB, f ), min( 0.95, a ) );
       #include <colorspace_fragment>
     }`,
 })
 const pillarMat = (a: number, b: number) => new THREE.ShaderMaterial({
   uniforms: { uA: { value: C(a) }, uB: { value: C(b) }, uA1: { value: 1 }, uTime: U.uTime }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
-  fragmentShader: `varying vec2 vUv; uniform vec3 uA; uniform vec3 uB; uniform float uA1; uniform float uTime; ${NOISE}
-    void main() { float n = vnoise( vec2( vUv.x * 14.0, vUv.y * 3.0 - uTime * 9.0 ) ); float a = pow( 1.0 - vUv.y, 1.3 ) * ( 0.35 + 0.75 * n ) * uA1; gl_FragColor = vec4( mix( uA, uB, n ) * a, a );
+  vertexShader: `varying vec2 vUv; varying float vF; ${FACING} void main() { vUv = uv; vec4 p = modelViewMatrix * vec4( position, 1.0 ); vF = facing( p ); gl_Position = projectionMatrix * p; }`,
+  fragmentShader: `varying vec2 vUv; varying float vF; uniform vec3 uA; uniform vec3 uB; uniform float uA1; uniform float uTime; ${NOISE}
+    void main() { float n = vnoise( vec2( vUv.x * 14.0, vUv.y * 3.0 - uTime * 9.0 ) ); float a = pow( 1.0 - vUv.y, 1.3 ) * smoothstep( 0.0, 0.8, vF ) * ( 0.35 + 0.75 * n ) * uA1; gl_FragColor = vec4( mix( uA, uB, n ) * a, a );
       #include <colorspace_fragment>
     }`,
 })
@@ -1250,29 +1329,50 @@ const TWIST = (() => {
 })()
 const twisterMat = (a: number, b: number) => new THREE.ShaderMaterial({
   uniforms: { uA: { value: C(a) }, uB: { value: C(b) }, uTime: U.uTime }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
-  fragmentShader: `varying vec2 vUv; uniform vec3 uA; uniform vec3 uB; uniform float uTime; ${NOISE}
+  vertexShader: `varying vec2 vUv; varying float vF; ${FACING} void main() { vUv = uv; vec4 p = modelViewMatrix * vec4( position, 1.0 ); vF = facing( p ); gl_Position = projectionMatrix * p; }`,
+  fragmentShader: `varying vec2 vUv; varying float vF; uniform vec3 uA; uniform vec3 uB; uniform float uTime; ${NOISE}
     void main() { float t = fract( vUv.x ); float n = vnoise( vec2( vUv.x * 9.0 - uTime * 5.0, vUv.y * 2.4 ) ) * 0.7 + vnoise( vec2( vUv.x * 22.0 - uTime * 9.0, vUv.y * 5.0 ) ) * 0.3;
-      float s = sin( vUv.y * 3.14159 ); float a = smoothstep( 0.18, 0.42, n * s + 0.12 ) * smoothstep( 1.0, 0.7, t ) * smoothstep( 0.0, 0.05, t ); if ( a < 0.02 ) discard;
+      float s = sin( vUv.y * 3.14159 ); float a = smoothstep( 0.18, 0.42, n * s + 0.12 ) * smoothstep( 1.0, 0.55, t ) * smoothstep( 0.0, 0.05, t ) * smoothstep( 0.02, 0.4, vF ); if ( a < 0.02 ) discard;
       gl_FragColor = vec4( mix( uA * 0.85, uB, smoothstep( 0.4, 0.8, n ) * ( 1.1 - t * 0.5 ) ), a * 0.92 );
       #include <colorspace_fragment>
     }`,
 })
-/** A crooked strip through points, twice, crossed. */
-function jagged(pts: THREE.Vector3[], w: number) {
+/** Strips along points that always face whoever looks, soft at both sides. */
+function ribbons(lines: { pts: THREE.Vector3[]; w: number }[]) {
   const pos: number[] = []
+  const tan: number[] = []
+  const uv: number[] = []
+  const wide: number[] = []
   const idx: number[] = []
-  for (const [ox, oz] of [[1, 0], [0, 1]]) {
+  for (const { pts, w } of lines) {
     const o = pos.length / 3
     pts.forEach((p, i) => {
-      const k = w * (i === pts.length - 1 ? 0.3 : 1)
-      pos.push(p.x - ox * k, p.y, p.z - oz * k, p.x + ox * k, p.y, p.z + oz * k)
+      const a = pts[Math.max(0, i - 1)]
+      const b = pts[Math.min(pts.length - 1, i + 1)]
+      for (const s of [-1, 1]) {
+        pos.push(p.x, p.y, p.z)
+        tan.push(b.x - a.x, b.y - a.y, b.z - a.z)
+        uv.push(i / (pts.length - 1), s)
+        wide.push(w)
+      }
       if (i < pts.length - 1) idx.push(o + i * 2, o + i * 2 + 1, o + i * 2 + 2, o + i * 2 + 1, o + i * 2 + 3, o + i * 2 + 2)
     })
   }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('aTan', new THREE.Float32BufferAttribute(tan, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+  g.setAttribute('aW', new THREE.Float32BufferAttribute(wide, 1))
   g.setIndex(idx)
   return g
 }
+const zapMat = (a: number, b: number) => new THREE.ShaderMaterial({
+  uniforms: { uA: { value: C(a) }, uB: { value: C(b) }, uA1: { value: 1 } }, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+  vertexShader: `attribute vec3 aTan; attribute float aW; varying vec2 vUv;
+    void main() { vUv = uv; vec4 p = modelViewMatrix * vec4( position, 1.0 ); vec2 d = normalize( ( modelViewMatrix * vec4( aTan, 0.0 ) ).xy + 1e-5 ); p.xy += vec2( -d.y, d.x ) * uv.y * aW; gl_Position = projectionMatrix * p; }`,
+  fragmentShader: `varying vec2 vUv; uniform vec3 uA; uniform vec3 uB; uniform float uA1;
+    void main() { float s = 1.0 - abs( vUv.y ); float core = smoothstep( 0.8, 0.92, s ); float a = ( pow( s, 2.6 ) * 0.7 + core ) * uA1; if ( a < 0.01 ) discard; gl_FragColor = vec4( mix( uA, uB, core ), min( 1.0, a ) );
+      #include <colorspace_fragment>
+    }`,
+})
 export type { Mark }

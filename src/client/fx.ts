@@ -287,8 +287,8 @@ export class Fx {
     const beam = new THREE.CylinderGeometry(0.34, 0.46, 7, 16, 1, true).translate(0, 3.5, 0)
     this.beams = new THREE.InstancedMesh(beam, new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uTime: U.uTime },
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4( position, 1.0 ); }',
-      fragmentShader: 'varying vec2 vUv; uniform float uTime; void main() { float a = pow( 1.0 - vUv.y, 1.8 ) * ( 0.42 + 0.1 * sin( uTime * 2.0 + vUv.y * 9.0 ) ); gl_FragColor = vec4( vec3( 0.42, 0.78, 1.0 ) * a, a ); }',
+      vertexShader: 'varying vec2 vUv; varying float vF; void main() { vUv = uv; vec4 p = modelViewMatrix * instanceMatrix * vec4( position, 1.0 ); vF = abs( dot( normalize( ( modelViewMatrix * vec4( position.x, 0.0, position.z, 0.0 ) ).xz ), normalize( p.xz ) ) ); gl_Position = projectionMatrix * p; }',
+      fragmentShader: 'varying vec2 vUv; varying float vF; uniform float uTime; void main() { float a = pow( 1.0 - vUv.y, 1.8 ) * smoothstep( 0.05, 0.95, vF ) * ( 0.42 + 0.1 * sin( uTime * 2.0 + vUv.y * 9.0 ) ); gl_FragColor = vec4( vec3( 0.42, 0.78, 1.0 ) * a, a ); }',
     }), 12)
     this.beams.frustumCulled = false
     this.group.add(this.piles.mesh, this.graves.mesh, this.beams)
@@ -430,8 +430,11 @@ export class Fx {
       if (Math.hypot(p.x - focus.x, p.z - focus.z) > radius + 8) continue
       const y = this.world.groundY(p.x, p.z)
       M.compose(new THREE.Vector3(p.x, y, p.z), Q.setFromAxisAngle(up, (p.id * 1.7) % 6.28), new THREE.Vector3(1, 1, 1))
-      ;(p.kind === 'grave' ? this.graves : this.piles).add(M, white, -9, p.id === this.hoverPile ? 1 : 0, 0)
-      if (p.kind === 'grave' && beams < 12) {
+      // What others drop is a sack with a glint on it. One's own is marked from afar.
+      const own = p.kind === 'grave' && !!p.owner
+      if (p.kind === 'grave' && !own && Math.random() < 0.03) this.add({ x: p.x + rnd(-0.25, 0.25), y: y + rnd(0.3, 0.6), z: p.z + rnd(-0.25, 0.25), life: 0.6, size: 0.3, rot: rnd(0, 1.5), color: C(0xffe9a0), shape: SHAPE.star, add: true, lit: true })
+      ;(own ? this.graves : this.piles).add(M, white, -9, p.id === this.hoverPile ? 1 : 0, 0)
+      if (own && beams < 12) {
         this.beams.setMatrixAt(beams++, M)
         if (Math.random() < 0.06) this.add({ x: p.x + rnd(-0.4, 0.4), y: y + 0.2, z: p.z + rnd(-0.4, 0.4), vy: rnd(0.4, 0.9), life: 2.2, size: 0.1, color: C(0x7cc8ff), shape: SHAPE.dot, add: true, lit: true, rise: 0.2 })
       }

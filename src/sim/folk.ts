@@ -46,6 +46,8 @@ const say = (w: World, p: Player, mood: keyof (typeof LINES)['raider'], chance =
   const list = LINES[p.band][mood]
   if (!list || m.hush > 0 || w.rng() > chance) return
   m.hush = mood === 'idle' ? 14 : 5
+  // One at a time.
+  for (const q of w.players) if (q.mind && q !== p && Math.hypot(q.x - p.x, q.z - p.z) < 16) q.mind.hush = Math.max(q.mind.hush, 2.4)
   w.emit({ t: 'speak', who: p.id, text: list[Math.floor(w.rng() * list.length)] })
 }
 

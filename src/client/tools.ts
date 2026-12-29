@@ -171,7 +171,7 @@ function staff(g: Geo, id: ItemId, handleId: ItemId) {
   // The stone.
   g.finish(0.35, id === 'obsidian' || id === 'bone' || id === 'copper' ? 0.5 : Math.max(0.8, f.glow), () => g.move(0, 0, STAFF_TIP, () => {
     const ring = (z: number, r: number): V3[] => Array.from({ length: 6 }, (_, i) => [Math.sin((i / 6) * 6.283) * r, Math.cos((i / 6) * 6.283) * r, z])
-    g.grid([ring(-0.13, 0.008), ring(-0.05, 0.06), ring(0.035, 0.07), ring(0.17, 0.004)], (i: number, k: number) => ramp(mix(id === 'crystal' || id === 'star' ? f.body : light, f.edge, (k % 3) * 0.3), 0.46 + (i % 2) * 0.16 + (k % 2) * 0.12), { loop: true, cells: true })
+    g.grid([ring(-0.13, 0.008), ring(-0.05, 0.06), ring(0.035, 0.07), ring(0.17, 0.004)], (i: number, k: number) => ramp(mix(id === 'crystal' || id === 'star' ? f.body : light, id === 'crystal' || id === 'star' ? f.edge : C(0xfff0d8), (k % 3) * 0.24), 0.46 + (i % 2) * 0.16 + (k % 2) * 0.12), { loop: true, cells: true })
   }))
   g.finish(0.7, 0, () => { for (const k of [1, -1]) g.move(0, k * 0.135, 0.9, () => g.hull([[0.018, 0, 0], [-0.018, 0, 0], [0, k * 0.03, 0], [0, 0, 0.03], [0, 0, -0.03]], (_x, _y, _z, nx, ny) => ramp(GOLD, 0.5 + ny * 0.3 + nx * 0.1))) })
 }

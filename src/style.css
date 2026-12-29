@@ -207,7 +207,7 @@ canvas:focus-visible { outline: none; }
 .pin.dmg.soul { color: #9df3c4; }
 .pin.dmg.star { color: #ffe58a; }
 .pin.dmg.big { font-size: 31px; }
-.pin.dmg.big.big:not(.fire, .frost, .storm, .soul, .star, .bleed) { color: #ffd04a; }
+.pin.dmg.big:not(.me, .fire, .frost, .storm, .soul, .star, .bleed) { color: #ffd04a; }
 .pin.dmg.dot { font-size: 15px; }
 .pin.dmg.far { font-size: 14px; opacity: 0.8; }
 .pin.dmg.me.me { color: #ff7a62; font-size: 23px; }
