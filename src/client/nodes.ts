@@ -5,42 +5,8 @@ import type { World, Node } from '../sim/world.ts'
 import type { NodeKind } from '../sim/data.ts'
 import { NODES } from '../sim/data.ts'
 import { modelOf, VARIANTS } from './flora.ts'
+import { Batch } from './batch.ts'
 import { lambert, stylize, U } from './style.ts'
-
-const CAP = 260
-class Batch {
-  readonly mesh: THREE.InstancedMesh
-  readonly fx: THREE.InstancedBufferAttribute
-  n = 0
-  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, shadow: boolean) {
-    this.fx = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 3), 3)
-    this.fx.setUsage(THREE.DynamicDrawUsage)
-    geo.setAttribute('aFx', this.fx)
-    this.mesh = new THREE.InstancedMesh(geo, mat, CAP)
-    this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    this.mesh.castShadow = shadow
-    this.mesh.receiveShadow = true
-    this.mesh.frustumCulled = false
-    this.mesh.setColorAt(0, new THREE.Color(1, 1, 1))
-  }
-  add(m: THREE.Matrix4, tint: THREE.Color, hit: number, glow: number, fade: number) {
-    if (this.n >= CAP) return
-    this.mesh.setMatrixAt(this.n, m)
-    this.mesh.setColorAt(this.n, tint)
-    this.fx.setXYZ(this.n, hit, glow, fade)
-    this.n++
-  }
-  end() {
-    this.mesh.count = this.n
-    this.mesh.visible = this.n > 0
-    if (!this.n) return
-    for (const a of [this.mesh.instanceMatrix, this.mesh.instanceColor!, this.fx]) {
-      a.clearUpdateRanges()
-      a.addUpdateRange(0, this.n * a.itemSize)
-      a.needsUpdate = true
-    }
-  }
-}
 
 interface Falling {
   node: Node

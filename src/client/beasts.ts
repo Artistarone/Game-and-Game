@@ -233,7 +233,7 @@ const BUILD: Record<Species, () => THREE.BufferGeometry> = {
         const z = 0.46 - r() * 0.94
         const R = z > 0.1 ? 0.18 : 0.158
         return { p: [k * Math.sin(t) * R, 0.665 + (z > 0.2 ? 0.02 : 0) + Math.cos(t) * R * 1.12, z], n: [k * Math.sin(t), Math.cos(t), 0], l: 0.09 + r() * 0.06, w: 0.024 }
-      }, (r) => mix(a, r > 0.55 ? b : C(0xa3adb9), 0.6), 6)
+      }, (r) => mix(a, r > 0.55 ? b : C(0xa3adb9), 0.28), 6)
     })
     s.part((_x, y, z) => ['neck', 'head', smoothstep(0.52, 0.62, z) * smoothstep(0.78, 0.88, y) * 0.5], (g) => {
       g.loft([{ p: [0, 0.68, 0.36], r: [0.15, 0.19] }, { p: [0, 0.78, 0.48], r: [0.135, 0.165] }, { p: [0, 0.86, 0.58], r: [0.105, 0.125] }], 12, a, { along: true })
@@ -243,7 +243,7 @@ const BUILD: Record<Species, () => THREE.BufferGeometry> = {
         const q = r()
         const R = 0.155 - q * 0.035
         return { p: [Math.sin(t) * R, 0.73 + q * 0.1 + Math.cos(t) * R * 1.1, 0.44 + q * 0.12 - Math.cos(t) * 0.05], n: [Math.sin(t), Math.cos(t), 0.2], l: 0.13 + r() * 0.05, w: 0.034 }
-      }, (r) => mix(a, r > 0.5 ? w : b, 0.4), 7, [0, -0.55, -0.7])
+      }, (r) => mix(a, r > 0.5 ? w : b, 0.26), 7, [0, -0.55, -0.7])
     })
     s.part(on('head'), (g) => {
       loftZ(g, [[0.52, 0.9, 0.08, 0.08, a], [0.58, 0.9, 0.115, 0.115, a], [0.67, 0.89, 0.108, 0.1, a], [0.74, 0.865, 0.07, 0.07, a], [0.84, 0.845, 0.047, 0.045, w], [0.9, 0.842, 0.036, 0.034, w], [0.912, 0.846, 0.02, 0.018, w]], 14, a)
@@ -642,7 +642,7 @@ class KeeperView {
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
-    this.lights = new THREE.Points(g, new THREE.PointsMaterial({ map: glowTexture(), size: 0.42, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }))
+    this.lights = new THREE.Points(g, new THREE.PointsMaterial({ map: glowTexture(), size: 0.85, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }))
     this.body.by.body.add(this.lights)
   }
   get group() {
