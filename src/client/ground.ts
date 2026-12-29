@@ -143,9 +143,9 @@ export class Ground {
           float tone = smoothstep( 0.35, 0.65, n1 * 0.45 + n2 * 0.55 );
           // Moss green grass with warm bare patches showing through.
           float warm = smoothstep( 0.52, 0.64, fb( w * 0.24 + 60.0 ) * 0.62 + n2 * 0.26 + n3 * 0.12 );
-          vec3 grass = mix( hex( 0x5c6f34 ), hex( 0x7d9040 ), tone );
-          grass = mix( grass, hex( 0x9cab50 ), smoothstep( 0.55, 0.74, n2 * 0.7 + n3 * 0.3 ) * 0.7 );
-          grass = mix( grass, mix( hex( 0x7f6c40 ), hex( 0x9c8450 ), n3 ), warm * 0.72 );
+          vec3 grass = mix( hex( 0x5f7a35 ), hex( 0x829f45 ), tone );
+          grass = mix( grass, hex( 0xa4ba56 ), smoothstep( 0.55, 0.74, n2 * 0.7 + n3 * 0.3 ) * 0.7 );
+          grass = mix( grass, mix( hex( 0x85753f ), hex( 0xa28f50 ), n3 ), warm * 0.62 );
           vec3 gold = mix( hex( 0x7c7238 ), hex( 0x9f8c46 ), tone );
           gold = mix( gold, hex( 0xc3a657 ), smoothstep( 0.55, 0.74, n2 * 0.7 + n3 * 0.3 ) * 0.65 );
           gold = mix( gold, mix( hex( 0x7e5e3f ), hex( 0x9a744c ), n3 ), warm * 0.62 );
