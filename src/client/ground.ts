@@ -347,6 +347,8 @@ export class Ground {
             float steep = smoothstep( 0.8, 0.55, normalize( cross( dFdx( vWorld ), dFdy( vWorld ) ) ).y ) * smoothstep( 0.1, 1.1, vWorld.y );
             ${pal.detail ?? ''}
             paint = mix( paint, uSteep * ( 0.8 + g3 * 0.4 ), steep * 0.9 );
+            // Rain darkens it, more in the hollows of the brushwork.
+            paint *= 1.0 - uWet * ( 0.13 + g3 * 0.14 );
             diffuseColor.rgb = pow( paint, vec3( 2.2 ) );`)
           .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
             normal = normalize( mix( normal, normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) ), steep ) );`)
@@ -420,10 +422,11 @@ export class Water {
           // Swell on the open sea, with caps of foam where the wind is up.
           float open = smoothstep( 1.8, 4.2, depth );
           float along = dot( p, uBreeze.xy ), across = dot( p, vec2( - uBreeze.y, uBreeze.x ) );
-          float swell2 = sin( along * 0.5 - t * 1.25 + ( vn( p * 0.06 + 3.0 ) - 0.5 ) * 9.0 ) * 0.6 + sin( along * 0.83 - t * 1.7 + across * 0.16 + ( vn( p * 0.11 ) - 0.5 ) * 6.0 ) * 0.4;
-          c *= 1.0 + swell2 * 0.16 * open;
-          float cap = fb( vec2( across * 0.42, along * 1.5 - t * 1.05 ) + 9.0 ) + ( vn( vec2( across * 0.05, along * 0.05 ) + 5.0 ) - 0.5 ) * 0.35;
-          float crest = smoothstep( 0.45, 0.95, swell2 ) * smoothstep( 0.78 - uBreeze.z * 0.24, 0.9 - uBreeze.z * 0.2, cap ) * smoothstep( 0.2, 0.55, vn( p * 4.3 + warp * 3.0 ) );
+          float swell2 = sin( along * 0.5 - t * 1.25 + ( vn( p * 0.05 + 3.0 ) - 0.5 ) * 4.4 ) * 0.6 + sin( along * 0.83 - t * 1.7 + across * 0.16 + ( vn( p * 0.09 ) - 0.5 ) * 3.0 ) * 0.4;
+          c *= 1.0 + swell2 * ( 0.12 + uBreeze.z * 0.16 ) * open;
+          // Short crescents that lie across the wind, and come apart as they run.
+          float cap = fb( vec2( across * 0.36, along * 0.9 - t * 0.9 ) + 9.0 ) + ( vn( vec2( across * 0.05, along * 0.05 ) + 5.0 ) - 0.5 ) * 0.35;
+          float crest = smoothstep( 0.35, 0.8, swell2 ) * smoothstep( 1.0, 0.82, swell2 * 0.9 + 0.1 * vn( p * 1.7 ) ) * smoothstep( 0.76 - uBreeze.z * 0.26, 0.92 - uBreeze.z * 0.22, cap ) * smoothstep( 0.16, 0.6, vn( p * 3.1 + warp * 3.0 ) );
           c = mix( c, vec3( 0.80, 0.80, 0.98 ), crest * open * ( 0.25 + uBreeze.z * 0.6 ) );
           // Long strokes of darker water.
           c *= 1.0 - 0.13 * smoothstep( 0.52, 0.7, vn( p * vec2( 0.22, 0.6 ) + warp + t * 0.05 ) ) * smoothstep( 0.4, 1.2, depth );

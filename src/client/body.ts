@@ -32,7 +32,7 @@ export function wearOf(s: Stack | null): Wear | null {
   const of = s.make ? s.make.parts[0] : s.id
   const base = C(s.id === 'hat' ? 0xdcb866 : item(of).color)
   const dyed = s.make?.dye !== undefined
-  return { id: s.id, main: dyed ? C(s.make!.dye!) : base, trim: dyed ? base : ramp(base, 0.24), dyed, fur: !!s.make && ['hideWolf', 'hideRabbit', 'hideBoar', 'hideMoose', 'hideBear'].includes(of), of }
+  return { id: s.id, main: dyed ? C(s.make!.dye!) : base, trim: dyed ? base : ramp(base, 0.24), dyed, fur: !!s.make && ['hideWolf', 'hideRabbit', 'hideBoar', 'hideMoose', 'hideBear', 'hideFrost', 'hideMammoth', 'feather'].includes(of), of }
 }
 
 export interface Outfit {

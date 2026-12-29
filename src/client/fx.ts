@@ -2,6 +2,8 @@
 
 import * as THREE from 'three'
 import { lerp, mulberry, smoothstep } from '../sim/rng.ts'
+import type { LandId } from '../sim/land.ts'
+import { LIGHT, QUAY, RED_SHORE, SNOW_SHORE } from '../sim/lands.ts'
 import type { World } from '../sim/world.ts'
 import { Batch } from './batch.ts'
 import { C, Geo, brushed, lum, ramp, type V3 } from './geo.ts'
@@ -147,6 +149,15 @@ export interface Mote {
   t?: number
 }
 
+/** Where gulls keep circling: x, z and how wide, from the middle of an island. */
+const GULLS: Partial<Record<LandId, [number, number, number][]>> = {
+  home: [[6, 96, 17], [-30, 88, 22], [40, 84, 24], [70, 40, 26], [-88, 30, 20], [-4, 104, 14]],
+  port: [[QUAY.x1 + 6, -6, 17], [QUAY.x1 + 2, 16, 21], [QUAY.x1 - 6, 2, 13], [LIGHT.x, LIGHT.z, 15], [QUAY.x1 + 18, 4, 24], [QUAY.x1 + 4, -20, 16]],
+  red: [[RED_SHORE.x - 6, RED_SHORE.z, 18], [RED_SHORE.x - 12, RED_SHORE.z + 14, 22]],
+  snow: [[SNOW_SHORE.x, SNOW_SHORE.z + 8, 18], [SNOW_SHORE.x + 14, SNOW_SHORE.z + 12, 22]],
+}
+/** Islands where something flutters over flowers by day and glows by night. */
+const MILD = new Set<LandId | undefined>(['home', 'port', 'mist'])
 const MAX = 900
 class Cloud {
   readonly mesh: THREE.Mesh
@@ -489,7 +500,10 @@ export class Fx {
     const box = 34
     const wrap = (v: number, c: number) => ((((v - c) % box) + box * 1.5) % box) - box / 2 + c
     const fly = this.fireflies.geometry.getAttribute('position') as THREE.BufferAttribute
-    this.fireflies.visible = dark > 0.3
+    const sky = w.sky(f.x, f.z)
+    const land = w.terrain.at(f.x, f.z)
+    const mild = MILD.has(land?.id) && sky.rain < 0.35
+    this.fireflies.visible = mild && dark > 0.3
     if (this.fireflies.visible) {
       const s = this.flySeeds
       for (let i = 0; i < fly.count; i++) {
@@ -507,7 +521,7 @@ export class Fx {
     const Q = new THREE.Quaternion()
     const E = new THREE.Euler()
     const n = this.butterflies.count
-    this.butterflies.visible = dark < 0.4
+    this.butterflies.visible = mild && dark < 0.4
     for (let i = 0; i < n; i++) {
       const a = i * 2.399
       const x = wrap(i * 11.3 + Math.sin(t * 0.33 + a) * 3 + Math.sin(t * 1.3 + a * 2) * 0.5, f.x)
@@ -519,12 +533,14 @@ export class Fx {
       this.butterflies.setMatrixAt(i, M)
     }
     this.butterflies.instanceMatrix.needsUpdate = true
-    this.gulls.visible = dark < 0.6
-    for (let i = 0; i < this.gulls.count; i++) {
+    // Over land each flock keeps to its shore. On the open sea there are none, and one notices.
+    const flock = (land && GULLS[land.id]) ?? []
+    this.gulls.visible = flock.length > 0 && dark < 0.6 && sky.storm < 0.5
+    if (this.gulls.visible) for (let i = 0; i < this.gulls.count; i++) {
       const a = t * (0.13 + (i % 3) * 0.02) + i * 1.9
-      const [cx, cz, r] = [[6, 96, 17], [-30, 88, 22], [40, 84, 24], [70, 40, 26], [-88, 30, 20], [-4, 104, 14]][i % 6]
-      const x = cx + Math.cos(a) * r
-      const z = cz + Math.sin(a) * r * 0.7
+      const [cx, cz, r] = flock[i % flock.length]
+      const x = land!.ox + cx + Math.cos(a) * r
+      const z = land!.oz + cz + Math.sin(a) * r * 0.7
       // High ones would sail right past the camera, so they keep low, and stay off the player's head.
       const clear = smoothstep(5, 9, Math.hypot(x - f.x, z - f.z - 4))
       M.compose(new THREE.Vector3(x, 5.6 + Math.sin(t * 0.4 + i) * 1.1, z), Q.setFromEuler(E.set(0, -a, 0.32, 'YXZ')), new THREE.Vector3().setScalar(0.0001 + clear * 0.72))

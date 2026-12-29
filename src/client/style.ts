@@ -13,6 +13,10 @@ export const U = {
   uOver: { value: new THREE.Vector2(999, 1) },
   uCloud: { value: null as THREE.Texture | null },
   uCloudy: { value: 0.32 },
+  /** Lights of the northern night, 0 to 1. */
+  uAurora: { value: 0 },
+  /** How hard it rains, 0 to 1. */
+  uWet: { value: 0 },
   uRim: { value: new THREE.Color(0.35, 0.42, 0.5) },
   uGlowColor: { value: new THREE.Color(1, 0.93, 0.7) },
   /** Which 2 m tiles have a floor on them. */
@@ -182,6 +186,8 @@ export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}):
         uniform vec2 uOver;
         uniform sampler2D uCloud;
         uniform float uCloudy;
+        uniform float uAurora;
+        uniform float uWet;
         uniform float uTime;
         uniform vec3 uRim;
         uniform vec3 uGlowColor;
@@ -212,6 +218,11 @@ export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}):
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin
         .replace('getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight );
           directLight.color *= 1.0 - uCloudy * smoothstep( 0.42, 0.66, texture2D( uCloud, vWorld.xz * 0.0062 + uTime * vec2( 0.0021, 0.0009 ) ).r );
+          if ( uAurora > 0.01 ) {
+            // Curtains of light that wander over the land.
+            float au = texture2D( uCloud, vWorld.xz * vec2( 0.0052, 0.0019 ) + uTime * vec2( 0.0052, 0.0017 ) ).r + 0.05 * sin( vWorld.x * 0.5 + vWorld.z * 0.2 + uTime * 0.7 );
+            directLight.color += uAurora * smoothstep( 0.43, 0.50, au ) * smoothstep( 0.68, 0.55, au ) * mix( vec3( 0.10, 1.35, 0.45 ), vec3( 0.95, 0.20, 1.10 ), smoothstep( 0.50, 0.62, au ) );
+          }
           // Light and shade part cleanly, which also hides the grain of the shadow map where light only grazes.
           directLight.color *= mix( smoothstep( 0.03, 0.26, dot( geometryNormal, directLight.direction ) ), 1.0, vLeaf );`)
         .replace(SHADOW, `styleShadow( ${SHADOW} )`))

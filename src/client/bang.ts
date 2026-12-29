@@ -9,10 +9,11 @@ import type { LandId } from '../sim/land.ts'
 import type { Ev, World } from '../sim/world.ts'
 import { boulder, stonePaint, stonePoints } from './flora.ts'
 import { SHAPE, type Fx } from './fx.ts'
-import { brushed, C, Geo, mix, ramp, type V3 } from './geo.ts'
+import { C, Geo, mix, ramp, type V3 } from './geo.ts'
 import { afloat, levelAt } from './level.ts'
 import { glowTexture, lambert, stylize, U } from './style.ts'
 import { arrowGeo, toolGeo } from './tools.ts'
+import { firepot } from './wares.ts'
 
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
 /** Two colours for each force: the body of it and its light. */
@@ -1408,17 +1409,6 @@ const POT = stylize(lambert({ side: THREE.DoubleSide }), { rim: 0.4, gloss: true
 let POTG: THREE.BufferGeometry | null = null
 function potGeo() {
   return (POTG ??= firepot().build())
-}
-/** The burning pot people throw. */
-export function firepot(): Geo {
-  const g = new Geo()
-  const clay = C(0x9c4f34)
-  const ring = (r: number, y: number): V3[] => Array.from({ length: 10 }, (_, i) => [Math.sin((i / 10) * 6.283) * r, y, Math.cos((i / 10) * 6.283) * r])
-  g.grid([ring(0.09, -0.17), ring(0.17, -0.1), ring(0.2, 0.02), ring(0.16, 0.12), ring(0.09, 0.17), ring(0.11, 0.21)], brushed(clay, { from: -0.17, to: 0.21, k: 0.3 }), { loop: true, cap: [true, true] })
-  g.grid([ring(0.185, 0.045), ring(0.205, 0.05), ring(0.2, 0.085), ring(0.18, 0.09)], C(0xf0c26a), { loop: true })
-  // The rag that burns.
-  g.hull([[-0.06, 0.18, -0.05], [0.06, 0.18, -0.05], [0, 0.18, 0.07], [-0.03, 0.31, 0], [0.05, 0.28, 0.02], [0.01, 0.35, -0.02]], C(0xf3dfb4))
-  return g
 }
 const VINEM = stylize(lambert({ side: THREE.DoubleSide }), { rim: 0.4, key: 'bang' })
 let VINE: THREE.BufferGeometry | null = null

@@ -146,6 +146,8 @@ export interface Player {
   /** Coarse grid of places seen, for the map: of the first island, and of the others. */
   seen: Uint8Array
   saw: Partial<Record<LandId, Uint8Array>>
+  /** Stretches of open sea one has crossed, on a grid over the whole world. */
+  sailed: Uint8Array
   /** The boat one is on, and where it is meant to go. */
   aboard: number | null
   course: { x: number; z: number; tries: number; then?: Target } | null
@@ -269,6 +271,7 @@ export type Ev =
   | { t: 'news'; text: string }
 
 export const SEEN = 64
+export const SAILED = 128
 /** What a person has besides body and belongings. Kept islands from before get it on opening. */
 const FRESH = () => ({ course: null, helm: null, swim: false, breath: BREATH, walk: { left: -1, best: 0, t: 0 }, auras: [] as Aura[], cds: {} as Record<string, number>, kx: 0, kz: 0, heat: 0, next: null, beat: 0, place: null, placeT: 0, arm: null, armWait: 0, band: 'free' as Band, talking: null, duel: null, sow: null })
 /** Things made for fighting, as against tools one can also fight with. */
@@ -853,7 +856,7 @@ export class World implements Ground {
       bag: Array(BAG_SLOTS).fill(null),
       gear: { hand: null, body: null, head: null, back: null, pack: null },
       act: { k: 'idle' }, goal: null, path: null, input: { x: 0, z: 0 }, home: null, notes: [],
-      dead: 0, safe: 0, rollWait: 0, hurtAt: -99, repath: 0, seen: new Uint8Array(SEEN * SEEN), saw: {}, aboard: null, warm: 0, crosses: [], been: [], ride: null, deeds: DEEDS(),
+      dead: 0, safe: 0, rollWait: 0, hurtAt: -99, repath: 0, seen: new Uint8Array(SEEN * SEEN), saw: {}, sailed: new Uint8Array(SAILED * SAILED), aboard: null, warm: 0, crosses: [], been: [], ride: null, deeds: DEEDS(),
       ...FRESH(),
     }
   }
@@ -1481,7 +1484,14 @@ export class World implements Ground {
   private look(p: Player) {
     const c = SIZE / SEEN
     // One sees further over open water.
-    const R = p.aboard !== null ? 32 : 17
+    const out = p.aboard !== null || p.swim
+    const R = p.aboard !== null ? 38 : 17
+    if (out) {
+      const q = WORLD / SAILED
+      const [x, z] = [(p.x + WORLD / 2) / q, (p.z + WORLD / 2) / q]
+      for (let i = Math.floor(x - R / q); i <= x + R / q; i++) for (let j = Math.floor(z - R / q); j <= z + R / q; j++)
+        if (i >= 0 && j >= 0 && i < SAILED && j < SAILED && Math.hypot(i + 0.5 - x, j + 0.5 - z) * q < R + 4) p.sailed[j * SAILED + i] = 1
+    }
     for (const l of this.terrain.lands) {
       const [x, z] = [p.x - l.ox, p.z - l.oz]
       if (!l.ready || Math.abs(x) > HALF + R || Math.abs(z) > HALF + R) continue
@@ -2299,13 +2309,14 @@ export class World implements Ground {
     for (const p of [...d.players, ...(d.folk ?? [])] as unknown as Player[]) {
       const grid = (s: unknown) => (s ? Uint8Array.from(s as string, (c) => Number(c)) : new Uint8Array(SEEN * SEEN))
       const seen = grid(p.seen)
+      const sailed = p.sailed ? Uint8Array.from(p.sailed as unknown as string, (c) => Number(c)) : new Uint8Array(SAILED * SAILED)
       const saw = Object.fromEntries(Object.entries(p.saw ?? {}).map(([k, v]) => [k, grid(v)])) as Player['saw']
       const aboard = p.aboard !== undefined && p.aboard !== null && w.boats.has(p.aboard) ? p.aboard : null
       const gear = { ...p.gear }
       for (const k of Object.keys(gear) as GearSlot[]) if (!known(gear[k])) gear[k] = null
       const skills = Object.fromEntries(SKILL_IDS.map((k) => [k, p.skills[k] ?? 0])) as Player['skills']
       const ride = p.ride && p.ride.sp in SPECIES ? { ...p.ride, auras: [], cds: {}, cast: null } : null
-      const q: Player = { ...p, ...FRESH(), band: p.band ?? 'free', max: p.max ?? 100, skills, gear, bag: bag(p.bag, Math.max(p.bag.length, BAG_SLOTS)), seen, saw, aboard, warm: p.warm ?? 0, crosses: p.crosses ?? [], been: (p.been ?? []).filter((k) => k in PLACES), ride, deeds: { ...DEEDS(), ...p.deeds } }
+      const q: Player = { ...p, ...FRESH(), band: p.band ?? 'free', max: p.max ?? 100, skills, gear, bag: bag(p.bag, Math.max(p.bag.length, BAG_SLOTS)), seen, saw, sailed, aboard, warm: p.warm ?? 0, crosses: p.crosses ?? [], been: (p.been ?? []).filter((k) => k in PLACES), ride, deeds: { ...DEEDS(), ...p.deeds } }
       if (q.mind) q.mind = { ...MIND(), ...q.mind }
       ;(q.mind && q.mind.back > w.days ? w.resting : w.players).push(q)
     }
@@ -2330,7 +2341,7 @@ function layOf(nodes: Node[]): number {
 }
 /** A person as they are put away: standing still, with nothing going on. */
 const resting = (p: Player) => ({
-  ...p, ...FRESH(), band: p.band, act: { k: 'idle' as const }, goal: null, path: null, input: { x: 0, z: 0 }, dead: 0, hp: p.dead ? 70 : p.hp, hurtAt: -99, seen: p.mind ? '' : [...p.seen].join(''), saw: Object.fromEntries(Object.entries(p.saw).map(([k, v]) => [k, [...v!].join('')])),
+  ...p, ...FRESH(), band: p.band, act: { k: 'idle' as const }, goal: null, path: null, input: { x: 0, z: 0 }, dead: 0, hp: p.dead ? 70 : p.hp, hurtAt: -99, seen: p.mind ? '' : [...p.seen].join(''), sailed: p.mind || !p.sailed.includes(1) ? '' : [...p.sailed].join(''), saw: Object.fromEntries(Object.entries(p.saw).map(([k, v]) => [k, [...v!].join('')])),
   ...(p.mind ? { mind: { ...p.mind, foe: null, st: 'idle' as const, wait: 0, hunt: null, held: null, flee: null, home: p.mind.base ?? p.mind.home, base: undefined, step: null } } : {}),
 })
 /** Korean particles depend on whether the last syllable is closed. */

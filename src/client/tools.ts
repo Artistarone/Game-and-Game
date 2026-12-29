@@ -6,7 +6,7 @@ import { ITEMS, item, type ItemId, type Stack } from '../sim/data.ts'
 import { crest } from './gear.ts'
 import { C, Geo, mix, ramp, type V3 } from './geo.ts'
 
-const WOODS: Partial<Record<ItemId, number>> = { branch: 0x8f6a48, birch: 0xeadcbc, oak: 0x9c6335, pine: 0xc4824e, palm: 0xbfa170 }
+const WOODS: Partial<Record<ItemId, number>> = { branch: 0x8f6a48, birch: 0xeadcbc, oak: 0x9c6335, pine: 0xc4824e, palm: 0xbfa170, spruce: 0xc9c2dc }
 export const woodColor = (id: ItemId) => C(WOODS[id] ?? ITEMS[id].color)
 const CORD = C(0xcfc27c)
 
@@ -20,6 +20,16 @@ const FINISH: Partial<Record<ItemId, { body: number; edge: number; shine: number
   iron: { body: 0x5c5a86, edge: 0xd8cfe4, shine: 0.9, glow: 0 },
   crystal: { body: 0x1f9fe0, edge: 0xb8f6ff, shine: 0.2, glow: 1.35 },
   star: { body: 0xf0962c, edge: 0xfff0b8, shine: 0.3, glow: 1.5 },
+  sandstone: { body: 0xb8623f, edge: 0xf0b080, shine: 0, glow: 0 },
+  ice: { body: 0x5f98ec, edge: 0xe4f7ff, shine: 0.65, glow: 0.22 },
+  gold: { body: 0xd88d1c, edge: 0xfff0a0, shine: 0.95, glow: 0.05 },
+  frostIron: { body: 0x5f84cc, edge: 0xeaf9ff, shine: 0.9, glow: 0.16 },
+  sting: { body: 0x5c1d38, edge: 0xc8506c, shine: 0.7, glow: 0.06 },
+  wormTooth: { body: 0xcf9c66, edge: 0xfff0d2, shine: 0.45, glow: 0 },
+  ivory: { body: 0xdcc39a, edge: 0xfffaec, shine: 0.5, glow: 0 },
+  sharkTooth: { body: 0xb9b5c6, edge: 0xfbf7f0, shine: 0.55, glow: 0 },
+  frostHeart: { body: 0x3fb0f0, edge: 0xd4fbff, shine: 0.3, glow: 1.5 },
+  coral: { body: 0xd2435c, edge: 0xffb09c, shine: 0.2, glow: 0.2 },
 }
 const finishOf = (id: ItemId) => {
   const f = FINISH[id]
@@ -155,7 +165,9 @@ function bow(g: Geo, id: ItemId, head: ItemId) {
 export const ROD_TIP: V3 = [0, 0.16, 1.72]
 /** Where the stone of a staff sits, and the light it gives. */
 export const STAFF_TIP = 0.98
-export const STAFF_LIGHT: Partial<Record<ItemId, number>> = { crystal: 0x6fd8ff, obsidian: 0xff7a2a, copper: 0xb58cff, bone: 0x7dffb0, star: 0xffc46a }
+export const STAFF_LIGHT: Partial<Record<ItemId, number>> = { crystal: 0x6fd8ff, obsidian: 0xff7a2a, copper: 0xb58cff, bone: 0x7dffb0, star: 0xffc46a, coral: 0x8dffb4, frostHeart: 0x9fecff }
+/** Stones whose own colour shows through the light they give. */
+const CLEAR = new Set<ItemId>(['crystal', 'star', 'frostHeart', 'coral'])
 /** A long shaft that ends in two horns, with the stone hanging between them. */
 function staff(g: Geo, id: ItemId, handleId: ItemId) {
   const f = finishOf(id)
@@ -173,7 +185,7 @@ function staff(g: Geo, id: ItemId, handleId: ItemId) {
   // The stone.
   g.finish(0.35, id === 'obsidian' || id === 'bone' || id === 'copper' ? 0.5 : Math.max(0.8, f.glow), () => g.move(0, 0, STAFF_TIP, () => {
     const ring = (z: number, r: number): V3[] => Array.from({ length: 6 }, (_, i) => [Math.sin((i / 6) * 6.283) * r, Math.cos((i / 6) * 6.283) * r, z])
-    g.grid([ring(-0.13, 0.008), ring(-0.05, 0.06), ring(0.035, 0.07), ring(0.17, 0.004)], (i: number, k: number) => ramp(mix(id === 'crystal' || id === 'star' ? f.body : light, id === 'crystal' || id === 'star' ? f.edge : C(0xfff0d8), (k % 3) * 0.24), 0.46 + (i % 2) * 0.16 + (k % 2) * 0.12), { loop: true, cells: true })
+    g.grid([ring(-0.13, 0.008), ring(-0.05, 0.06), ring(0.035, 0.07), ring(0.17, 0.004)], (i: number, k: number) => ramp(mix(CLEAR.has(id) ? f.body : light, CLEAR.has(id) ? f.edge : C(0xfff0d8), (k % 3) * 0.24), 0.46 + (i % 2) * 0.16 + (k % 2) * 0.12), { loop: true, cells: true })
   }))
   g.finish(0.7, 0, () => { for (const k of [1, -1]) g.move(0, k * 0.135, 0.9, () => g.hull([[0.018, 0, 0], [-0.018, 0, 0], [0, k * 0.03, 0], [0, 0, 0.03], [0, 0, -0.03]], (_x, _y, _z, nx, ny) => ramp(GOLD, 0.5 + ny * 0.3 + nx * 0.1))) })
 }

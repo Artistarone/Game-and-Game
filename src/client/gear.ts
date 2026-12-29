@@ -2,6 +2,7 @@
 
 import * as THREE from 'three'
 import { clamp, lerp, mulberry, smoothstep } from '../sim/rng.ts'
+import type { ItemId } from '../sim/data.ts'
 import type { Wear } from './body.ts'
 import { hand } from './body.ts'
 import { Figure, I, Shape, headAt, only, share, skullRows, type Side, type Weigh, type Weights } from './figure.ts'
@@ -273,11 +274,14 @@ function shoulder(f: Figure, sh: Shape, s: Side, o: { main: Paint; rim: Paint; s
   }, 36)
 }
 
+/** Plates and their edges, by the metal they were beaten from. */
+const METALS: Partial<Record<ItemId, [THREE.Color, THREE.Color]>> = { copper: [C(0xb8683c), C(0xf0c790)], gold: [C(0xd8911c), C(0xfff0b0)], frostIron: [C(0x6a8fd6), C(0xeef9ff)] }
+
 /** Full plate: dark cloth beneath, coloured steel, pale trim, a strip of cloth with the island's mark. */
 function plate(f: Figure, sh: Shape, w: Weights, o: Wear) {
   const { J, b } = sh
-  const main = o.dyed ? o.main : o.of === 'copper' ? C(0xb8683c) : C(0x5c5a86)
-  const trimC = o.of === 'copper' ? C(0xf0c790) : STEEL
+  const main = o.dyed ? o.main : METALS[o.of]?.[0] ?? C(0x5c5a86)
+  const trimC = METALS[o.of]?.[1] ?? STEEL
   const field = brushed(main, { k: 0.26 })
   const trim = brushed(trimC, { k: 0.24, at: 0.54 })
   const under = brushed(DARK, { k: 0.2 })
@@ -515,8 +519,8 @@ function strawHat(g: Geo, o: Wear) {
 /** Closed helm: a keel over the crown, a beaked visor, and a long plume. */
 function helm(g: Geo, b: number, o: Wear) {
   const { s } = headAt(b)
-  const main = o.of === 'copper' ? C(0xb8683c) : C(0x5c5a86)
-  const trimC = o.of === 'copper' ? C(0xf0c790) : STEEL
+  const main = METALS[o.of]?.[0] ?? C(0x5c5a86)
+  const trimC = METALS[o.of]?.[1] ?? STEEL
   const plume = o.dyed ? o.main : C(0xc2281f)
   const field = brushed(main, { k: 0.26 })
   const trim = brushed(trimC, { k: 0.24, at: 0.54 })

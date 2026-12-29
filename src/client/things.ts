@@ -10,13 +10,18 @@ import { crest, gearBody, gearHead, gearPack } from './gear.ts'
 import { C, Geo, brushed, curve, lump, mix, planes, ramp, tufts, type V3 } from './geo.ts'
 import { barley, bowl, coins, fish, isFish, loaf, pearl, pumpkin, rodPicture } from './goods.ts'
 import { arrowGeo, BOW, toolGeo } from './tools.ts'
+import { bill, cactusPiece, datePiece, fin, snowberryPiece, ware } from './wares.ts'
 
 const TAU = Math.PI * 2
 const RED = C(0xb5322a)
 const CREAM = C(0xf3e4c6)
 
-const BARK: Partial<Record<ItemId, number>> = { birch: 0xddd2c4, oak: 0x7a4f40, pine: 0x9c573c, palm: 0xb07c56 }
-const HEART: Partial<Record<ItemId, number>> = { birch: 0xf2deb6, oak: 0xcf9a62, pine: 0xe5a868, palm: 0xe6c088 }
+const BARK: Partial<Record<ItemId, number>> = { birch: 0xddd2c4, oak: 0x7a4f40, pine: 0x9c573c, palm: 0xb07c56, spruce: 0x8a88ac }
+/** What runs through each kind of ore, and what it runs through: rock, vein, shine, glow. */
+const ORES: Partial<Record<ItemId, [number, number, number, number]>> = { ore: [0x8f7a72, 0xe8854a, 0.85, 0], ironOre: [0x5d5570, 0xb9c0e4, 0.85, 0], goldOre: [0x9a5a48, 0xffcf45, 0.9, 0.12], frostOre: [0x5c5a8c, 0xbfeaff, 0.8, 0.3] }
+/** Bars: the metal, its lit edge, glow. */
+const BARS: Partial<Record<ItemId, [number, number, number]>> = { copper: [0xe08a4e, 0xffc991, 0], iron: [0x7a7698, 0xd8cfe4, 0], gold: [0xe9a326, 0xfff2a8, 0.05], frostIron: [0x7f9fd8, 0xecfaff, 0.14] }
+const HEART: Partial<Record<ItemId, number>> = { birch: 0xf2deb6, oak: 0xcf9a62, pine: 0xe5a868, palm: 0xe6c088, spruce: 0xeadfe8 }
 function log(g: Geo, id: ItemId, p: V3, len: number, r: number, ry: number, seed: number) {
   const bark = C(BARK[id]!)
   const heart = C(HEART[id]!)
@@ -44,7 +49,7 @@ function log(g: Geo, id: ItemId, p: V3, len: number, r: number, ry: number, seed
 /** A skin laid flat: legs out, the spine darker, the edges pale. */
 function hide(g: Geo, id: ItemId) {
   const c = C(item(id).color)
-  const fur = id !== 'hideDeer'
+  const fur = id !== 'hideDeer' && id !== 'hideSeal' && id !== 'hideShark'
   const half: [number, number][] = [[0, 0.56], [0.085, 0.53], [0.13, 0.42], [0.25, 0.38], [0.39, 0.47], [0.48, 0.39], [0.42, 0.22], [0.37, 0.02], [0.4, -0.18], [0.49, -0.36], [0.4, -0.45], [0.24, -0.38], [0.1, -0.42], [0.045, -0.58]]
   const ring = [...half, ...half.slice(1).reverse().map(([x, z]) => [-x, z] as [number, number])]
   const rng = mulberry(id.length + 4)
@@ -62,7 +67,8 @@ function hide(g: Geo, id: ItemId) {
   const tone = [0.2, 0.34, 0.5, 0.72]
   const pale = fur ? mix(c, C(0xe9dccb), 0.45) : mix(c, C(0xfbe6bd), 0.5)
   g.grid([at(0.1, 0.115), at(0.4, 0.1), at(0.7, 0.075), at(0.9, 0.045), at(1, 0.012)], (i: number, k: number) => ramp(i === 3 ? pale : c, tone[i] + ((k * 7 + i * 3) % 5) * 0.035), { loop: true, cells: true, mid: [0, -2, 0], cap: [true, false] })
-  if (id === 'hideDeer') for (const [x, z] of [[0.12, 0.12], [-0.13, 0.2], [-0.08, -0.12], [0.17, -0.16], [0.02, 0.3], [-0.2, -0.24], [0.2, 0.26]]) g.move(x, 0.105, z, () => g.box(0.045, 0.01, 0.045, C(0xf6e4c2), 0.004, true), 0.7)
+  if (id === 'hideShark') fin(g)
+  else if (!fur) for (const [x, z] of [[0.12, 0.12], [-0.13, 0.2], [-0.08, -0.12], [0.17, -0.16], [0.02, 0.3], [-0.2, -0.24], [0.2, 0.26]]) g.move(x, 0.105, z, () => g.box(0.045, 0.01, 0.045, C(id === 'hideSeal' ? 0x4f5a70 : 0xf6e4c2), 0.004, true), 0.7)
 }
 
 function flower(g: Geo, c: THREE.Color) {
@@ -115,7 +121,11 @@ const FOOD: Partial<Record<ItemId, (g: Geo, p: V3, s: number) => void>> = {
   },
   meat: (g, p, s) => lumpAt(g, p, 0.13 * s, C(0xa85a38)),
   pumpkin: (g, p, s) => lumpAt(g, p, 0.125 * s, C(0xe8832c)),
-  ...Object.fromEntries((['carp', 'sweetfish', 'bream', 'squid', 'moonfish'] as ItemId[]).map((id) => [id, (g: Geo, p: V3, s: number) => g.move(p[0], p[1], p[2], () => fish(g, id), Math.PI / 2, 0, 0, 0.34 * s)])),
+  cactus: (g, p, s) => cactusPiece(g, [p[0], p[1] - 0.1 * s, p[2]], 0.34 * s, false),
+  date: (g, p, s) => { for (const [x, y, z] of [[0, 0, 0], [0.09, 0.02, 0.04], [-0.05, 0.05, 0.07]]) datePiece(g, [p[0] + x * s, p[1] + y * s, p[2] + z * s], 0.86 * s) },
+  snowberry: snowberryPiece,
+  crab: (g, p, s) => g.move(p[0], p[1] - 0.05 * s, p[2], () => ware(g, 'crab'), 0, 0, 0, 0.3 * s),
+  ...Object.fromEntries((['carp', 'sweetfish', 'bream', 'squid', 'moonfish', 'tuna', 'swordfish'] as ItemId[]).map((id) => [id, (g: Geo, p: V3, s: number) => g.move(p[0], p[1], p[2], () => fish(g, id), Math.PI / 2, 0, 0, 0.34 * s)])),
 }
 const lumpAt = (g: Geo, p: V3, r: number, c: THREE.Color) => lump(g, p, r, c, 21, 0.8, 15)
 
@@ -190,6 +200,7 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
   const id = s.id
   const c = C(item(id).color)
   const parts = s.make?.parts
+  if (ware(g, id)) return g
   switch (id) {
     case 'branch':
       for (const [x, y, r, k] of [[-0.09, 0.05, 0.3, 0.5], [0.08, 0.05, -0.25, 0.36], [0, 0.14, 0.05, 0.62]]) {
@@ -197,20 +208,21 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
         g.loft([{ p: [x, y + 0.02, 0.1], r: 0.026 }, { p: [x + 0.15, y + 0.13, 0.25], r: 0.012 }], 5, planes(ramp(C(0x9a6c4c), k)), { along: true, flat: true })
       }
       break
-    case 'birch': case 'oak': case 'pine': case 'palm':
+    case 'birch': case 'oak': case 'pine': case 'palm': case 'spruce':
       log(g, id, [-0.165, 0.15, 0], 0.86, 0.155, 0.04, 3)
       log(g, id, [0.16, 0.15, 0.03], 0.86, 0.155, -0.05, 5)
       log(g, id, [0, 0.42, -0.02], 0.86, 0.155, 0.02, 8)
       break
-    case 'stone': case 'flint': case 'obsidian': case 'ore': case 'ironOre': {
-      const rock = id === 'ore' ? C(0x8f7a72) : id === 'ironOre' ? C(0x5d5570) : c
+    case 'stone': case 'flint': case 'obsidian': case 'ore': case 'ironOre': case 'goldOre': case 'frostOre': {
+      const ore = ORES[id]
+      const rock = ore ? C(ore[0]) : c
       g.finish(id === 'obsidian' ? 0.95 : id === 'flint' ? 0.25 : 0, 0, () => {
         lump(g, [-0.13, 0.2, 0], 0.27, rock, 3 + id.length)
         lump(g, [0.21, 0.13, 0.11], 0.18, ramp(rock, 0.6), 9 + id.length)
         lump(g, [0.02, 0.09, 0.27], 0.12, ramp(rock, 0.42), 14)
       })
-      const vein = id === 'ore' ? C(0xe8854a) : C(0xb9c0e4)
-      if (id === 'ore' || id === 'ironOre') g.finish(0.85, 0, () => { for (const [x, y, z, r] of [[-0.12, 0.39, 0.1, 0.075], [-0.27, 0.25, 0.17, 0.08], [0.01, 0.2, 0.2, 0.07], [0.24, 0.24, 0.2, 0.065], [0.3, 0.12, 0.25, 0.05], [0.0, 0.13, 0.36, 0.05]]) lump(g, [x, y, z], r, vein, Math.round(x * 90 + 40), 1, 9) })
+      const vein = C(ore?.[1] ?? 0)
+      if (ore) g.finish(ore[2], ore[3], () => { for (const [x, y, z, r] of [[-0.12, 0.39, 0.1, 0.075], [-0.27, 0.25, 0.17, 0.08], [0.01, 0.2, 0.2, 0.07], [0.24, 0.24, 0.2, 0.065], [0.3, 0.12, 0.25, 0.05], [0.0, 0.13, 0.36, 0.05]]) lump(g, [x, y, z], r, vein, Math.round(x * 90 + 40), 1, 9) })
       break
     }
     case 'crystal':
@@ -232,10 +244,9 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
         for (const k of [-1, 1]) for (const q of [-1, 1]) g.blob([q * 0.05, 0, k * 0.4], 0.076, planes(c), { detail: 0, flat: true })
       }, r)
       break
-    case 'copper': case 'iron': {
-      const main = id === 'iron' ? C(0x7a7698) : c
-      const lit = id === 'iron' ? C(0xd8cfe4) : C(0xffc991)
-      for (const [x, y, z, r] of [[-0.155, 0, 0, 0.1], [0.165, 0, 0.02, -0.08], [0, 0.165, 0, 0.5]]) g.finish(0.8, 0, () => g.move(x, y, z, () => {
+    case 'copper': case 'iron': case 'gold': case 'frostIron': {
+      const [main, lit] = BARS[id]!.map((q) => C(q))
+      for (const [x, y, z, r] of [[-0.155, 0, 0, 0.1], [0.165, 0, 0.02, -0.08], [0, 0.165, 0, 0.5]]) g.finish(0.8, BARS[id]![2], () => g.move(x, y, z, () => {
         const row = (hy: number, hx: number, hz: number): V3[] => [[hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz], [-hx, hy, hz]]
         g.grid([row(0, 0.13, 0.26), row(0.13, 0.098, 0.216)], planes(main, 0.08), { loop: true, cap: [true, false] })
         g.grid([row(0.13, 0.098, 0.216), row(0.155, 0.08, 0.194)], ramp(lit, 0.56), { loop: true })
@@ -258,7 +269,7 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
       for (const y of [0.29, 0.36]) g.grid([ring(0.08, y - 0.034), ring(0.104, y - 0.024), ring(0.104, y + 0.018), ring(0.08, y + 0.028)], planes(RED, 0.14), { loop: true })
       break
     }
-    case 'hideRabbit': case 'hideDeer': case 'hideBoar': case 'hideWolf': case 'hideMoose': case 'hideBear': hide(g, id); break
+    case 'hideRabbit': case 'hideDeer': case 'hideBoar': case 'hideWolf': case 'hideMoose': case 'hideBear': case 'hideFrost': case 'hideSeal': case 'hideMammoth': case 'hideShark': hide(g, id); break
     case 'berry':
       FOOD.berry!(g, [0, 0.14, 0], 2.4)
       for (const k of [-1, 1]) {
@@ -293,7 +304,11 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
       break
     }
     case 'stew': bowl(g, parts ?? ['meat', 'mushroom', 'pumpkin'], FOOD); break
-    case 'carp': case 'sweetfish': case 'bream': case 'squid': case 'moonfish': fish(g, id); break
+    case 'carp': case 'sweetfish': case 'bream': case 'squid': case 'moonfish': case 'tuna': fish(g, id); break
+    case 'swordfish':
+      fish(g, id)
+      bill(g)
+      break
     case 'barley': barley(g); break
     case 'pumpkin': pumpkin(g, [0, 0, 0], 0.4); break
     case 'bread': loaf(g); break
@@ -345,6 +360,13 @@ export function iconTurn(id: ItemId): [number, number, number] {
   if (d.slot) return [0.1, 0.36, 0]
   if (d.tags?.includes('hide')) return [1.08, 0.24, 0]
   if (id === 'fiber') return [0.16, 0.4, -0.42]
+  if (id === 'chart') return [1.02, 0.2, 0]
+  if (id === 'feather') return [1.05, 0.7 + Math.PI, 0]
+  if (id === 'hideScorp') return [1.05, 0.55, 0]
+  if (id === 'sting' || id === 'wormTooth') return [0.16, -0.3, 0.12]
+  if (id === 'sharkTooth' || id === 'coral') return [0.12, 0.25, 0]
+  if (id === 'crab') return [0.75, 0.3, 0]
+  if (id === 'firepot' || id === 'cactus' || id === 'date' || id === 'frostHeart') return [0.2, 0.35, 0]
   if (id === 'crystal') return [0.2, 0.3, 0]
   return [0.42, 0.62, 0]
 }

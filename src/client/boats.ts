@@ -41,15 +41,15 @@ const foamMaterial = (light: THREE.IUniform) => new THREE.ShaderMaterial({
       // Around a hull that lies still there is only what laps at it.
       float ring = step( vA.y, - 0.5 );
       float young = mix( 1.0 - vA.y, 1.0, ring );
-      float arm = ( 1.0 - ring ) * smoothstep( 0.42, 0.9, side ) * smoothstep( 1.0, 0.95, side ) * mix( 0.5, 0.74, young ) * smoothstep( 0.0, 0.35, young );
-      float mid = smoothstep( 0.75, 0.0, side ) * young * young * 0.86;
+      float arm = ( 1.0 - ring ) * smoothstep( 0.6, 0.92, side ) * smoothstep( 1.0, 0.94, side ) * mix( 0.42, 0.72, young ) * smoothstep( 0.0, 0.3, young );
+      float mid = smoothstep( 0.8, 0.0, side ) * young * young * mix( 0.62, 0.86, ring );
       float k = max( arm, mid ) * vA.z;
-      float n = fb( p * 1.5 + vec2( uTime * 0.1, 0.0 ) );
+      float n = fb( p * 1.9 + vec2( uTime * 0.1, 0.0 ) );
       // Thin threads of foam where it is about to vanish.
       float lace = smoothstep( 0.13, 0.03, abs( vn( p * 2.6 - uTime * 0.12 ) - 0.5 ) ) * smoothstep( 0.14, 0.4, k );
-      float f = max( smoothstep( 0.0, 0.12, k - n * 1.02 ), lace * 0.6 );
+      float f = max( smoothstep( 0.0, 0.2, k - n * 1.04 ), lace * 0.55 ) * mix( 0.45, 1.0, young );
       if ( f < 0.02 ) discard;
-      gl_FragColor = vec4( vec3( 0.95, 0.94, 1.0 ) * uLight, f * 0.88 );
+      gl_FragColor = vec4( vec3( 0.90, 0.93, 1.0 ) * uLight, f * 0.84 );
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,

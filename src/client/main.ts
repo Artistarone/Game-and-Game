@@ -36,6 +36,7 @@ import { Stage, type Quality } from './stage.ts'
 import { claim, dropSave, holds, leaveNext, movedOn, readSave, readSettings, takeNext, writeSave, writeSettings, type Next } from './store.ts'
 import { U } from './style.ts'
 import { showTitle } from './title.ts'
+import { CALM, Weather } from './weather.ts'
 import { PLACES } from '../sim/places.ts'
 import { UI, h, KEYS, type Host, type Settings } from './ui.ts'
 
@@ -79,6 +80,8 @@ class Game {
   private bang!: Bang
   private crowd!: Crowd
   private boats!: BoatView
+  private readonly weather = new Weather()
+  private strokes = 0
   private readonly lines = new Lines()
   private readonly ghost = new Ghost()
   private readonly pins = new Pins(document.getElementById('over')!)
@@ -180,9 +183,10 @@ class Game {
       if (p.speed > 3.5) this.kick(p.x, p.z, 2)
     }
     this.crowd.onStroke = (p) => this.toil(p)
+    this.weather.onThunder = (far) => this.sound.rolling(far)
     this.crowd.covered = (x, z) => this.houses.covered(x, z, 0.7)
     this.icons = new Icons()
-    st.scene.add(this.scenery.group, this.scenery.water.mesh, this.nodes.group, this.houses.group, this.boats.group, this.beasts.group, this.crowd.group, this.bang.group, this.fx.group, this.lines.group, this.ghost.group)
+    st.scene.add(this.scenery.group, this.scenery.water.mesh, this.nodes.group, this.houses.group, this.boats.group, this.beasts.group, this.crowd.group, this.bang.group, this.fx.group, this.weather.group, this.lines.group, this.ghost.group)
     document.getElementById('app')!.append(this.tip)
     await progress(0.93, '아침이 옵니다')
     this.makeMan(this.me?.look ?? this.look)
@@ -1022,7 +1026,6 @@ class Game {
       case 'place': {
         if (!mine) break
         const { name, text } = PLACES[e.id]
-        ui.place(name)
         if (!e.first) break
         ui.news(name, text)
         sound.arrive()
@@ -1338,9 +1341,15 @@ class Game {
   /** One pull of the arms through the water. */
   private stroked(p: Player) {
     this.sound.stroke(p.x, p.z)
-    const level = this.w.tide()
-    this.fx.splash(p.x + Math.sin(p.dir) * 0.7, level, p.z + Math.cos(p.dir) * 0.7, 3, 0.6)
-    this.fx.add({ x: p.x, y: level + 0.03, z: p.z, life: 1.4, size: 0.5, grow: 2.8, color: C(0xe8fbff), a: 0.4, shape: SHAPE.ring, flat: true })
+    const level = this.w.tide() + 0.03
+    const c = C(0xe8fbff)
+    const [s, k] = [Math.sin(p.dir), Math.cos(p.dir)]
+    // One arm after the other throws up a little water, and the shoulders push a slow wave aside.
+    const side = ++this.strokes % 2 ? 0.42 : -0.42
+    const [x, z] = [p.x + s * 0.75 + k * side, p.z + k * 0.75 - s * side]
+    for (let i = 0; i < 5; i++) this.fx.add({ x, y: level, z, vx: s * 0.5 + (Math.random() - 0.5) * 1.2, vy: 0.9 + Math.random() * 1.1, vz: k * 0.5 + (Math.random() - 0.5) * 1.2, life: 0.35 + Math.random() * 0.2, size: 0.07 + Math.random() * 0.08, color: c, a: 0.8, shape: SHAPE.dot, grav: 8 })
+    this.fx.add({ x, y: level, z, life: 0.9, size: 0.25, grow: 3, color: c, a: 0.3, shape: SHAPE.puff, flat: true })
+    if (this.strokes % 3 === 0) this.fx.add({ x: p.x, y: level, z: p.z, life: 2.6, size: 0.8, grow: 3.4, color: c, a: 0.16, shape: SHAPE.ring, flat: true })
   }
   private asleep = false
   private later: (() => void) | null = null
@@ -1556,6 +1565,8 @@ class Game {
         focus.z += (q.z - spot.z) * 0.5 + Math.cos(st.yaw) * down
       }
     }
+    const out = this.playing && me ? me : null
+    this.weather.update(dt, out ? w.sky(out.x, out.z) : CALM, out ? w.terrain.over(out.x, out.z)?.id ?? null : null, w, st, this.scenery, this.fx, this.houses.inside, snap || this.snap)
     st.paintHour(this.playing ? w.hour : this.titleHour)
     st.update(this.zoomIn > 0 ? dt * 0.34 : dt, focus, snap || this.snap)
     const jumped = this.snap

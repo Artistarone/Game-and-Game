@@ -538,6 +538,12 @@ export function onDeck(w: World, p: Player, dt: number) {
 
 /** Throws a burning pot to a spot. */
 export function burnAt(w: World, p: Player, x: number, z: number, wait = 0.75) {
+  // What is thrown from a deck keeps the way of the ship. Sailors at the red mast have allowed for it already.
+  const b = boatOf(w, p)
+  if (b && !p.mind) {
+    x += Math.sin(b.dir) * b.v * wait
+    z += Math.cos(b.dir) * b.v * wait
+  }
   mark(w, p, 'disc', x, z, 0, 3, 0, wait)
   w.emit({ t: 'fx', k: 'lob', x: p.x, z: p.z, y: p.y + 1.6, tx: x, tz: z, time: wait, who: p.id })
   const q = zone(w, p, 'fall', x, z, { r: 3, life: wait, mul: 1, el: 'fire', blow: { kind: 'fire', push: 1.2, burn: 0.15, stop: true } })

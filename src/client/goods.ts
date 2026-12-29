@@ -9,7 +9,7 @@ import { woodColor } from './tools.ts'
 
 const TAU = Math.PI * 2
 const CREAM = C(0xf6e8cc)
-const ringY = (n: number, r: number, y: number, twist = 0): V3[] => Array.from({ length: n }, (_, i) => [Math.sin((i / n) * TAU + twist) * r, y, Math.cos((i / n) * TAU + twist) * r])
+export const ringY = (n: number, r: number, y: number, twist = 0): V3[] => Array.from({ length: n }, (_, i) => [Math.sin((i / n) * TAU + twist) * r, y, Math.cos((i / n) * TAU + twist) * r])
 
 // ------------------------------------------------------------------------ fish
 
@@ -19,6 +19,8 @@ const FISH: Partial<Record<ItemId, { h: number[]; thick: number; back: number; s
   sweetfish: { h: [0.025, 0.08, 0.115, 0.125, 0.11, 0.075, 0.045], thick: 0.6, back: 0x4e6b52, side: 0xa9c7ae, belly: 0xf6f2dc, fin: 0xe2b04a },
   bream: { h: [0.05, 0.19, 0.27, 0.265, 0.2, 0.12, 0.06], thick: 0.36, back: 0xa6323a, side: 0xe4746a, belly: 0xffe3d2, fin: 0xc24a44 },
   moonfish: { h: [0.08, 0.26, 0.35, 0.36, 0.28, 0.15, 0.06], thick: 0.3, back: 0x5a6fc0, side: 0xa8d4ff, belly: 0xf2fbff, fin: 0xf2a65a, glow: 0.55 },
+  tuna: { h: [0.05, 0.16, 0.23, 0.24, 0.19, 0.1, 0.035], thick: 0.72, back: 0x2c4274, side: 0x6f92c4, belly: 0xf0f2f4, fin: 0xf0c040 },
+  swordfish: { h: [0.055, 0.13, 0.165, 0.155, 0.12, 0.07, 0.035], thick: 0.62, back: 0x27488c, side: 0x4f8fd8, belly: 0xeef4fa, fin: 0x2c4f98 },
 }
 export const isFish = (id: ItemId) => id in FISH || id === 'squid'
 /** One metre from nose (-x) to tail, on its side in the page. */

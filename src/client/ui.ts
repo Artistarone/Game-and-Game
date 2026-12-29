@@ -11,11 +11,12 @@ import { errand, mime, type Mime } from '../sim/talk.ts'
 import { buy, tagged, worth } from '../sim/trade.ts'
 import { startRaid } from '../sim/village.ts'
 import { hullName, type Boat } from '../sim/sea.ts'
-import type { Bag, Player, Struct, World } from '../sim/world.ts'
+import { PLACES, seaAt } from '../sim/places.ts'
+import { BREATH, type Bag, type Player, type Struct, type World } from '../sim/world.ts'
 import { Bars } from './bars.ts'
 import { Deck, draw } from './deck.ts'
 import { Portrait, type Icons } from './icons.ts'
-import { MapPainter } from './map.ts'
+import { MapPainter, type View } from './map.ts'
 import { Meet } from './meet.ts'
 import { turns } from './pick.ts'
 import type { Quality } from './stage.ts'
@@ -157,8 +158,9 @@ export class UI {
   private letterEl: HTMLElement | null = null
   private sayEl: HTMLElement | null = null
   private readonly map: MapPainter
+  private view: View = 'land'
   private sig = ''
-  private readonly el = {} as Record<'base' | 'hp' | 'food' | 'hpT' | 'foodT' | 'belt' | 'menu' | 'mini' | 'log' | 'news' | 'hint' | 'veil' | 'flash' | 'time' | 'place', HTMLElement>
+  private readonly el = {} as Record<'base' | 'hp' | 'food' | 'hpT' | 'foodT' | 'belt' | 'menu' | 'mini' | 'log' | 'news' | 'hint' | 'veil' | 'flash' | 'time' | 'place' | 'air' | 'warm', HTMLElement>
   private miniC!: HTMLCanvasElement
   private miniDue = 0
   private newsTimer = 0
@@ -194,8 +196,10 @@ export class UI {
     e.food = h('span')
     e.hpT = h('em', { class: 'num' })
     e.foodT = h('em', { class: 'num' })
+    e.air = h('div', { class: 'meter thin air', role: 'img', 'aria-label': '숨', hidden: true }, h('span'), h('em', null, '숨'))
+    e.warm = h('div', { class: 'meter thin', role: 'img', hidden: true }, h('span'), h('em'))
     e.belt = h('div', { class: 'belt' })
-    e.base = h('div', { id: 'base' }, h('div', { class: 'vital' }, h('div', { class: 'meter hp', role: 'img', 'aria-label': '체력' }, e.hp, e.hpT), h('div', { class: 'meter food', role: 'img', 'aria-label': '포만감' }, e.food, e.foodT)), e.belt)
+    e.base = h('div', { id: 'base' }, h('div', { class: 'vital' }, e.air, e.warm, h('div', { class: 'meter hp', role: 'img', 'aria-label': '체력' }, e.hp, e.hpT), h('div', { class: 'meter food', role: 'img', 'aria-label': '포만감' }, e.food, e.foodT)), e.belt)
     this.bars = new Bars(this.host.w, this.host.me, caps(this.host.settings.hands), (s) => this.onArt(s), () => this.onRoll())
     e.base.prepend(h('div', { class: 'above' }, this.bars.casting, this.bars.states), this.bars.arts)
     e.menu = h('nav', { id: 'menu', 'aria-label': '창' },
@@ -236,6 +240,22 @@ export class UI {
     if (e.foodT.textContent !== t2) e.foodT.textContent = t2
     e.hp.parentElement!.classList.toggle('low', hp < max * 0.3 && hp > 0)
     e.food.parentElement!.classList.toggle('low', me.food < 12)
+    // What only matters now and then is only shown then.
+    e.air.hidden = me.breath > BREATH - 1
+    if (!e.air.hidden) {
+      ;(e.air.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.max(0, me.breath / BREATH)})`
+      e.air.classList.toggle('low', me.breath < BREATH * 0.3)
+    }
+    const cold = me.warm < 0
+    const hard = Math.abs(me.warm)
+    e.warm.hidden = hard < 26
+    if (!e.warm.hidden) {
+      ;(e.warm.firstElementChild as HTMLElement).style.transform = `scaleX(${Math.min(1, hard / 100)})`
+      e.warm.classList.toggle('cold', cold)
+      e.warm.classList.toggle('low', hard > 76)
+      const t = cold ? (hard > 82 ? '얼어붙는 중' : '추위') : hard > 82 ? '타들어 가는 중' : '더위'
+      if (e.warm.lastElementChild!.textContent !== t) e.warm.lastElementChild!.textContent = t
+    }
     const sig = this.signature()
     if (sig !== this.sig) {
       this.sig = sig
@@ -251,7 +271,9 @@ export class UI {
       const part = hr < 4.5 ? '깊은 밤' : hr < 6.5 ? '새벽' : hr < 11 ? '아침' : hr < 14 ? '한낮' : hr < 17.5 ? '오후' : hr < 20 ? '해질녘' : '밤'
       const text = `${w.day + 1}일째 ${part}`
       if (e.time.textContent !== text) e.time.textContent = text
-      if (this.mapEl) this.map.full(this.mapEl.querySelector('canvas')!, me)
+      const name = seaAt(w, me.x, me.z) ?? (me.place ? PLACES[me.place].name : '')
+      if (e.place.textContent !== name) e.place.textContent = name
+      if (this.mapEl) this.map.full(this.mapEl.querySelector('canvas')!, me, this.view)
     }
     if (this.newsTimer > 0) {
       this.newsTimer -= dt
@@ -328,10 +350,6 @@ export class UI {
     clearTimeout(Number(e.dataset.b))
     e.dataset.a = String(setTimeout(() => e.classList.add('old'), 5200))
     e.dataset.b = String(setTimeout(() => e.remove(), 6100))
-  }
-  /** The name of where one is, under the round map. */
-  place(name: string) {
-    this.el.place.textContent = name
   }
   news(title: string, text?: string, icon?: string) {
     this.newsQueue.push({ title, text, icon })
@@ -1056,10 +1074,19 @@ export class UI {
     this.hush()
     if (this.win) this.hide()
     this.menuBtns.get('map')?.setAttribute('aria-pressed', 'true')
+    this.view = me.aboard !== null || me.swim ? 'sea' : 'land'
+    const tabs = h('div', { class: 'tabs' })
+    const signs = h('ul')
+    const show = (v: View) => {
+      this.view = v
+      tabs.replaceChildren(...([['land', this.map.title(me)], ['sea', '바다']] as [View, string][]).map(([k, n]) => h('button', { 'aria-pressed': String(k === v), onclick: () => { this.host.sound.tick(); show(k) } }, n)))
+      signs.replaceChildren(...this.map.legend(me, v).map(([n, c]) => h('li', null, h('i', { style: `background:${c}` }), n)))
+      this.map.full(this.mapEl!.querySelector('canvas')!, me, v)
+    }
     this.mapEl = h('div', { id: 'map', role: 'dialog', 'aria-label': '지도', onclick: (e: Event) => e.target === this.mapEl && this.toggleMap() },
-      h('div', { class: 'sheet' }, h('header', null, h('h2', null, '지도'), h('button', { class: 'close', 'aria-label': '닫기', onclick: () => this.toggleMap() }, svg(SVG.x))), h('canvas'), h('ul', null, this.map.legend(me).map(([n, c]) => h('li', null, h('i', { style: `background:${c}` }), n)))))
+      h('div', { class: 'sheet' }, h('header', null, h('h2', null, '지도'), tabs, h('button', { class: 'close', 'aria-label': '닫기', onclick: () => this.toggleMap() }, svg(SVG.x))), h('canvas'), signs))
     this.hud.append(this.mapEl)
-    this.map.full(this.mapEl.querySelector('canvas')!, me)
+    show(this.view)
   }
 
   /** Puts the line one speaks into away. Returns false when there was none. */

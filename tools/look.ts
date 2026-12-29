@@ -9,6 +9,9 @@ import { Scenery } from '../src/client/scenery.ts'
 import { HouseView } from '../src/client/houses.ts'
 import { NodeView } from '../src/client/nodes.ts'
 import { U } from '../src/client/style.ts'
+import { Fx } from '../src/client/fx.ts'
+import { CALM, Weather } from '../src/client/weather.ts'
+import type { Sky } from '../src/sim/sky.ts'
 
 const canvas = document.getElementById('view') as HTMLCanvasElement
 const t0 = performance.now()
@@ -22,9 +25,11 @@ log('nodes')
 const houses = new HouseView(w)
 let scenery: Scenery | null = null
 let boats: BoatView | null = null
+let weather: Weather | null = null
+let fx: Fx | null = null
 interface Craft { kind: BoatKind; mat?: string; x: number; z: number; dir: number; v?: number; set?: number; dye?: number; bend?: number }
 /** Places count from the middle of the island. */
-const look = (o: { land?: LandId; x: number; z: number; dist?: number; hour?: number; yaw?: number; pitch?: number; time?: number; boats?: Craft[] }) => {
+const look = (o: { land?: LandId; x: number; z: number; dist?: number; hour?: number; yaw?: number; pitch?: number; time?: number; boats?: Craft[]; sky?: Partial<Sky>; flash?: boolean }) => {
   const l = w.terrain.land(o.land ?? 'home')
   w.arriveAt(l.ox, l.oz)
   w.days = (o.hour ?? 10) / 24
@@ -72,6 +77,27 @@ const look = (o: { land?: LandId; x: number; z: number; dist?: number; hour?: nu
     }
     U.uTime.value = o.time ?? 12
     st.scene.add(boats.group)
+  }
+  if (o.sky) {
+    if (!weather) {
+      weather = new Weather()
+      fx = new Fx(w)
+      st.scene.add(weather.group, fx.group)
+    }
+    const sky = { ...CALM, ...o.sky }
+    const land = w.terrain.over(x, z)?.id ?? null
+    if (o.flash) Object.assign(weather, { next: 0.4 })
+    for (let i = 0; i < 60; i++) {
+      U.uTime.value += 0.033
+      weather.update(0.033, sky, land, w, st, scenery, fx!, false, i === 0)
+      fx!.light.value.copy(st.waterLight)
+      fx!.update(0.033, st.focus, st.radius, st.dark, [], null)
+      if (o.flash && (weather as unknown as { flash: number }).flash > 0.8) break
+    }
+    st.paintHour(o.hour ?? 10)
+    st.update(0, p, true)
+    water.uniforms.uLight.value.copy(st.waterLight)
+    if (boats) boats.light.value.copy(st.waterLight)
   }
   st.draw()
   return st.gl.info.render

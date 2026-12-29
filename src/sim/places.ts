@@ -51,6 +51,23 @@ export const PLACES: Record<PlaceId, { name: string; text: string; at?: [number,
   islet: { name: '이름 없는 바위섬', text: '누가 땅을 판 자국이 있습니다', at: on('port', ISLETS[1]) },
 }
 
+/** What sailors call the water at some spot, or nothing on land. */
+export function seaAt(w: World, x: number, z: number): string | null {
+  if (w.terrain.biome(x, z) !== 'sea' || placeAt(w, x, z)) return null
+  let best: LandId = 'home'
+  let bd = Infinity
+  for (const l of w.terrain.lands) {
+    const d = Math.hypot(x - l.ox, z - l.oz)
+    if (d < bd) [best, bd] = [l.id, d]
+  }
+  if (bd < 170) return { home: '첫 섬 앞바다', red: '녹슨 앞바다', snow: '성엣장 앞바다', port: '까마귀 앞바다', mist: '보라안개 앞바다' }[best]
+  // Out of sight of any land it goes by where the wind comes from.
+  if (z < -230) return '긴 겨울 바다'
+  if (x > 170) return '해 뜨는 바다'
+  if (x < -170) return '서쪽 큰물'
+  return '이름 없는 바다'
+}
+
 /** Which of them this is. Out in the water it is none. */
 export function placeAt(w: World, x: number, z: number): PlaceId | null {
   const l = w.terrain.at(x, z)

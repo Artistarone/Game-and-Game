@@ -2,8 +2,10 @@
 
 import * as THREE from 'three'
 import { clamp, lerp, smoothstep } from '../sim/rng.ts'
+import type { LandId } from '../sim/land.ts'
 import { cloudTexture, TONE, U } from './style.ts'
 
+const { max } = Math
 interface Hour {
   h: number
   sun: number
@@ -30,6 +32,14 @@ const HOURS: Hour[] = [
   { h: 21, sun: 0xa4b0ff, k: 1.4, sky: 0x6a68d0, ground: 0x34325e, a: 1.35, haze: 0x2c2757, zenith: 0x13123a },
   { h: 24, sun: 0xa4b4ff, k: 1.5, sky: 0x6a68d0, ground: 0x30305e, a: 1.35, haze: 0x231f4e, zenith: 0x0e0e30 },
 ]
+/** What the air of an island does to the light: sun, sky, light from below, and haze are multiplied by these. */
+type Tint = Record<'sun' | 'sky' | 'ground' | 'haze', readonly [number, number, number]>
+const CLEAR: Tint = { sun: [1, 1, 1], sky: [1, 1, 1], ground: [1, 1, 1], haze: [1, 1, 1] }
+const TINTS: Partial<Record<LandId, Tint>> = {
+  red: { sun: [1.02, 0.98, 0.95], sky: [1.05, 0.95, 1.03], ground: [1.12, 0.96, 0.96], haze: [1.08, 0.84, 0.84] },
+  snow: { sun: [0.98, 0.97, 1.05], sky: [0.98, 1.01, 1.06], ground: [1.02, 1.2, 1.8], haze: [0.99, 1, 1.06] },
+  port: { sun: [1.02, 0.97, 0.94], sky: [0.99, 0.94, 1.05], ground: [1, 0.92, 1.12], haze: [1, 0.92, 1] },
+}
 const ca = new THREE.Color()
 const cb = new THREE.Color()
 
@@ -221,6 +231,22 @@ export class Stage {
     return this.camera.aspect < 1 ? lerp(1.35, 1, clamp(this.camera.aspect)) : 1
   }
 
+  private readonly tint = { sun: new THREE.Color(1, 1, 1), sky: new THREE.Color(1, 1, 1), ground: new THREE.Color(1, 1, 1), haze: new THREE.Color(1, 1, 1) }
+  private cover = 0
+  private dust = 0
+  /** How far fog has closed in. */
+  private thick = 0
+  private flash = 0
+  /** The air: over which island, how overcast, how much sand is in it, how thick it is, and a stroke of lightning. */
+  setAir(k: number, land: LandId | null, cover: number, dust: number, thick: number, flash: number) {
+    const to = (land && TINTS[land]) || CLEAR
+    for (const n of ['sun', 'sky', 'ground', 'haze'] as const) this.tint[n].lerp(ca.setRGB(...to[n]), k)
+    this.cover = cover
+    this.dust = dust
+    this.thick = thick
+    this.flash = flash
+  }
+
   paintHour(hour: number, cloudy = 0.32) {
     let i = 0
     while (i < HOURS.length - 2 && HOURS[i + 1].h <= hour) i++
@@ -228,16 +254,19 @@ export class Stage {
     const b = HOURS[i + 1]
     const t = clamp((hour - a.h) / (b.h - a.h))
     const blend = (x: number, y: number) => ca.setHex(x).lerp(cb.setHex(y), t)
-    this.sun.color.copy(blend(a.sun, b.sun))
-    this.sun.intensity = lerp(a.k, b.k, t)
-    this.sky.color.copy(blend(a.sky, b.sky))
-    this.sky.groundColor.copy(blend(a.ground, b.ground))
-    this.sky.intensity = lerp(a.a, b.a, t)
-    const haze = blend(a.haze, b.haze)
+    const { tint, cover, dust, flash } = this
+    const night = 1 - smoothstep(5, 6.6, hour) * (1 - smoothstep(18.6, 20.4, hour))
+    // Under clouds there is less sun and more grey, under flying sand everything is orange.
+    this.sun.color.copy(blend(a.sun, b.sun)).multiply(tint.sun).lerp(cb.setHex(dust > 0.05 ? 0xffb070 : 0xc6c8ee), max(cover * 0.5, dust * 0.6)).lerp(cb.setHex(0xdfe2ff), flash * 0.9)
+    this.sun.intensity = lerp(a.k, b.k, t) * (1 - 0.56 * cover) + flash * 4.5
+    this.sky.color.copy(blend(a.sky, b.sky)).multiply(tint.sky).lerp(cb.setHex(night > 0.5 ? 0x565a9c : 0x9094c4), cover * (1 - dust) * 0.5).lerp(cb.setHex(0xe6a684), dust * 0.55)
+    this.sky.groundColor.copy(blend(a.ground, b.ground)).multiply(tint.ground)
+    this.sky.intensity = lerp(a.a, b.a, t) + flash * 1.5
+    const haze = blend(a.haze, b.haze).multiply(tint.haze).lerp(cb.setHex(0x8683ac), cover * (1 - dust) * (1 - night) * (1 - this.thick * 0.7) * 0.7).lerp(cb.setHex(0xe79a68), dust * (1 - night * 0.8) * 0.85)
     ;(this.scene.fog as THREE.Fog).color.copy(haze)
     this.domeUni.uLow.value.copy(haze)
     this.domeUni.uHigh.value.copy(blend(a.zenith, b.zenith))
-    this.dark = 1 - smoothstep(5, 6.6, hour) * (1 - smoothstep(18.6, 20.4, hour))
+    this.dark = night
     // The sun goes east to west by the south; the moon stands high.
     const day = clamp((hour - 5.2) / 15)
     const up = hour > 5.2 && hour < 20.2
@@ -249,7 +278,7 @@ export class Stage {
     this.domeUni.uPuff.value.copy(this.sun.color).lerp(ca.setRGB(1, 1, 1), 0.6).multiplyScalar(lerp(1.05, 0.2, this.dark))
     this.waterLight.copy(this.sun.color).multiplyScalar(this.sun.intensity * 0.19).add(ca.copy(this.sky.color).multiplyScalar(this.sky.intensity * 0.235))
     U.uRim.value.copy(this.sky.color).multiplyScalar(0.55).lerp(this.sun.color, 0.35)
-    U.uCloudy.value = cloudy * (1 - this.dark * 0.7)
+    U.uCloudy.value = cloudy * (1 - this.dark * 0.7) * (1 - cover * 0.7)
   }
 
   /** Below 1 the view comes closer, whatever distance one has chosen. */
@@ -277,8 +306,8 @@ export class Stage {
     c.updateMatrixWorld()
     this.dome.position.copy(c.position)
     const fog = this.scene.fog as THREE.Fog
-    fog.near = this.dist + 22
-    fog.far = this.dist + 200
+    fog.near = lerp(this.dist + 22, this.dist * 0.66, this.thick)
+    fog.far = lerp(this.dist + 200, this.dist * 1.9 + 8, this.thick)
 
     // Shadows cover what is seen, in steps of whole texels so that they hold still.
     const R = clamp(this.dist * 0.92, 11, 46)
