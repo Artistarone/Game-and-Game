@@ -1,8 +1,9 @@
 // How people, beasts and things are written down on the way from the world itself to its likenesses.
 // Whatever is read here was written on somebody else's screen, so nothing in it is taken for granted.
 
-import { ITEMS, PIECES, SPECIES, NODES, type GearSlot, type ItemId, type Stack } from '../sim/data.ts'
+import { ITEMS, PIECES, SPECIES, NODES, titleOf, type GearSlot, type ItemId, type Stack } from '../sim/data.ts'
 import { ARTS, type ArtId } from '../sim/arts.ts'
+import type { Asked, Swap, Wrong } from '../sim/company.ts'
 import type { Aura, Shot, Zone, Mark, Ref } from '../sim/fight.ts'
 import { MIND, type Mind } from '../sim/folk.ts'
 import { HULLS, type Boat } from '../sim/sea.ts'
@@ -170,6 +171,19 @@ function mind(q: Player, v: unknown) {
   Object.assign((q.mind ??= MIND()), { job: o.j ?? q.mind.job, feel: o.f ?? {}, met: o.m ?? {}, told: o.o ?? {}, ask: o.k ?? null, with: o.w ?? null, until: num(o.u), tricks: o.r ?? null })
 }
 
+/** Who struck first between two who play. */
+export const flatWrong = (o: Wrong | null, now: number, ends: Ends) => (o && o.until > now ? [o.by, ends.of('wrong', o.until)] : 0)
+export const wrong = (v: unknown): Wrong | null => (Array.isArray(v) ? { by: word(v[0]), until: num(v[1]) } : null)
+export const flatAsked = (o: Asked | null) => (o ? [o.by, o.what, round(o.until, 10)] : 0)
+export const asked = (v: unknown): Asked | null => (Array.isArray(v) && (v[1] === 'swap' || v[1] === 'duel') ? { by: word(v[0]), what: v[1], until: num(v[2]) } : null)
+/** What lies between two who trade, as one of them sees it. */
+export const flatSwap = (o: Swap | null) => (o ? [o.with, o.mine.map(flat), o.ok ? 1 : 0, o.theirs.map(flat), o.agreed ? 1 : 0, o.lay] : 0)
+export function swap(v: unknown): Swap | null {
+  if (!Array.isArray(v)) return null
+  const goods = (q: unknown) => (Array.isArray(q) ? q : []).map(stack).filter((s): s is Stack => !!s)
+  return { with: word(v[0]), mine: goods(v[1]), ok: !!v[2], theirs: goods(v[3]), agreed: !!v[4], lay: (Array.isArray(v[5]) ? v[5] : []).map((l: unknown) => (Array.isArray(l) ? [num(l[0]), num(l[1])] : [0, 0])) }
+}
+
 /** All that is seen of a person. */
 export function person(w: World, p: Player, ends: Ends, real: string[]): Fields {
   const at = w.now
@@ -177,6 +191,7 @@ export function person(w: World, p: Player, ends: Ends, real: string[]): Fields 
     n: p.name, l: flatLook(p.look), b: p.band, M: p.max, g: GEAR.map((k) => flat(p.gear[k])), h: Math.ceil(p.hp), d: p.dead > 0 ? ends.of('dead', at + p.dead) : 0,
     o: p.aboard, r: flatRide(p.ride), w: p.swim ? 1 : 0, u: flatAuras(p.auras, at, ends), H: p.heat > 0 ? 1 : 0, q: p.duel,
     t: p.goal?.t === 'person' && p.goal.hit ? p.goal.id : 0, f: p.mind?.foe ?? 0, m: p.mind ? flatMind(p.mind, real) : 0,
+    ...(p.mind ? {} : { T: titleOf(p.skills), Y: Math.ceil(p.deeds.bounty / 10) * 10, G: flatWrong(p.wronged, at, ends) }),
   }
 }
 /** Writes down in a person what has been said about them. */
@@ -201,6 +216,9 @@ export function tellPerson(w: World, p: Player, f: Fields) {
     else if (k === 'm') { if (v) mind(p, v) }
     else if (k === 'a') p.act = act(v, at)
     else if (k === 'D') p.dir = num(v)
+    else if (k === 'T') p.title = word(v)
+    else if (k === 'Y') p.deeds.bounty = num(v)
+    else if (k === 'G') p.wronged = wrong(v)
   }
   if ('f' in f && p.mind) p.mind.foe = f.f ? ref(f.f) : null
 }

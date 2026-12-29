@@ -12,7 +12,7 @@ import { ROOM } from './link.ts'
 import { Lines } from './lines.ts'
 import { round, size, slim, squeeze } from './pack.ts'
 import {
-  BEAT, Ends, FAR, flat, flatAct, flatAuras, flatRide, GEAR, LOST, look, motion, NEAR, num, RATE, animal, boat, person, shot, struct, word, zone,
+  BEAT, Ends, FAR, flat, flatAct, flatAsked, flatAuras, flatRide, flatSwap, flatWrong, GEAR, LOST, look, motion, NEAR, num, RATE, animal, boat, person, shot, struct, word, zone,
   type Fields, type GuestCard, type HostCard, type Line, type Nod, type Piece,
 } from './wire.ts'
 
@@ -110,6 +110,10 @@ export class Hearth {
     this.build = build
     link.show({ g: 'host', v: build })
   }
+  /** The place where they come in is gone, and has to be opened again. */
+  get over() {
+    return this.link.over()
+  }
   /** Everybody who plays here just now, the one whose world it is included. */
   get people(): Player[] {
     return [this.me, ...[...this.guests.values()].filter((g) => g.st === 2).map((g) => g.p)]
@@ -132,7 +136,7 @@ export class Hearth {
       g.heard = this.clock
       this.listen(g, c)
     }
-    for (const g of [...this.guests.values()]) if (!here.has(g.peer) || this.clock - g.heard > LOST) this.depart(g)
+    for (const g of [...this.guests.values()]) if (!here.has(g.peer) || this.clock - g.heard > (g.st === 1 ? LOST * 6 : LOST)) this.depart(g)
     if (this.guests.size) this.lines.read(Math.min(...[...this.guests.values()].map((g) => g.read)))
     else {
       this.lines.clear()
@@ -442,7 +446,7 @@ export class Hearth {
     if (e.t === 'land') return false
     if (PRIVATE.has(e.t)) return 'by' in e && views.some((v) => v.id === e.by)
     if (PUBLIC.has(e.t)) return true
-    if (e.t === 'duel') return views.some((v) => v.id === e.a || v.id === e.b)
+    if (e.t === 'duel' || e.t === 'pact') return views.some((v) => v.id === e.a || v.id === e.b)
     let at: { x: number; z: number } | undefined
     if ('x' in e) at = e
     else if (e.t === 'zone') at = e.z
@@ -463,6 +467,7 @@ export class Hearth {
       g: GEAR.map((k) => flat(p.gear[k])), B: p.bag.length, h: Math.ceil(p.hp), M: p.max, d: end('dead', p.dead), F: Math.round(p.food * 2) / 2, W: Math.round(p.warm), A: Math.ceil(p.breath),
       u: flatAuras(p.auras, at, t.ends), H: p.heat > 0 ? 1 : 0, o: p.aboard, r: flatRide(p.ride), b: p.band, q: p.duel, z: p.talking,
       G: p.goal, T: p.led!.to ? [round(p.led!.to.x), round(p.led!.to.z), p.led!.to.n] : 0, y: p.home ? [round(p.home.x), round(p.home.z)] : 0, N: p.notes, C: p.crosses, V: p.been, P: p.place, w: p.sow, S: end('safe', p.safe),
+      X: flatAsked(p.asked), x: flatSwap(p.swap), R: flatWrong(p.wronged, at, t.ends),
     }
     p.bag.forEach((s, i) => (f[`b${i}`] = flat(s)))
     for (const k in p.skills) f[`s${k}`] = p.skills[k as keyof Player['skills']]

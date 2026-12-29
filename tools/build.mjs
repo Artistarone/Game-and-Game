@@ -1,12 +1,20 @@
 // Bundles the game into one HTML file: dist/index.html
 import { build, context } from 'esbuild'
-import { readFile, writeFile, mkdir } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
 
 const serve = process.argv.includes('--serve')
 const entry = process.argv.find((a) => a.endsWith('.ts')) ?? 'src/client/main.ts'
 const dir = process.argv.find((a) => a.startsWith('--out='))?.slice(6) ?? 'dist'
-const opts = { entryPoints: [entry], bundle: true, write: false, format: 'iife', target: 'es2022', minify: !serve, legalComments: 'none', logLevel: 'warning' }
+/** Names this very game: two windows only understand each other when it is the same in both. */
+async function named() {
+  const files = (await readdir('src', { recursive: true, withFileTypes: true })).filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`).sort()
+  const h = createHash('sha256')
+  for (const f of files) h.update(f).update(await readFile(f))
+  return h.digest('hex').slice(0, 10)
+}
+const opts = { entryPoints: [entry], bundle: true, write: false, format: 'iife', target: 'es2022', minify: !serve, legalComments: 'none', logLevel: 'warning', define: { BUILD: JSON.stringify(serve ? 'dev' : await named()) } }
 
 async function page(js) {
   const html = await readFile('src/index.html', 'utf8')

@@ -118,7 +118,7 @@ const GRUDGE: Record<Crime, number> = { theft: 9, assault: 12, murder: 40, felli
 export function crime(w: World, p: Player, kind: Crime, victim: Player | null, value = 0, felt = false): boolean {
   const rough = kind === 'assault' || kind === 'murder'
   const seen = watchers(w, p, rough).filter((q) => q.band === 'settler' && q !== victim)
-  if (victim && (felt || kind === 'assault')) seen.unshift(victim)
+  if (victim?.mind && (felt || kind === 'assault')) seen.unshift(victim)
   stir(p, { karma: -{ theft: 3, assault: 5, murder: 22, felling: 2 }[kind], raid: { theft: 3, assault: 4, murder: 16, felling: 1 }[kind], fame: kind === 'murder' ? 3 : 0 })
   if (!seen.length) return false
   const n = Math.round(PRICE[kind] + value)
@@ -377,10 +377,7 @@ export function surrender(w: World, p: Player): boolean {
 export function duel(w: World, p: Player, q: Player) {
   p.duel = q.id
   q.duel = p.id
-  q.mind!.foe = p.id
-  q.mind!.angry = 60
-  q.mind!.wait = 1.2
-  q.mind!.turn = 0
+  if (q.mind) Object.assign(q.mind, { foe: p.id, angry: 60, wait: 1.2, turn: 0 })
   q.hp = maxHp(q)
   p.hp = maxHp(p)
   p.heat = q.heat = 6
@@ -403,6 +400,11 @@ export function endDuel(w: World, won: Player, lost: Player) {
   }
   w.zones = w.zones.filter((z) => z.by !== won.id && z.by !== lost.id)
   lost.act = { k: 'sit' }
+  if (!won.mind && !lost.mind) {
+    stir(won, { fame: 3 })
+    for (const p of [won, lost]) w.gain(p, 'fight', 2)
+    w.tell(`${won.name}${josa(won.name, '이', '가')} 겨루기에서 ${lost.name}${josa(lost.name, '을', '를')} 이겼다.`)
+  }
   const p = won.mind ? lost : won
   const q = won.mind ? won : lost
   if (!p.mind && q.mind) {

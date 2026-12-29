@@ -2,7 +2,9 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { World, type Player } from '../src/sim/world.ts'
+import { World, aimAt, type Player } from '../src/sim/world.ts'
+import { hostile } from '../src/sim/fight.ts'
+import { carryOut } from '../src/sim/orders.ts'
 import { Hall, type Lobby } from '../src/net/link.ts'
 import { Hearth } from '../src/net/hearth.ts'
 import { Visit } from '../src/net/visit.ts'
@@ -233,4 +235,105 @@ test('three visitors at once, and one of them on a very bad line', async () => {
     assert.ok(g.heard.get(v)!.includes('speak'))
   }
   assert.ok(g.hall.largest <= 4096)
+})
+
+test('two who play trade with each other, and only when both agree', async () => {
+  const g = new Two()
+  const v = await g.join('t', '하늘')
+  const p = g.real(v)
+  const { me, w } = g
+  Object.assign(me, { x: p.x + 1.5, z: p.z })
+  w.give(p, { id: 'stone', n: 12 })
+  w.give(me, { id: 'berry', n: 9 })
+  g.run(1)
+  let why: string | null | undefined
+  v.ask('plead', ['me', 'swap'], (r) => (why = r))
+  g.run(0.8)
+  assert.equal(why, null)
+  assert.equal(me.asked?.by, p.id)
+  // The one whose world it is says yes.
+  carryOut(w, me, 'reply', [true])
+  g.run(0.6)
+  assert.equal(v.me.swap?.with, 'me')
+  const i = v.me.bag.findIndex((s) => s?.id === 'stone')
+  v.ask('layOut', [[[i, 10]]])
+  carryOut(w, me, 'layOut', [[[me.bag.findIndex((s) => s?.id === 'berry'), 5]]])
+  g.run(0.6)
+  assert.deepEqual(me.swap!.theirs, [{ id: 'stone', n: 10 }])
+  assert.deepEqual(v.me.swap!.theirs, [{ id: 'berry', n: 5 }])
+  v.ask('seal', [true])
+  g.run(0.6)
+  assert.ok(me.swap!.agreed && !me.swap!.ok)
+  // Something is taken back at the last moment: whoever had agreed is asked again.
+  carryOut(w, me, 'layOut', [[[me.bag.findIndex((s) => s?.id === 'berry'), 4]]])
+  carryOut(w, me, 'seal', [true])
+  g.run(0.6)
+  assert.ok(v.me.swap && !v.me.swap.ok && v.me.swap.agreed)
+  assert.equal(w.count(p, 'berry'), 0)
+  v.ask('seal', [true])
+  g.run(0.8)
+  assert.equal(v.me.swap, null)
+  assert.equal(me.swap, null)
+  assert.deepEqual([w.count(p, 'berry'), w.count(p, 'stone'), w.count(me, 'berry'), w.count(me, 'stone')], [4, 2, 5, 10])
+  assert.deepEqual(v.me.bag, p.bag)
+  // Walking off puts everything back.
+  carryOut(w, me, 'plead', [p.id, 'swap'])
+  g.run(0.5)
+  assert.equal(v.me.asked?.what, 'swap')
+  v.ask('reply', [true])
+  g.run(0.5)
+  assert.ok(me.swap)
+  v.ask('steer', [1, 0])
+  g.run(3)
+  v.ask('steer', [0, 0])
+  g.run(0.5)
+  assert.equal(me.swap, null)
+  assert.equal(v.me.swap, null)
+})
+
+test('a fair fight between two who play, and an unfair one', async () => {
+  const g = new Two({ delay: 0.05, jitter: 0.03, loss: 0.03 })
+  const v = await g.join('u', '바다')
+  const p = g.real(v)
+  const { me, w } = g
+  w.animals = []
+  Object.assign(me, { x: p.x + 1.5, z: p.z })
+  me.gear.hand = { id: 'sword', n: 1, make: { parts: ['iron', 'oak', 'fiber'], q: 1, by: '' } }
+  g.run(6)
+  assert.ok(!hostile(w, me, p) && !hostile(v.w, v.me, v.w.players.find((q) => q.id === 'me')!))
+  carryOut(w, me, 'plead', [p.id, 'duel'])
+  g.run(0.5)
+  v.ask('reply', [true])
+  g.run(0.5)
+  assert.equal(me.duel, p.id)
+  assert.equal(v.me.duel, 'me')
+  assert.ok(hostile(v.w, v.me, v.w.players.find((q) => q.id === 'me')!))
+  g.each = () => {
+    if (me.duel) w.use(me, aimAt(p))
+  }
+  for (let i = 0; i < 80 && me.duel; i++) g.run(0.5)
+  g.each = () => {}
+  assert.equal(me.duel, null)
+  assert.ok(p.hp > 0 && !p.dead && !v.me.dead, 'nobody dies of it')
+  assert.ok(g.heard.get(v)!.includes('duel'))
+  assert.ok(!hostile(w, me, p))
+  assert.equal(me.deeds.bounty, 0)
+  // Now without asking, and out of anybody's sight.
+  g.run(1)
+  p.hp = 100
+  w.give(p, { id: 'coin', n: 7 })
+  const karma = me.deeds.karma
+  g.each = () => {
+    if (!p.dead) w.use(me, aimAt(p))
+  }
+  for (let i = 0; i < 80 && !p.dead; i++) g.run(0.5)
+  g.each = () => {}
+  assert.ok(p.dead > 0)
+  assert.ok(me.deeds.karma < karma - 20, `${me.deeds.karma}`)
+  assert.equal(me.deeds.blood, 1)
+  assert.equal(p.wronged?.by, 'me')
+  assert.equal(me.deeds.bounty, 0, 'nobody has seen it')
+  assert.ok(w.tales.some((t) => t.text.includes('본 사람은 없다')))
+  g.run(1)
+  assert.ok(v.me.dead > 0)
 })

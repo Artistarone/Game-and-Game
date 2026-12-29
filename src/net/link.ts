@@ -18,6 +18,8 @@ export interface Link {
   show(patch: Card): void
   peers(): Peer[]
   connected(): boolean
+  /** Whether this place has been closed for good. Then one has to go in again. */
+  over(): boolean
   leave(): void
 }
 /** The place where everyone meets who has the game open. From there one goes on to smaller ones. */
@@ -40,12 +42,15 @@ interface Room {
   presence(patch: Card): Promise<void>
   peers(): readonly Sent[]
   connected(): boolean
+  onPeers?(f: () => void, bad: () => void): void
   leave?(): Promise<void>
   join?(name: string): Promise<Room>
 }
 function overRoom(r: Room): Link {
   let seen: readonly Sent[] | null = null
   let list: Peer[] = []
+  let over = false
+  r.onPeers?.(() => {}, () => (over = true))
   return {
     show: (patch) => void r.presence(patch).catch(() => {}),
     peers() {
@@ -57,6 +62,7 @@ function overRoom(r: Room): Link {
       return list
     },
     connected: () => r.connected(),
+    over: () => over,
     leave: () => void r.leave?.().catch(() => {}),
   }
 }
@@ -99,6 +105,7 @@ export function overChannel(name: string, me = Math.random().toString(36).slice(
     },
     peers: () => [...all.values()],
     connected: () => true,
+    over: () => false,
     leave() {
       bye()
       clearInterval(beat)
@@ -170,6 +177,7 @@ export class Hall {
       },
       peers: () => [{ id: me, mine: true, by: null, card: self.card }, ...[...self.seen].filter(([id]) => r.has(id)).map(([id, card]) => ({ id, mine: false, by: null, card }))],
       connected: () => true,
+      over: () => false,
       leave: () => void r.delete(me),
       join: (to) => Promise.resolve(this.enter(to, me)),
     }

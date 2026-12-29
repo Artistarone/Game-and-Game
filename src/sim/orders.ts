@@ -1,6 +1,7 @@
 // Everything one who plays can ask of the world, by name.
 // Orders also come from other people's screens, so whatever comes along with one is looked at before it is used.
 
+import { endSwap, layOut, plead, reply, seal, type Plea } from './company.ts'
 import { ITEMS, PIECES, RECIPES, item, type GearSlot, type ItemId, type PieceId } from './data.ts'
 import { SLOTS, type Slot } from './fight.ts'
 import { castLine, pull } from './field.ts'
@@ -147,6 +148,12 @@ export const ORDERS = {
   turnAway: order([], (_w, p) => {
     p.talking = null
   }, true),
+  // Others who play.
+  plead: order([id, one<Plea>(['swap', 'duel'])], (w, p, who, what) => plead(w, p, who, what)),
+  reply: order([yes], (w, p, y) => reply(w, p, y)),
+  layOut: order([lots], (w, p, l) => layOut(w, p, l)),
+  seal: order([yes], (w, p, y) => seal(w, p, y)),
+  leaveSwap: order([], (w, p) => endSwap(w, p)),
   // Boats.
   mend: order([], (w, p) => {
     const b = boatOf(w, p)

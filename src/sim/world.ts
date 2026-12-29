@@ -25,6 +25,7 @@ import { newWhale } from './whale.ts'
 import { chill, skyAt, type Sky } from './sky.ts'
 import type { Mime } from './talk.ts'
 import { placeAt, PLACES, type PlaceId } from './places.ts'
+import { tickCompany, type Asked, type Plea, type Swap, type Wrong } from './company.ts'
 
 export type { Node } from './populate.ts'
 export type { Animal, Keeper } from './animals.ts'
@@ -192,6 +193,12 @@ export interface Player {
   duel: string | null
   /** What one is about to put in the ground. */
   sow: ItemId | null
+  /** What another player has asked of one, what lies between the two, and who struck first. */
+  asked: Asked | null
+  swap: Swap | null
+  wronged: Wrong | null
+  /** What another player is good at, as far as it is known on this screen. */
+  title?: string
   /** People who live here on their own have one. */
   mind?: Mind
   /** Those who play from somewhere else have one. */
@@ -300,13 +307,15 @@ export type Ev =
   | { t: 'dice'; by: string; who: string; mine: [number, number]; his: [number, number]; won: boolean; n: number }
   | { t: 'came'; who: string; name: string; on: boolean }
   | { t: 'meet'; by: string; who: string }
+  /** Between two who play: `a` has asked `b`, and what became of it. */
+  | { t: 'pact'; a: string; b: string; what: Plea; st: 'asked' | 'refused' | 'open' | 'done' | 'off' }
   | { t: 'bell'; x: number; z: number }
   | { t: 'news'; text: string }
 
 export const SEEN = 64
 export const SAILED = 128
 /** What a person has besides body and belongings. Kept islands from before get it on opening. */
-const FRESH = () => ({ course: null, helm: null, swim: false, breath: BREATH, walk: { left: -1, best: 0, t: 0 }, auras: [] as Aura[], cds: {} as Record<string, number>, kx: 0, kz: 0, heat: 0, next: null, beat: 0, place: null, placeT: 0, arm: null, armWait: 0, band: 'free' as Band, talking: null, duel: null, sow: null })
+const FRESH = () => ({ course: null, helm: null, swim: false, breath: BREATH, walk: { left: -1, best: 0, t: 0 }, auras: [] as Aura[], cds: {} as Record<string, number>, kx: 0, kz: 0, heat: 0, next: null, beat: 0, place: null, placeT: 0, arm: null, armWait: 0, band: 'free' as Band, talking: null, duel: null, sow: null, asked: null, swap: null, wronged: null })
 /** Things made for fighting, as against tools one can also fight with. */
 const ARMS: ItemId[] = ['sword', 'twin', 'hammer', 'spear', 'bow', 'staff']
 export const aimAt = (b: Body): Target => (isPerson(b) ? { t: 'person', id: b.id, hit: true } : { t: 'animal', id: b.id, hit: true })
@@ -553,6 +562,7 @@ export class World implements Ground {
     tickAnimals(this, dt)
     tickFight(this, dt)
     tickKeeper(this, dt)
+    tickCompany(this)
   }
   /** On a visitor's screen: time goes by, and islands rise ahead of this one person. */
   pass(p: Player | null, dt: number) {

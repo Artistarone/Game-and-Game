@@ -12,7 +12,7 @@ import { ROOM } from './link.ts'
 import { Reader } from './lines.ts'
 import { round, size, unfold } from './pack.ts'
 import {
-  act, auras, beast, flatLook, GEAR, isNodeKind, LOST, newShot, newStruct, newZone, num, ref, ride, stack, STEP, tellAnimal, tellBoat, tellPerson, unmotion, word,
+  act, asked, auras, beast, flatLook, GEAR, isNodeKind, LOST, newShot, newStruct, newZone, num, ref, ride, stack, STEP, swap, tellAnimal, tellBoat, tellPerson, unmotion, word, wrong,
   type Fields, type GuestCard, type HostCard, type Line, type Nod,
 } from './wire.ts'
 
@@ -600,6 +600,9 @@ export class Visit {
       else if (k === 'V' && Array.isArray(v)) me.been = v as Player['been']
       else if (k === 'P') me.place = v as Player['place']
       else if (k === 'w') me.sow = v as Player['sow']
+      else if (k === 'X') me.asked = asked(v)
+      else if (k === 'x') me.swap = swap(v)
+      else if (k === 'R') me.wronged = wrong(v)
       else if (k === 'S') me.safe = v ? Math.max(0, num(v) - at) : 0
       else if (k === 'D') {
         if (me.aboard !== null || !this.steered) me.dir = num(v)

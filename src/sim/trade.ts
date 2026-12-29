@@ -59,7 +59,7 @@ export function weigh(p: Player, q: Player, give: Lot[], take: Lot[]): { give: n
   return { give: sum(p.bag, give, bid), take: sum(q.bag, take, ask) }
 }
 /** Takes so many out of a slot. */
-function lift(bag: Bag, [i, n]: Lot): Stack | null {
+export function lift(bag: Bag, [i, n]: Lot): Stack | null {
   const s = bag[i]
   if (!s) return null
   const k = Math.min(n, s.n)
@@ -68,7 +68,7 @@ function lift(bag: Bag, [i, n]: Lot): Stack | null {
   return { ...s, n: k }
 }
 /** How many slots are still needed for these. */
-function room(bag: Bag, freed: number, items: Stack[]): boolean {
+export function room(bag: Bag, freed: number, items: Stack[]): boolean {
   let slots = bag.filter((s) => !s).length + freed
   for (const s of items) {
     const space = s.make ? 0 : bag.reduce((v, b) => v + (b?.id === s.id && !b.make ? stackMax(s.id) - b.n : 0), 0)

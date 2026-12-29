@@ -68,8 +68,31 @@ export function movedOn(): boolean {
   }
 }
 
+// ------------------------------------------------------------------- for the others
+
+const SOUL = 'gameandgame.soul'
+const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => (n % 36).toString(36)).join('')
+let word = ''
+/** What this browser is known by to others who play. It says nothing about who that is. */
+export function soul(): string {
+  if (word) return word
+  try {
+    const had = localStorage.getItem(SOUL)
+    if (had && /^[a-z0-9]{8,24}$/.test(had)) return (word = had)
+    localStorage.setItem(SOUL, (word = fresh()))
+  } catch {
+    // Known until the page is closed.
+    word ||= fresh()
+  }
+  return word
+}
+
 /** What a page tells the one that takes its place. */
 export interface Next {
+  /** Go over to the island of somebody else. */
+  visit?: { id: string; name: string }
+  /** Something to be read on the first screen. */
+  note?: string
   /** Go straight on with the island. */
   on?: boolean
   /** Start over as this person. */

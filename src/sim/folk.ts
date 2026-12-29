@@ -6,6 +6,7 @@ import { range, turn } from './rng.ts'
 import { ARTS, SIGNS, artAt, wounded } from './arts.ts'
 import { aura, bound, far, foesOf, girth, hostile, inMark, isPerson, maxHp, put, SLOTS, type Body, type Ref, type Slot } from './fight.ts'
 import { personOf, RAIDERS, SETTLERS, type Job, type Person } from './people.ts'
+import { assailed, atOdds, slew } from './company.ts'
 import { accord, betray, call, slain, speak as say, struck, wronged } from './law.ts'
 import { SPAWN } from './terrain.ts'
 import { along, daily, foundVillage, lookout, scare, stock, wish, type Plan } from './village.ts'
@@ -93,7 +94,7 @@ export const MIND = (): Mind => ({
 
 /** Whether these two are on the same side, so that nothing one swings about strikes the other. */
 export function friends(w: World, a: Player, b: Player): boolean {
-  if (a.mind?.foe === b.id || b.mind?.foe === a.id || a.duel === b.id) return false
+  if (a.mind?.foe === b.id || b.mind?.foe === a.id || a.duel === b.id || atOdds(a, b)) return false
   for (const [p, q] of [[a, b], [b, a]]) if (p.goal?.t === 'person' && p.goal.hit && p.goal.id === q.id) return false
   // Those who walk together do not fall out on the way.
   if (a.mind?.with && a.mind.with === (b.mind ? b.mind.with : b.id)) return true
@@ -112,7 +113,8 @@ export function friends(w: World, a: Player, b: Player): boolean {
 /** What a person makes of being struck. */
 export function attacked(w: World, p: Player, by: Body) {
   const m = p.mind
-  if (!m || by === p) return
+  if (by === p) return
+  if (!m) return assailed(w, p, by)
   if (p.duel && p.duel === by.id) {
     m.foe = by.id
     m.angry = 30
@@ -165,7 +167,10 @@ export function fellPerson(w: World, p: Player, by: Body | null) {
     // Falling to the guards pays for part of it.
     if (!m && by.band === 'settler') p.deeds.bounty = Math.floor(p.deeds.bounty * 0.4)
   }
-  if (!m) return w.die(p)
+  if (!m) {
+    slew(w, p, by)
+    return w.die(p)
+  }
   m.hush = 0
   say(w, p, 'fall', 0.7)
   slain(w, p, by)
