@@ -3,11 +3,24 @@
 <head>
 <meta charset="utf-8">
 <title>Game&amp;Game</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="claude:search" content="브라우저에서 바로 플레이하는 자유도 높은 샌드박스 RPG의 첫 시제품입니다. 맨몸으로 낯선 섬의 해변에서 깨어나 채집하고, 도구와 옷을 만들고, 원하는 곳에 집을 짓고, 살아 움직이는 동물들과 부딪칩니다. 직업도 튜토리얼도 없고, 한 일이 곧 기술이 됩니다.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hahmlet:wght@500;700&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
 <style>/*STYLE*/</style>
 </head>
 <body>
-<canvas id="view"></canvas>
+<div id="app">
+  <canvas id="view" tabindex="-1" aria-label="섬"></canvas>
+  <div id="over" aria-hidden="true"></div>
+  <div id="hud"></div>
+  <div id="boot">
+    <p class="mark">Game<i>&amp;</i>Game</p>
+    <p id="boot-text">바다가 섬을 데려오고 있습니다</p>
+    <div class="bar" role="progressbar" aria-label="불러오는 정도" aria-valuemin="0" aria-valuemax="100"><span id="boot-bar"></span></div>
+  </div>
+</div>
 <script>/*SCRIPT*/</script>
 </body>
 </html>

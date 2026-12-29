@@ -1,0 +1,142 @@
+// What the pointer is on.
+
+import * as THREE from 'three'
+import { NODES, PIECES, SPECIES, type PieceId } from '../sim/data.ts'
+import type { Struct, Target, World } from '../sim/world.ts'
+
+/** Where a line of sight meets the ground, floors included. */
+export function groundHit(w: World, ray: THREE.Ray): THREE.Vector3 | null {
+  const { origin: o, direction: d } = ray
+  const at = (t: number) => o.y + d.y * t - w.groundY(o.x + d.x * t, o.z + d.z * t)
+  let t0 = Math.max(0, d.y < 0 ? (12 - o.y) / d.y : 0)
+  if (d.y > -0.02) return null
+  let last = at(t0)
+  for (let t = t0 + 0.4; t < 260; t += 0.4) {
+    const v = at(t)
+    if (v <= 0) {
+      let a = t - 0.4
+      let b = t
+      if (last <= 0) a = Math.max(0, a)
+      for (let i = 0; i < 9; i++) {
+        const m = (a + b) / 2
+        if (at(m) > 0) a = m
+        else b = m
+      }
+      return new THREE.Vector3(o.x + d.x * b, o.y + d.y * b, o.z + d.z * b)
+    }
+    last = v
+    t0 = t
+  }
+  return null
+}
+
+/** Closest approach of a sight line to an upright post: how far off, and how deep. */
+function post(ray: THREE.Ray, x: number, z: number, y0: number, y1: number): [number, number] {
+  const { origin: o, direction: d } = ray
+  const ox = o.x - x
+  const oz = o.z - z
+  const a = d.x * d.x + d.z * d.z
+  let t = a > 1e-6 ? -(ox * d.x + oz * d.z) / a : 0
+  let y = o.y + d.y * t
+  if (y > y1 || y < y0) {
+    // Nearest to an end instead.
+    y = y > y1 ? y1 : y0
+    t = -(ox * d.x + (o.y - y) * d.y + oz * d.z)
+  }
+  return [Math.hypot(ox + d.x * t, o.y + d.y * t - y, oz + d.z * t), t]
+}
+
+export interface Found {
+  target: Target
+  x: number
+  y: number
+  z: number
+}
+
+export function targetHit(w: World, ray: THREE.Ray, hit: THREE.Vector3, me: { x: number; z: number }): Found | null {
+  let best: Found | null = null
+  let score = 1.0001
+  const see = (target: Target, x: number, z: number, y: number, r: number, tall: number, ease = 1) => {
+    const [d, t] = post(ray, x, z, y + 0.1, y + tall)
+    // Nearer to the middle and nearer to the eye wins.
+    const s = d / r + t * 0.004
+    if (d < r && s * ease < score) {
+      score = s * ease
+      best = { target, x, y, z }
+    }
+  }
+  for (const n of w.nodesNear(hit.x, hit.z, 9)) {
+    if (n.gone) continue
+    const d = NODES[n.kind]
+    see({ t: 'node', id: n.id }, n.x, n.z, w.groundY(n.x, n.z), d.pick * Math.max(0.8, n.s), d.tall * n.s, d.solid > 0.5 ? 1 : 0.8)
+  }
+  for (const a of w.animals) if (Math.hypot(a.x - hit.x, a.z - hit.z) < 8) see({ t: 'animal', id: a.id }, a.x, a.z, w.groundY(a.x, a.z), SPECIES[a.sp].radius + 0.5, SPECIES[a.sp].tall, 0.6)
+  for (const s of w.propsNear(hit.x, hit.z, 4)) {
+    if (!['chest', 'bed', 'campfire', 'bench', 'furnace'].includes(s.piece)) continue
+    see({ t: 'struct', id: s.id }, s.x, s.z, s.y, s.piece === 'bed' ? 0.95 : 0.75, s.piece === 'furnace' ? 1.5 : 0.7, 0.8)
+  }
+  for (const p of w.piles.values()) if (Math.hypot(p.x - hit.x, p.z - hit.z) < 6) see({ t: 'pile', id: p.id }, p.x, p.z, w.groundY(p.x, p.z), 0.75, 0.7, 0.6)
+  const k = w.keeper
+  if (Math.hypot(k.x - hit.x, k.z - hit.z) < 12) see({ t: 'keeper', id: 0 }, k.x, k.z, w.groundY(k.x, k.z), 1.7, 2.2)
+  void me
+  return best
+}
+
+/** Where a piece being placed would go. */
+export function buildHit(w: World, ray: THREE.Ray, piece: PieceId, hit: THREE.Vector3 | null, me: { x: number; z: number }): THREE.Vector3 | null {
+  const { origin: o, direction: d } = ray
+  const layer = PIECES[piece].layer
+  const plane = (y: number) => {
+    const t = (y - o.y) / d.y
+    return t > 0 ? new THREE.Vector3(o.x + d.x * t, y, o.z + d.z * t) : null
+  }
+  if (layer !== 'floor' || !hit) {
+    // Floors in reach, highest first, so that the one on top wins.
+    const ys = new Set<number>()
+    for (const f of w.floors.values()) if (Math.hypot(f.x - me.x, f.z - me.z) < 24) ys.add(f.y)
+    for (const y of [...ys].sort((a, b) => b - a)) {
+      const p = plane(layer === 'roof' ? y + 2.5 : y)
+      if (!p) continue
+      const at = w.floorAt(p.x, p.z)
+      if (at && at.y === y) return p
+      // Just outside an edge still means that edge.
+      if (layer === 'edge') for (const [a, b] of [[0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]]) if (w.floorAt(p.x + a, p.z + b)?.y === y) return p
+    }
+  }
+  return hit
+}
+
+/** The built piece under the pointer. */
+export function structHit(w: World, ray: THREE.Ray, me: { x: number; z: number }, skipRoofs: boolean): Struct | null {
+  const { origin: o, direction: d } = ray
+  let best: Struct | null = null
+  let near = Infinity
+  const take = (s: Struct, t: number) => {
+    if (t > 0 && t < near) {
+      near = t
+      best = s
+    }
+  }
+  for (const s of w.structs.values()) {
+    if (Math.hypot(s.x - me.x, s.z - me.z) > 19) continue
+    const layer = PIECES[s.piece].layer
+    if (layer === 'floor' || layer === 'roof') {
+      if (layer === 'roof' && skipRoofs) continue
+      const y = layer === 'roof' ? s.y + 0.45 : s.y
+      const t = (y - o.y) / d.y
+      const x = o.x + d.x * t
+      const z = o.z + d.z * t
+      if (Math.abs(x - s.x) < 1 && Math.abs(z - s.z) < 1) take(s, t + (layer === 'floor' ? 0.05 : 0))
+    } else if (layer === 'edge') {
+      const along = s.r === 0
+      const t = along ? (s.z - o.z) / d.z : (s.x - o.x) / d.x
+      const y = o.y + d.y * t
+      const u = along ? o.x + d.x * t - s.x : o.z + d.z * t - s.z
+      if (Math.abs(u) < 1 && y > s.y && y < s.y + (s.piece === 'fence' ? 1.1 : skipRoofs ? 1.4 : 2.5)) take(s, t)
+    } else {
+      const [far, t] = post(ray, s.x, s.z, s.y + 0.05, s.y + (s.piece === 'lamp' ? 1.5 : 0.7))
+      if (far < 0.6) take(s, t - 0.6)
+    }
+  }
+  return best
+}

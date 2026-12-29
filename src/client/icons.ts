@@ -1,0 +1,121 @@
+// Pictures of things, taken from the same models that stand in the world.
+
+import * as THREE from 'three'
+import { item, type ItemId, type PieceId, type Stack } from '../sim/data.ts'
+import type { Look } from '../sim/world.ts'
+import { Geo } from './geo.ts'
+import { pieceGeo } from './houses.ts'
+import { PersonView, type Doing } from './person.ts'
+import { iconGeo, iconTurn } from './tools.ts'
+
+const SIZE = 132
+
+export class Icons {
+  private readonly gl: THREE.WebGLRenderer
+  private readonly scene = new THREE.Scene()
+  private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 20)
+  private readonly mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
+  private readonly done = new Map<string, string>()
+  private readonly holder = new THREE.Group()
+
+  constructor() {
+    const c = document.createElement('canvas')
+    this.gl = new THREE.WebGLRenderer({ canvas: c, alpha: true, antialias: true, preserveDrawingBuffer: true })
+    this.gl.setPixelRatio(1)
+    this.gl.setSize(SIZE, SIZE, false)
+    this.gl.toneMapping = THREE.CustomToneMapping
+    const sun = new THREE.DirectionalLight(0xfff4e0, 3.1)
+    sun.position.set(-2.4, 4.5, 3.2)
+    const back = new THREE.DirectionalLight(0xbfe4ff, 1.1)
+    back.position.set(3, 1.5, -3)
+    this.scene.add(sun, back, new THREE.HemisphereLight(0xe8f4ff, 0xb9ab8e, 2.1), this.holder)
+    this.cam.position.set(0, 0, 8)
+  }
+
+  private take(key: string, make: () => Geo | THREE.BufferGeometry, turn: [number, number, number], pad = 1.12): string {
+    const had = this.done.get(key)
+    if (had) return had
+    const g = make()
+    const geo = g instanceof Geo ? g.build() : g
+    const m = new THREE.Mesh(geo, this.mat)
+    m.rotation.set(turn[0], turn[1], turn[2], 'ZXY')
+    this.holder.add(m)
+    m.updateMatrixWorld(true)
+    // Frame whatever it is tightly.
+    const box = new THREE.Box3()
+    const v = new THREE.Vector3()
+    const p = geo.getAttribute('position')
+    for (let i = 0; i < p.count; i++) box.expandByPoint(v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld))
+    const c = box.getCenter(new THREE.Vector3())
+    const s = box.getSize(new THREE.Vector3())
+    const r = (Math.max(s.x, s.y) / 2) * pad
+    this.cam.left = c.x - r
+    this.cam.right = c.x + r
+    this.cam.top = c.y + r
+    this.cam.bottom = c.y - r
+    this.cam.position.z = box.max.z + 2
+    this.cam.far = s.z + 6
+    this.cam.updateProjectionMatrix()
+    this.gl.render(this.scene, this.cam)
+    const url = this.gl.domElement.toDataURL('image/webp', 0.92)
+    this.holder.remove(m)
+    geo.dispose()
+    this.done.set(key, url)
+    return url
+  }
+  item(s: Pick<Stack, 'id' | 'make'>): string {
+    const key = s.id + (s.make ? s.make.parts.join() + (s.make.dye ?? '') : '')
+    return this.take(key, () => iconGeo(s), iconTurn(s.id))
+  }
+  kind(id: ItemId): string {
+    // Things that are always made of something are shown in a plain version.
+    const plain: Partial<Record<ItemId, ItemId[]>> = { axe: ['stone', 'oak', 'fiber'], pick: ['stone', 'oak', 'fiber'], spear: ['stone', 'oak', 'fiber'], torch: ['oak', 'fiber'], skewer: ['meat', 'mushroom'] }
+    return this.item({ id, make: plain[id] && { parts: plain[id]!, q: 1, by: '' } })
+  }
+  piece(p: PieceId, m: ItemId): string {
+    const turn: [number, number, number] = p === 'floor' || p === 'rug' ? [0.75, 0.7, 0] : [0.4, 0.62, 0]
+    return this.take(`:${p}${m}`, () => pieceGeo(p, m), turn, 1.08)
+  }
+}
+
+/** The figure in the bag window. */
+export class Portrait {
+  private readonly gl: THREE.WebGLRenderer
+  private readonly scene = new THREE.Scene()
+  private readonly cam = new THREE.PerspectiveCamera(24, 0.7, 0.1, 30)
+  private readonly man: PersonView
+  turn = 0.35
+  constructor(canvas: HTMLCanvasElement, look: Look) {
+    this.gl = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true })
+    this.gl.toneMapping = THREE.CustomToneMapping
+    const sun = new THREE.DirectionalLight(0xfff2dc, 3)
+    sun.position.set(-2, 4, 4)
+    const back = new THREE.DirectionalLight(0xbfe4ff, 1.3)
+    back.position.set(3, 2, -3)
+    this.scene.add(sun, back, new THREE.HemisphereLight(0xe8f4ff, 0xb9ab8e, 2))
+    this.man = new PersonView(look)
+    this.scene.add(this.man.group)
+    this.cam.position.set(0, 1.25, 5.1)
+    this.cam.lookAt(0, 0.93, 0)
+  }
+  draw(dt: number, gear: Doing['gear']) {
+    const c = this.gl.domElement
+    const w = c.clientWidth
+    const h = c.clientHeight
+    if (!w || !h) return
+    const r = Math.min(2, devicePixelRatio || 1)
+    if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) {
+      this.gl.setPixelRatio(r)
+      this.gl.setSize(w, h, false)
+      this.cam.aspect = w / h
+      this.cam.updateProjectionMatrix()
+    }
+    this.man.update(dt, { x: 0, y: 0, z: 0, dir: this.turn, speed: 0, act: { k: 'idle' }, gear, dead: 0, wet: 0, hurt: 0 })
+    this.gl.render(this.scene, this.cam)
+  }
+  dispose() {
+    this.man.dispose()
+    this.gl.dispose()
+  }
+}
+export const itemColor = (id: ItemId) => `#${item(id).color.toString(16).padStart(6, '0')}`
