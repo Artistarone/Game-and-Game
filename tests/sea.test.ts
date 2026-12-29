@@ -151,13 +151,18 @@ test('everything buried can be reached, and digging it up wakes something', () =
   for (const [x, z] of TREASURES) assert.ok(w.stands(x, z) && w.wet(x, z) === 0 && w.terrain.slope(x, z) < 0.5, `${x},${z}`)
   const p = w.addPlayer('me', '시험', FACE)
   const [tx, tz] = TREASURES[4]
-  Object.assign(p, { x: tx + 9, z: tz + 9 })
-  for (let k = 0; !w.stands(p.x, p.z) && k < 60; k++) Object.assign(p, { x: tx + Math.sin(k) * (4 + k / 8), z: tz + Math.cos(k) * (4 + k / 8) })
+  Object.assign(p, { x: w.terrain.land('red').ox + RED_SHORE.x, z: w.terrain.land('red').oz + RED_SHORE.z })
   p.bag[0] = { ...chart(w), make: { parts: ['fiber'], q: 1, by: '누군가', at: [tx, tz] } }
   p.bag[1] = made('pick', ['iron', 'oak', 'fiber'], 2)
   w.useSlot(p, 0)
   assert.deepEqual(p.crosses, [[tx, tz]])
-  run(w, 4)
+  w.goTo(p, tx + 1, tz)
+  run(w, 60, () => {
+    p.hp = 100
+    w.animals = w.animals.filter((a) => a.sp !== 'scorpion' || a.foe !== p.id)
+    return Math.hypot(p.x - tx, p.z - tz) < 2.5
+  })
+  run(w, 3.2)
   const n = [...w.nodes.values()].find((q) => q.kind === 'cross')
   assert.ok(n, 'a mark on the ground shows once one is close')
   w.use(p, { t: 'node', id: n!.id })
