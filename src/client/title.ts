@@ -20,7 +20,7 @@ export function showTitle(host: TitleHost): () => void {
   root.append(box)
   document.getElementById('app')!.append(root)
   const touch = matchMedia('(pointer: coarse)').matches
-  const keys = h('p', { class: 'keys' }, touch ? '땅이나 물건을 누르면 움직입니다. 두 손가락으로 확대하고 돌립니다.' : '땅이나 물건을 누르면 움직입니다. WASD 이동, Space 구르기, 휠 확대, Q E 회전.')
+  const keys = h('p', { class: 'keys' }, touch ? '땅이나 물건을 누르면 움직입니다. 두 손가락으로 확대하고 돌립니다.' : '땅이나 물건을 누르면 움직입니다. Q W E R D F 기술, Space 구르기, 휠 확대, Z X 회전.')
   let making = !host.saved
 
   const go = () => {

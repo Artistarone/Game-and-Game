@@ -5,6 +5,7 @@ import { lerp, mulberry, smoothstep } from '../sim/rng.ts'
 import type { Species } from '../sim/data.ts'
 import { clump, green } from './flora.ts'
 import { crest, horn } from './gear.ts'
+import { buildGolem, buildSprite } from './stones.ts'
 import { C, Geo, brushed, curve, mix, ramp, tufts, type Paint, type V3 } from './geo.ts'
 
 /** Four-legged frame. Everything faces +z. */
@@ -19,6 +20,8 @@ export interface Frame {
   neck: V3
   head: V3
   tail: V3
+  /** Joints that are not where a four-legged animal has them. */
+  at?: Partial<Record<Bone, V3>>
 }
 export const FRAMES: Record<Species | 'keeper', Frame> = {
   rabbit: { h: 0.19, half: 0.11, wide: 0.066, knee: 0.09, foot: 0.022, neck: [0, 0.25, 0.14], head: [0, 0.33, 0.19], tail: [0, 0.23, -0.2] },
@@ -26,6 +29,15 @@ export const FRAMES: Record<Species | 'keeper', Frame> = {
   boar: { h: 0.62, half: 0.4, wide: 0.185, knee: 0.3, foot: 0.07, neck: [0, 0.76, 0.48], head: [0, 0.7, 0.66], tail: [0, 0.78, -0.62] },
   wolf: { h: 0.74, half: 0.43, wide: 0.14, knee: 0.38, foot: 0.075, neck: [0, 0.88, 0.5], head: [0, 1.05, 0.76], tail: [0, 0.82, -0.58] },
   moose: { h: 1.72, half: 0.74, wide: 0.225, knee: 0.92, foot: 0.13, neck: [0, 1.98, 0.86], head: [0, 2.12, 1.36], tail: [0, 1.86, -1.0] },
+  bear: { h: 1.12, half: 0.62, wide: 0.29, knee: 0.56, foot: 0.1, neck: [0, 1.3, 0.74], head: [0, 1.34, 1.06], tail: [0, 1.24, -0.96] },
+  golem: {
+    h: 1.5, half: 0, wide: 0.5, knee: 0.86, foot: 0.2, neck: [0, 2.78, 0.3], head: [0, 2.9, 0.5], tail: [0, 2.2, 0],
+    at: { fl: [1.16, 2.72, 0], flk: [1.46, 1.8, 0.08], fr: [-1.16, 2.72, 0], frk: [-1.46, 1.8, 0.08], bl: [0.46, 1.34, 0], blk: [0.52, 0.86, 0], br: [-0.46, 1.34, 0], brk: [-0.52, 0.86, 0] },
+  },
+  sprite: {
+    h: 0.42, half: 0, wide: 0.15, knee: 0.18, foot: 0.05, neck: [0, 0.62, 0.02], head: [0, 0.64, 0.04], tail: [0, 0.5, -0.2],
+    at: { fl: [0.33, 0.6, 0.02], flk: [0.41, 0.42, 0.05], fr: [-0.33, 0.6, 0.02], frk: [-0.41, 0.42, 0.05], bl: [0.14, 0.32, 0], blk: [0.16, 0.18, 0.02], br: [-0.14, 0.32, 0], brk: [-0.16, 0.18, 0.02] },
+  },
   keeper: { h: 1.35, half: 1.15, wide: 0.92, knee: 0.7, foot: 0.12, neck: [0, 1.35, 1.55], head: [0, 1.6, 2.35], tail: [0, 1.1, -1.75] },
 }
 export const NAMES = ['body', 'neck', 'head', 'tail', 'fl', 'flk', 'fr', 'frk', 'bl', 'blk', 'br', 'brk'] as const
@@ -34,7 +46,7 @@ const I = Object.fromEntries(NAMES.map((n, i) => [n, i])) as Record<Bone, number
 type LegName = 'fl' | 'fr' | 'bl' | 'br'
 const LEGS: LegName[] = ['fl', 'fr', 'bl', 'br']
 
-class Skin {
+export class Skin {
   readonly g = new Geo()
   readonly si: number[] = []
   readonly sw: number[] = []
@@ -131,6 +143,7 @@ const RABBIT = { a: C(0x9c6a48), b: C(0x6f4534), w: C(0xf0e0cc) }
 const DEER = { a: C(0xb0683a), b: C(0x7c412c), w: C(0xf2e2cc) }
 const BOAR = { a: C(0x5b3f3c), b: C(0x35252c), w: C(0x9a6a4e) }
 const WOLF = { a: C(0x5d566c), b: C(0x322c40), w: C(0xb8aab0) }
+const BEAR = { a: C(0x70452f), b: C(0x3d2627), w: C(0xc29263) }
 const MOOSE = { a: C(0x3b323f), b: C(0x241d2a), w: C(0xe6d9d2) }
 
 export const BUILD: Record<Species, (tack?: boolean) => THREE.BufferGeometry> = {
@@ -337,6 +350,63 @@ export const BUILD: Record<Species, (tack?: boolean) => THREE.BufferGeometry> = 
       (i) => (i >= (hind ? 4 : 3) ? w : a), { paw: w, size: 0.066 })
       const k = n[1] === 'l' ? 1 : -1
       s.part(on(n), (g) => tufts(g, (t) => ({ p: [k * (F.wide + (t - 0.5) * 0.08), hind ? 0.56 - t * 0.06 : 0.6 - t * 0.05, (hind ? -F.half - 0.06 : F.half - 0.08)], out: [k * (t - 0.4), 0, -1], down: [0, -0.8, -0.55] }), 4, 0.15, 0.038, a, b, 50 + LEGS.indexOf(n), 0.6))
+    }
+    return s.build()
+  },
+
+  golem: () => buildGolem(new Skin()),
+  sprite: () => buildSprite(new Skin()),
+
+  bear() {
+    const s = new Skin()
+    const F = FRAMES.bear
+    const { a, b, w } = BEAR
+    const tip = C(0xa5683c)
+    s.part((_x, _y, z) => ['body', 'neck', smoothstep(0.52, 0.84, z) * 0.55], (g) => {
+      trunk(g, [[-1.04, 1.08, 0.12, 0.15], [-0.95, 1.05, 0.34, 0.39], [-0.66, 1.03, 0.45, 0.48], [-0.24, 1.0, 0.45, 0.47], [0.16, 1.07, 0.48, 0.55], [0.5, 1.17, 0.5, 0.63], [0.78, 1.2, 0.42, 0.54], [0.96, 1.24, 0.29, 0.4]], (_i, k) => (k <= 1 ? b : k >= 4 ? ramp(a, 0.4) : a), { k: 0.26 })
+      const top = (z: number) => (z > 0.5 ? 1.78 - (z - 0.5) * 0.3 : z > -0.1 ? 1.5 + (z + 0.1) * 0.46 : 1.5)
+      const list: [number, number, number, number][] = []
+      for (let i = 0; i < 13; i++) {
+        const z = 0.88 - i * 0.145
+        const L = z > 0.1 ? 0.3 : 0.22
+        list.push([0, top(z), z, L], [0.13, top(z - 0.05) - 0.05, z - 0.06, L * 0.92], [-0.13, top(z - 0.05) - 0.05, z - 0.06, L * 0.92])
+      }
+      ridge(g, list, b, tip, 5, 0.46)
+      for (const k of [1, -1]) {
+        tufts(g, (t) => ({ p: [k * 0.46, 1.32 - t * 0.1, 0.62 - t * 1.3], out: [k, 0.35, 0], down: [k * 0.08, -0.55, -0.8] }), 13, 0.27, 0.075, a, tip, 11 + k, 0.4)
+        tufts(g, (t) => ({ p: [k * 0.43, 0.9, 0.5 - t * 1.25], out: [k, -0.1, 0], down: [k * 0.08, -0.8, -0.55] }), 12, 0.26, 0.075, a, b, 21 + k, 0.35)
+      }
+      ruff(g, [0, 1.14, 0.88], 0.3, 0.42, 0.35, 11, 0.32, 0.09, a, tip, 9, [0.26, 0.74], 0.9)
+    })
+    s.part((_x, _y, z) => ['neck', 'head', smoothstep(0.94, 1.12, z) * 0.55], (g) => {
+      trunk(g, [[0.68, 1.24, 0.38, 0.45], [0.9, 1.3, 0.32, 0.37], [1.08, 1.34, 0.27, 0.29]], (_i, k) => (k <= 1 ? b : a), { tilt: 0.25, k: 0.26 })
+      ruff(g, [0, 1.3, 0.84], 0.35, 0.4, 0.3, 17, 0.32, 0.095, a, tip, 6, [0, 1], 0.24)
+      ruff(g, [0, 1.34, 1.02], 0.28, 0.31, 0.25, 15, 0.27, 0.085, b, tip, 7, [0, 1], 0.24)
+    })
+    s.part(on('head'), (g) => {
+      trunk(g, [[0.98, 1.36, 0.18, 0.18], [1.06, 1.39, 0.265, 0.25], [1.22, 1.36, 0.25, 0.23], [1.35, 1.28, 0.165, 0.16], [1.5, 1.22, 0.122, 0.118], [1.62, 1.205, 0.098, 0.09]], (i, k) => (i >= 3 ? w : k <= 1 ? b : k >= 4 ? w : a), { k: 0.26 })
+      trunk(g, [[1.16, 1.15, 0.13, 0.05], [1.4, 1.1, 0.1, 0.045], [1.56, 1.09, 0.06, 0.03]], (_i, k) => (k <= 1 ? C(0x8a3338) : w))
+      g.hull([[-0.06, 1.275, 1.61], [0.06, 1.275, 1.61], [-0.045, 1.21, 1.655], [0.045, 1.21, 1.655], [0, 1.27, 1.675], [0, 1.195, 1.63]], brushed(C(0x1f1822), { k: 0.35 }))
+      for (const k of [-1, 1]) {
+        for (const [x, y, z, h] of [[0.062, 1.15, 1.58, 0.075], [0.074, 1.15, 1.48, 0.04], [0.082, 1.15, 1.41, 0.04]]) g.strand([[k * x, y + 0.02, z], [k * x, y - h * 0.5, z + 0.008], [k * x * 0.95, y - h, z]], 0.017, C(0xfff6e4), C(0xffffff), { flat: 0.9, n: 2, up: [0, 0, 1], root: 1 })
+        g.strand([[k * 0.05, 1.11, 1.54], [k * 0.052, 1.15, 1.55], [k * 0.048, 1.185, 1.54]], 0.015, C(0xfff6e4), C(0xffffff), { flat: 0.9, n: 2, up: [0, 0, 1], root: 1 })
+        // Round ears.
+        g.hull([[k * 0.13, 1.58, 1.08], [k * 0.26, 1.53, 1.05], [k * 0.12, 1.69, 1.05], [k * 0.2, 1.73, 1.03], [k * 0.29, 1.66, 1.02], [k * 0.2, 1.62, 0.96], [k * 0.21, 1.6, 1.12]], brushed(b, { k: 0.3 }))
+        g.face([[k * 0.16, 1.6, 1.121], [k * 0.24, 1.57, 1.102], [k * 0.265, 1.645, 1.066], [k * 0.2, 1.69, 1.074], [k * 0.145, 1.66, 1.088]], C(0xa0674a), [k * 0.2, 1.62, 0.6])
+        g.hull([[k * 0.03, 1.5, 1.32], [k * 0.19, 1.49, 1.22], [k * 0.05, 1.42, 1.38], [k * 0.2, 1.43, 1.27], [k * 0.1, 1.56, 1.18]], brushed(b, { k: 0.3 }))
+      }
+      eye(g, [0.142, 1.405, 1.345], 0.034, 0.02, 0.3, C(0xffa62e), 0.8, 0.8)
+      for (const k of [1, -1]) tufts(g, (t) => ({ p: [k * (0.24 - t * 0.03), 1.32 - t * 0.12, 1.2 - t * 0.04], out: [k, 0, 0.1], down: [k * 0.4, -0.45, -0.75] }), 6, 0.22, 0.07, a, tip, 41 + k, 0.6)
+    })
+    s.part(on('tail'), (g) => { for (const x of [-0.05, 0, 0.05]) g.strand([[x * 0.5, 1.26, -0.98], [x, 1.22, -1.08], [x * 1.3, 1.1, -1.12]], 0.06, b, a, { flat: 0.6, n: 3, up: [0, 0.3, 1], root: 0.8 }) })
+    for (const n of LEGS) {
+      const hind = n[0] === 'b'
+      const k = n[1] === 'l' ? 1 : -1
+      leg(s, F, n, hind
+        ? [[1.34, -0.03, 0.12, 0.25, -0.05], [1.02, -0.03, 0.215, 0.33], [0.72, 0.04, 0.18, 0.24], [0.5, -0.05, 0.135, 0.165], [0.3, -0.05, 0.125, 0.145], [0.1, 0, 0.135, 0.155]]
+        : [[1.44, 0, 0.12, 0.26, -0.07], [1.1, 0.03, 0.205, 0.28], [0.78, 0, 0.17, 0.205], [0.52, 0, 0.14, 0.16], [0.3, 0, 0.13, 0.148], [0.1, 0.02, 0.14, 0.16]],
+      (i) => (i >= 3 ? b : a), { paw: b, size: 0.165 })
+      s.part(on(n), (g) => tufts(g, (t) => ({ p: [k * (F.wide + (t - 0.5) * 0.2), 0.78 - t * 0.08, (hind ? -F.half - 0.12 : F.half - 0.14)], out: [k * (t - 0.4), 0, -1], down: [0, -0.8, -0.5] }), 6, 0.24, 0.07, a, b, 50 + LEGS.indexOf(n), 0.6))
     }
     return s.build()
   },

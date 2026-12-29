@@ -229,81 +229,12 @@ class Cloud {
   }
 }
 
-/** A flat strip on the ground that fills up before something charges along it. */
-class Warning {
-  readonly mesh: THREE.Mesh
-  t = 0
-  time = 1
-  private readonly uni = { uFill: { value: 0 }, uFade: { value: 0 }, uSize: { value: new THREE.Vector2(1, 1) } }
-  private readonly seg = 16
-  constructor() {
-    const g = new THREE.BufferGeometry()
-    const n = (this.seg + 1) * 2
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3))
-    const uv = new Float32Array(n * 2)
-    const idx: number[] = []
-    for (let i = 0; i <= this.seg; i++) {
-      uv.set([i / this.seg, 0, i / this.seg, 1], i * 4)
-      if (i < this.seg) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2)
-    }
-    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
-    g.setIndex(idx)
-    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      uniforms: this.uni, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
-      fragmentShader: `varying vec2 vUv; uniform float uFill; uniform float uFade; uniform vec2 uSize;
-        void main() {
-          // Metres inside a strip with round corners.
-          float r = uSize.y * 0.36;
-          vec2 q = abs( vUv - 0.5 ) * uSize - uSize * 0.5 + r;
-          float d = r - length( max( q, 0.0 ) ) - min( max( q.x, q.y ), 0.0 );
-          float line = smoothstep( 0.02, 0.05, d ) * smoothstep( 0.13, 0.09, d );
-          float glow = smoothstep( 0.0, 0.05, d ) * smoothstep( 0.6, 0.05, d );
-          float past = smoothstep( 0.02, -0.02, vUv.x - uFill );
-          float front = past * smoothstep( 0.28, 0.0, uFill - vUv.x );
-          float inside = smoothstep( 0.03, 0.07, d );
-          float a = inside * ( 0.1 + past * 0.2 + front * 0.2 ) + glow * 0.2 + line * 0.6;
-          gl_FragColor = vec4( mix( vec3( 0.72, 0.05, 0.035 ), vec3( 1.0, 0.5, 0.3 ), max( line, front * 0.45 ) ), min( a, 0.9 ) * uFade );
-          #include <colorspace_fragment>
-        }`,
-    }))
-    this.mesh.frustumCulled = false
-    this.mesh.visible = false
-    this.mesh.renderOrder = 3
-  }
-  start(w: World, x: number, z: number, dir: number, len: number, width: number, time: number) {
-    const p = this.mesh.geometry.getAttribute('position') as THREE.BufferAttribute
-    for (let i = 0; i <= this.seg; i++) {
-      const d = (i / this.seg) * len
-      for (const s of [0, 1]) {
-        const o = (s - 0.5) * width
-        const px = x + Math.sin(dir) * d + Math.cos(dir) * o
-        const pz = z + Math.cos(dir) * d - Math.sin(dir) * o
-        p.setXYZ(i * 2 + s, px, Math.max(w.groundY(px, pz), w.tide()) + 0.07, pz)
-      }
-    }
-    p.needsUpdate = true
-    this.uni.uSize.value.set(len, width)
-    this.t = 0
-    this.time = time
-    this.mesh.visible = true
-  }
-  update(dt: number) {
-    if (!this.mesh.visible) return
-    this.t += dt
-    this.uni.uFill.value = this.t / this.time
-    this.uni.uFade.value = Math.min(1, this.t * 9) * (1 - smoothstep(this.time + 0.1, this.time + 0.4, this.t))
-    if (this.t > this.time + 0.45) this.mesh.visible = false
-  }
-}
-
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
 
 export class Fx {
   readonly group = new THREE.Group()
   private readonly solid: Cloud
   private readonly glow: Cloud
-  private readonly warnings = [new Warning(), new Warning(), new Warning(), new Warning()]
   private readonly world: World
   readonly light = { value: new THREE.Color(1, 1, 1) }
   private readonly lamps: THREE.PointLight[] = []
@@ -325,7 +256,7 @@ export class Fx {
     this.world = world
     this.solid = new Cloud(false, this.light)
     this.glow = new Cloud(true, this.light)
-    this.group.add(this.solid.mesh, this.glow.mesh, ...this.warnings.map((w) => w.mesh))
+    this.group.add(this.solid.mesh, this.glow.mesh)
     // A fixed number of lights, so that shaders are built once.
     for (let i = 0; i < 4; i++) {
       const l = new THREE.PointLight(0xffa04a, 0, 13, 1.35)
@@ -418,10 +349,8 @@ export class Fx {
       this.add({ x, y, z, vx: Math.sin(a) * 3, vy: rnd(-0.6, 2.4), vz: Math.cos(a) * 3, life: 0.3, size: rnd(0.08, 0.14), grow: 0.3, color: C(color), shape: SHAPE.dot, drag: 3, lit: true })
     }
   }
-  warn(x: number, z: number, dir: number, len: number, width: number, time: number) {
-    const w = this.warnings.find((q) => !q.mesh.visible) ?? this.warnings[0]
-    w.start(this.world, x, z, dir, len, width, time)
-  }
+  /** Lights that burn for a moment. They take the lamps of whatever is less bright. */
+  readonly flashes: { x: number; y: number; z: number; c: number; k: number; life: number; t: number }[] = []
 
   // -------------------------------------------------------------- always going on
 
@@ -447,7 +376,21 @@ export class Fx {
     const all: { x: number; y: number; z: number; k: number; c: number; size: number }[] = near.map((l) => ({ x: l.x, y: l.y, z: l.z, k: l.kind === 'lamp' ? 13 : l.kind === 'fire' ? 20 : 9, c: l.kind === 'lamp' ? 0xffc070 : 0xff9440, size: l.kind === 'lamp' ? 1.9 : 3 }))
     if (torch) all.push({ x: torch.x, y: torch.y, z: torch.z, k: 17, c: 0xffa04a, size: 2.2 })
     all.sort((a, b) => Math.hypot(a.x - focus.x, a.z - focus.z) - Math.hypot(b.x - focus.x, b.z - focus.z))
+    let lit = 0
+    for (const f of [...this.flashes]) {
+      f.t += dt
+      if (f.t >= f.life || Math.hypot(f.x - focus.x, f.z - focus.z) > radius) {
+        this.flashes.splice(this.flashes.indexOf(f), 1)
+        continue
+      }
+      if (lit >= 3) continue
+      const l = this.lamps[3 - lit++]
+      l.position.set(f.x, f.y, f.z)
+      l.color.set(f.c)
+      l.intensity = f.k * (1 - f.t / f.life) * lerp(0.55, 1, dark)
+    }
     this.lamps.forEach((l, i) => {
+      if (i > 3 - lit) return
       const a = all[i]
       if (!a) {
         l.intensity = 0
@@ -469,7 +412,6 @@ export class Fx {
       s.material.color.set(a.c)
       s.material.opacity = lerp(0.12, 0.5, dark)
     })
-    for (const q of this.warnings) q.update(dt)
     this.drawPiles(focus, radius)
     this.air(t, focus, dark)
     this.solid.update(dt)

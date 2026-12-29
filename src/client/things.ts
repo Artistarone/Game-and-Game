@@ -8,7 +8,7 @@ import { wearOf, type Wear } from './body.ts'
 import { Figure, Shape, weightsOf } from './figure.ts'
 import { crest, gearBody, gearHead, gearPack } from './gear.ts'
 import { C, Geo, brushed, curve, mix, ramp, tufts, type Paint, type V3 } from './geo.ts'
-import { toolGeo } from './tools.ts'
+import { arrowGeo, BOW, toolGeo } from './tools.ts'
 
 const TAU = Math.PI * 2
 const RED = C(0xb5322a)
@@ -179,6 +179,24 @@ function worn(o: Wear): THREE.BufferGeometry {
   return out
 }
 
+/** Several shapes in one. With a matrix the first is moved. */
+function join(one: THREE.BufferGeometry, two: THREE.BufferGeometry | null, three?: THREE.BufferGeometry | THREE.Matrix4): THREE.BufferGeometry {
+  if (three instanceof THREE.Matrix4) return one.applyMatrix4(three)
+  const all = [one, two, three].filter((q): q is THREE.BufferGeometry => !!q)
+  const out = new THREE.BufferGeometry()
+  for (const n of ['position', 'normal', 'color', 'aMat']) {
+    const list = all.map((q) => q.getAttribute(n))
+    const v = new Float32Array(list.reduce((s, a) => s + a.array.length, 0))
+    let i = 0
+    for (const a of list) {
+      v.set(a.array as Float32Array, i)
+      i += a.array.length
+    }
+    out.setAttribute(n, new THREE.BufferAttribute(v, list[0].itemSize))
+  }
+  return out
+}
+
 /** A small model for the bag. */
 export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeometry {
   const g = new Geo()
@@ -215,6 +233,12 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
       }, 0, rx, rz))
       lump(g, [0, 0.02, 0.05], 0.24, C(0x5d5570), 5, 0.42, 14)
       break
+    case 'star':
+      // Something that fell from the sky: broken gold around a light that has not gone out.
+      g.finish(0.4, 1.1, () => { for (const [x, y, z, r, s] of [[0, 0.32, 0, 0.27, 3], [0.2, 0.16, 0.16, 0.14, 8]]) lump(g, [x, y, z], r, C(0xffc04a), s, 1, 11) })
+      g.finish(0.3, 0.9, () => { for (let i = 0; i < 7; i++) g.move(0, 0.32, 0, () => g.hull([[0.05, 0.16, 0.05], [-0.05, 0.16, 0.05], [0, 0.16, -0.06], [0, 0.44 + (i % 3) * 0.06, 0]], (_x, _y, _z, nx, ny) => ramp(C(0xffe9a0), 0.55 + ny * 0.2 + nx * 0.14)), i * 2.4, 0.5 + (i % 4) * 0.5, i) })
+      for (const [x, y, z, r] of [[-0.2, 0.12, 0.12, 0.15], [0.05, 0.08, 0.26, 0.11], [-0.03, 0.1, -0.22, 0.14]]) lump(g, [x, y, z], r, C(0x5d5570), 12, 0.7, 12)
+      break
     case 'bone':
       for (const r of [0.6, -0.6]) g.move(0, 0.08 + (r > 0 ? 0.08 : 0), 0, () => {
         g.loft([{ p: [0, 0, -0.36], r: 0.056 }, { p: [0, 0, 0], r: 0.042 }, { p: [0, 0, 0.36], r: 0.056 }], 6, planes(c), { along: true, flat: true })
@@ -247,7 +271,7 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
       for (const y of [0.29, 0.36]) g.grid([ring(0.08, y - 0.034), ring(0.104, y - 0.024), ring(0.104, y + 0.018), ring(0.08, y + 0.028)], planes(RED, 0.14), { loop: true })
       break
     }
-    case 'hideRabbit': case 'hideDeer': case 'hideBoar': case 'hideWolf': case 'hideMoose': hide(g, id); break
+    case 'hideRabbit': case 'hideDeer': case 'hideBoar': case 'hideWolf': case 'hideMoose': case 'hideBear': hide(g, id); break
     case 'berry':
       FOOD.berry!(g, [0, 0.14, 0], 2.4)
       for (const k of [-1, 1]) {
@@ -294,20 +318,17 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
     }
     case 'cape': cloak(g, wearOf(s as Stack)!); break
     case 'grass': case 'leather': case 'fur': case 'plate': case 'hat': case 'hood': case 'skull': case 'helm': case 'pack': return worn(wearOf(s as Stack)!)
-    case 'axe': case 'pick': case 'spear': case 'torch': case 'sword': case 'twin': case 'hammer': {
+    case 'bow': {
+      const one = toolGeo({ id, n: 1, make: s.make })!
+      const [, ty, tz] = BOW.tip
+      g.loft([{ p: [0, ty, -tz], r: 0.006 }, { p: [0, ty, tz], r: 0.006 }], 4, C(0xf4ead0), { along: true, flat: true })
+      return join(one, g.build(), join(arrowGeo(s.make?.parts[1]), null, new THREE.Matrix4().makeRotationX(Math.PI / 2 + 0.05).setPosition(0.02, -0.1, 0.02)))
+    }
+    case 'axe': case 'pick': case 'spear': case 'torch': case 'sword': case 'twin': case 'hammer': case 'staff': {
       const one = toolGeo({ id, n: 1, make: s.make })!
       if (id !== 'twin') return one
       // Both blades, crossed.
-      const two = one.clone().applyMatrix4(new THREE.Matrix4().makeRotationX(1.35).setPosition(-0.05, 0.36, 0.02))
-      const out = new THREE.BufferGeometry()
-      for (const n of ['position', 'normal', 'color', 'aMat']) {
-        const [a, b] = [one.getAttribute(n), two.getAttribute(n)]
-        const v = new Float32Array(a.array.length + b.array.length)
-        v.set(a.array as Float32Array)
-        v.set(b.array as Float32Array, a.array.length)
-        out.setAttribute(n, new THREE.BufferAttribute(v, a.itemSize))
-      }
-      return out
+      return join(one, one.clone().applyMatrix4(new THREE.Matrix4().makeRotationX(1.35).setPosition(-0.05, 0.36, 0.02)))
     }
   }
   return g
@@ -317,6 +338,7 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
 export function iconTurn(id: ItemId): [number, number, number] {
   const d = item(id)
   // Tools lie along the page, broad side up, head at the upper right.
+  if (id === 'bow') return [0.12, -Math.PI / 2 + 0.34, -Math.PI * 0.72]
   if (d.slot === 'hand') return id === 'twin' ? [0.1, -Math.PI / 2 + 0.3, -Math.PI / 2 - 0.1] : [0.12, -Math.PI / 2 + 0.34, -Math.PI * 0.75]
   if (d.slot === 'pack') return [0.24, Math.PI - 0.6, 0]
   if (d.slot === 'head') return id === 'skull' ? [0.16, 0.5, 0] : [0.2, 0.62, 0]

@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { World, tileOf, type Player } from '../src/sim/world.ts'
+import { makeAnimal } from '../src/sim/animals.ts'
+import { hit } from '../src/sim/fight.ts'
 import { NODES, NOTES, nameOf, statsOf, type ItemId, type NodeKind } from '../src/sim/data.ts'
 import { HILL, HUT, RUINS, SPAWN } from '../src/sim/terrain.ts'
 
@@ -18,7 +20,11 @@ const run = (w: World, seconds: number, until?: () => boolean) => {
 }
 const near = (w: World, p: Player, kind: NodeKind, r = 40) =>
   [...w.nodesNear(p.x, p.z, r)].filter((n) => n.kind === kind && !n.gone).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]
-const calm = (w: World) => { w.animals = w.animals.filter((a) => a.sp === 'rabbit') }
+/** Nothing on the island that means harm. */
+const calm = (w: World) => {
+  w.animals = w.animals.filter((a) => a.sp === 'rabbit')
+  w.players = w.players.filter((p) => !p.mind)
+}
 
 test('the same seed gives the same island', () => {
   const a = new World(7)
@@ -129,7 +135,7 @@ test('death leaves the bag behind, keeps clothes and skill, and the bag can be f
   p.gear.body = { id: 'grass', n: 1, make: { parts: ['fiber'], q: 1, by: '시험' } }
   p.skills.wood = 22
   ;[p.x, p.z] = [9, 66]
-  w.hurt(p, 999)
+  hit(w, null, p, 999)
   assert.ok(p.dead > 0)
   run(w, 10, () => p.dead === 0 && p.act.k === 'idle')
   assert.ok(Math.hypot(p.x - SPAWN.x, p.z - SPAWN.z) < 1)
@@ -147,10 +153,10 @@ test('a wolf warns before it leaps, and rolling aside saves you', () => {
     const { w, p } = start()
     calm(w)
     ;[p.x, p.z] = [8, 40]
-    w.animals.push({ id: 5, sp: 'wolf', x: 8, z: 36, dir: 0, hp: 52, age: 1, st: 'chase', t: 12, hunger: 0, tx: 0, tz: 0, prey: null, foe: 'me', angry: 14, speed: 0, hurt: 0, struck: false, stuck: 0, kx: 0, kz: 0, tint: 0.3 })
+    w.animals.push({ ...makeAnimal(w, 'wolf', 8, 36), dir: 0, st: 'chase', t: 12, foe: 'me', angry: 14 })
     let warned = false
     run(w, 1.7, () => {
-      if (w.events.some((e) => e.t === 'warn') && !warned) {
+      if (w.marks.length && !warned) {
         warned = true
         if (dodge) run(w, 0.4, undefined)
         if (dodge) w.roll(p, 1, 0)
@@ -164,7 +170,7 @@ test('a wolf warns before it leaps, and rolling aside saves you', () => {
 
 test('saving and loading gives back the same world', () => {
   const { w, p } = start()
-  calm(w)
+  w.animals = w.animals.filter((q) => q.sp !== 'wolf')
   p.bag[0] = { id: 'pine', n: 30 }
   ;[p.x, p.z] = [10, 60]
   let ok = false
@@ -206,8 +212,8 @@ test('an island kept by another version of the game still opens', () => {
   d.animals.push({ ...d.animals[0], id: 200002, sp: 'unicorn' })
   d.piles.push({ id: 200003, kind: 'pile', x: p.x, z: p.z, items: [{ id: 'moonstone', n: 1 }, { id: 'stone', n: 1 }], owner: '', until: 99 })
   const v = World.load(d)
-  const q = v.players[0]
-  assert.deepEqual([q.bag.length, q.bag[0], q.bag[1], q.bag[2], q.gear.head, q.skills.cook], [w.players[0].bag.length, { id: 'pine', n: 30 }, null, null, null, 0])
+  const q = v.players.find((q) => q.id === 'me')!
+  assert.deepEqual([q.bag.length, q.bag[0], q.bag[1], q.bag[2], q.gear.head, q.skills.cook], [p.bag.length, { id: 'pine', n: 30 }, null, null, null, 0])
   assert.ok(v.nodes.has(tree.id), 'numbers from another lay of the land are not used')
   assert.ok(!v.structs.has(200001) && !v.animals.some((a) => (a.sp as string) === 'unicorn'))
   assert.deepEqual(v.piles.get(200003)!.items, [{ id: 'stone', n: 1 }])

@@ -619,6 +619,59 @@ function propGeo(piece: PieceId, m: ItemId): Geo {
       g.bend = () => 0
       break
     }
+    case 'tent': {
+      // Hides over crossed poles, open to the front (+z), with a pale hem and tufts where the fur is thick.
+      const hide = m === 'hideDeer' ? C(0xb88556) : m === 'hideRabbit' ? C(0xb59a80) : m === 'hideBear' ? C(0x6a4636) : m === 'hideMoose' ? C(0x5c4644) : m === 'hideWolf' ? C(0x827a88) : C(0x8a5c48)
+      const pale = mix(hide, C(0xf2dfbc), 0.62)
+      const pole = C(0x7a5442)
+      const [W, L, H] = [0.98, 1.12, 1.62]
+      for (const z of [-L - 0.06, L + 0.06]) for (const k of [-1, 1]) g.loft([{ p: [k * (W + 0.1), 0, z], r: 0.045 }, { p: [-k * 0.16, H + 0.28, z], r: 0.03 }], 5, ramp(pole, k > 0 ? 0.56 : 0.42), { along: true, flat: true })
+      g.loft([{ p: [0, H + 0.02, -L - 0.3], r: 0.04 }, { p: [0, H + 0.02, L + 0.34], r: 0.04 }], 5, ramp(pole, 0.6), { along: true, flat: true })
+      // Each side is three hides sewn together, hanging a little between ridge and pegs.
+      const at = (k: number, u: number, v: number): V3 => {
+        const sag = Math.sin(v * Math.PI) * 0.07 + Math.sin(u * Math.PI * 3) * 0.02
+        return [k * (0.03 + v * W - sag * 0.8), H * (1 - v) + 0.04 - sag * 0.4, (u - 0.5) * 2 * L]
+      }
+      for (const k of [-1, 1]) for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) {
+        const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([a, b]) => at(k, a / 6, b / 3))
+        const c = j === 2 ? mix(hide, pale, 0.28) : hide
+        g.leaf(q, norm([k * H, W, 0]), ramp(c, 0.42 + ((i * 5 + j * 3) % 4) * 0.055 + (i % 2) * 0.05))
+        g.leaf(q.map(([x, y, z]) => [x - k * 0.02, y - 0.015, z] as V3), norm([-k * H, -W, 0]), ramp(c, 0.16))
+      }
+      // Hem, seams and stitches.
+      for (const k of [-1, 1]) {
+        for (let i = 0; i < 6; i++) {
+          const [a, b] = [at(k, i / 6, 1), at(k, (i + 1) / 6, 1)]
+          g.leaf([[a[0] + k * 0.02, a[1] + 0.13, a[2]], [b[0] + k * 0.02, b[1] + 0.13, b[2]], [b[0] + k * 0.05, 0.01, b[2]], [a[0] + k * 0.05, 0.01, a[2]]], norm([k, 0.6, 0]), ramp(pale, 0.5 + (i % 2) * 0.1))
+        }
+        for (const u of [0, 1 / 3, 2 / 3, 1]) for (let j = 0; j < 5; j++) {
+          const [a, b] = [at(k, u, j / 5), at(k, u, (j + 0.86) / 5)]
+          const wide = u === 0 || u === 1 ? 0.075 : 0.022
+          g.leaf([[a[0] + k * 0.014, a[1] + 0.012, a[2] - wide], [a[0] + k * 0.014, a[1] + 0.012, a[2] + wide], [b[0] + k * 0.014, b[1] + 0.012, b[2] + wide], [b[0] + k * 0.014, b[1] + 0.012, b[2] - wide]], norm([k * H, W, 0]), ramp(pale, 0.58))
+        }
+        for (const u of [0.02, 0.5, 0.98]) {
+          const p = at(k, u, 1)
+          g.loft([{ p: [p[0] + k * 0.14, 0, p[2]], r: 0.03 }, { p: [p[0] + k * 0.2, 0.2, p[2]], r: 0.02 }], 5, ramp(pole, 0.5), { along: true, flat: true })
+        }
+      }
+      // The back is closed, the front hangs open on both sides.
+      g.leaf([[0, H, -L], [-W, 0.04, -L], [W, 0.04, -L]], [0, 0.1, -1], ramp(hide, 0.36))
+      g.leaf([[0, H, -L + 0.03], [W, 0.04, -L + 0.03], [-W, 0.04, -L + 0.03]], [0, 0, 1], ramp(hide, 0.14))
+      for (const k of [-1, 1]) {
+        g.leaf([[k * 0.02, H, L], [k * 0.34, H * 0.62, L + 0.05], [k * 0.62, 0.05, L + 0.13], [k * W, 0.04, L]], [k * 0.4, 0.2, 1], ramp(hide, k > 0 ? 0.6 : 0.5))
+        g.leaf([[k * 0.02, H, L + 0.012], [k * 0.34, H * 0.62, L + 0.062], [k * 0.4, H * 0.6, L + 0.062], [k * 0.07, H * 0.97, L + 0.012]], [k * 0.4, 0.2, 1], ramp(pale, 0.6))
+        g.leaf([[k * 0.34, H * 0.62, L + 0.062], [k * 0.62, 0.05, L + 0.142], [k * 0.7, 0.05, L + 0.13], [k * 0.4, H * 0.6, L + 0.058]], [k * 0.4, 0.2, 1], ramp(pale, 0.52))
+      }
+      // Furs to sleep on.
+      g.move(0, 0.05, -0.1, () => g.box(1.1, 0.1, 1.7, ramp(hide, 0.34), 0.05, true))
+      g.move(0.02, 0.12, -0.7, () => g.box(0.62, 0.12, 0.32, pale, 0.05, true), 0.1)
+      g.move(-0.04, 0.1, 0.15, () => g.box(1, 0.08, 1.05, C(0x8a2e38), 0.04, true), 0.05)
+      if (m !== 'hideDeer') for (const k of [-1, 1]) for (let i = 0; i < 9; i++) {
+        const p = at(k, (i + 0.5) / 9, 0.05)
+        g.leaf([[p[0], p[1] + 0.03, p[2] - 0.13], [p[0], p[1] + 0.03, p[2] + 0.13], [p[0] + k * 0.13, p[1] - 0.22, p[2] + (i % 2 ? 0.04 : -0.04)]], norm([k * H, W + 0.4, 0]), ramp(pale, 0.44 + (i % 2) * 0.16))
+      }
+      break
+    }
     default:
   }
   return g

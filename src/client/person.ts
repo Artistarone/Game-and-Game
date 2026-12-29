@@ -3,14 +3,15 @@
 import * as THREE from 'three'
 import { clamp, lerp, smoothstep, turn } from '../sim/rng.ts'
 import type { GearSlot, Stack } from '../sim/data.ts'
-import type { Act, Look } from '../sim/world.ts'
+import type { Act, Aura, Look } from '../sim/world.ts'
 import type { Seat } from './beasts.ts'
 import { BONES, buildBody, faceGeometry, joints, paintFace, wearOf, type BoneName, type Mood } from './body.ts'
 import { grip } from './figure.ts'
 import { CREST } from './gear.ts'
 import { Geo, mix, ramp, C, type V3 } from './geo.ts'
+import { MOVES, READY, STROKES, read, type Move, type Spec } from './moves.ts'
 import { lambert, stylize } from './style.ts'
-import { otherHand, toolGeo } from './tools.ts'
+import { arrowGeo, BOW, inLeft, otherHand, secondHold, STAFF_TIP, toolGeo } from './tools.ts'
 
 export interface Doing {
   x: number
@@ -28,6 +29,11 @@ export interface Doing {
   busy?: boolean
   /** The saddle one sits in. */
   seat?: Seat | null
+  /** A fight is going on. */
+  ready?: boolean
+  auras?: Aura[]
+  /** The weapon is on its way through the air. */
+  thrown?: boolean
 }
 
 type Angles = Record<BoneName, V3>
@@ -38,10 +44,15 @@ interface Pose {
   z: number
   /** Turn of the whole body around its middle. */
   pitch: number
+  /** Turn about the upright, and metres off the ground. */
+  yaw: number
+  lift: number
+  grip: number
+  draw: number
   /** How fast the body settles into it. */
   k: number
 }
-const rest = (): Pose => ({ a: Object.fromEntries(BONES.map((b) => [b, [0, 0, 0]])) as unknown as Angles, y: 0, z: 0, pitch: 0, k: 14 })
+const rest = (): Pose => ({ a: Object.fromEntries(BONES.map((b) => [b, [0, 0, 0]])) as unknown as Angles, y: 0, z: 0, pitch: 0, yaw: 0, lift: 0, grip: 0, draw: 0, k: 14 })
 
 const bump = (t: number, a: number, b: number) => (t <= a || t >= b ? 0 : Math.sin(((t - a) / (b - a)) * Math.PI))
 const ease = (t: number) => t * t * (3 - 2 * t)
@@ -75,6 +86,18 @@ export class PersonView {
   private bulk = 0
   /** Goes up by one with every footstep. */
   steps = 0
+  /** Metres off the ground right now. */
+  high = 0
+  private string: Bowstring | null = null
+  private second: number | null = null
+  private readonly was = new THREE.Vector3()
+  private pace = 0
+  private wound = false
+  private hitWhite = 0
+  private hurtWas = 0
+  private frozen = 0
+  /** The pointer is on this one. */
+  glow = 0
   chest = new THREE.Vector3()
 
   constructor(look: Look) {
@@ -115,6 +138,7 @@ export class PersonView {
     this.handL.position.set(-this.handR.position.x, this.handR.position.y, this.handR.position.z)
     this.handR.add(this.tip)
     this.tip.position.set(0, 0.0, 0.5)
+    this.turner.rotation.order = 'YXZ'
     this.cape = new Cape()
     this.cape.mesh.visible = false
     this.byName.chest.add(this.cape.mesh)
@@ -176,17 +200,23 @@ export class PersonView {
       if (cape) this.cape.paint(cape.main, cape.dyed ? mix(cape.trim, C(0xf6e8cc), 0.7) : mix(cape.main, C(0xf6e8cc), 0.62), cape.fur, this.look.build, gear.pack ? 'pack' : gear.body?.id === 'plate' ? 'plate' : 'none')
     }
     if (old[4] !== now[4]) {
+      this.string?.dispose()
+      this.string = null
       for (const h of [this.handR, this.handL]) for (const c of [...h.children]) if (c !== this.tip) {
         h.remove(c)
         ;(c as THREE.Mesh).geometry.dispose()
       }
-      for (const [h, make] of [[this.handR, toolGeo], [this.handL, otherHand]] as const) {
+      const left = inLeft(gear.hand)
+      for (const [h, make] of [[left ? this.handL : this.handR, toolGeo], [this.handL, otherHand]] as const) {
         const g = gear.hand && make(gear.hand)
         if (!g) continue
         const m = new THREE.Mesh(g, this.mat)
         m.castShadow = true
         h.add(m)
       }
+      if (left) this.string = new Bowstring(this.handL, this.handR, new THREE.Mesh(arrowGeo(gear.hand!.make?.parts[1]), this.mat))
+      this.second = secondHold(gear.hand)
+      this.tip.position.set(0, 0, gear.hand?.id === 'staff' ? STAFF_TIP : gear.hand?.id === 'torch' ? 0.5 : 0.8)
       this.torch = gear.hand?.id === 'torch'
     }
   }
@@ -197,17 +227,30 @@ export class PersonView {
   }
 
   update(dt: number, d: Doing) {
-    this.clock += dt
     this.dress(d.gear)
+    // Caught in ice, nothing moves at all.
+    if (d.auras?.some((a) => a.k === 'ice') && d.dead <= 0) {
+      this.group.position.set(d.x, d.y + this.high, d.z)
+      this.frozen = 1
+      this.shine(dt, d)
+      this.group.updateMatrixWorld()
+      return
+    }
+    this.frozen = 0
+    this.clock += dt
+    const gone = Math.hypot(d.x - this.was.x, d.z - this.was.z)
+    this.was.set(d.x, d.y, d.z)
+    if (dt > 0) this.pace = lerp(this.pace, gone > 3 ? 0 : Math.min(16, gone / dt), 1 - Math.exp(-dt * 18))
     const spin = turn(this.wasDir, d.dir)
     const seat = d.seat
     if (seat) {
       this.wasDir = seat.dir
       this.group.position.set(seat.x + Math.sin(seat.dir) * seat.off, seat.y - this.hip + 0.03, seat.z + Math.cos(seat.dir) * seat.off)
     } else {
-      this.wasDir += spin * (1 - Math.exp(-dt * (d.act.k === 'roll' ? 30 : 13)))
-      this.group.position.set(d.x, d.y, d.z)
+      this.wasDir += spin * (1 - Math.exp(-dt * (d.act.k === 'roll' || d.act.k === 'cast' || d.act.k === 'swing' ? 30 : 13)))
+      this.group.position.set(d.x, d.y + this.now.lift, d.z)
     }
+    this.high = this.now.lift
     this.group.rotation.y = this.wasDir
     this.lean = lerp(this.lean, clamp(spin * 0.6, -0.35, 0.35) * clamp(d.speed / 5), 1 - Math.exp(-dt * 8))
     const p = this.pose(dt, d)
@@ -221,17 +264,108 @@ export class PersonView {
     this.now.y = lerp(this.now.y, p.y, k)
     this.now.z = lerp(this.now.z, p.z, k)
     this.now.pitch = d.act.k === 'roll' ? p.pitch : lerp(this.now.pitch, p.pitch, k)
+    this.now.lift = lerp(this.now.lift, p.lift, 1 - Math.exp(-dt * Math.max(p.k, 22)))
+    this.now.grip = lerp(this.now.grip, p.grip, k)
+    this.now.draw = p.draw < this.now.draw ? p.draw : lerp(this.now.draw, p.draw, k)
+    // Whole turns are all the same, so a spin may end anywhere.
+    this.now.yaw = p.yaw !== 0 ? p.yaw : lerp(turn(0, this.now.yaw), 0, k)
     // The body turns around its middle, which stays above the ground.
     const mid = this.hip + this.now.y
     this.turner.position.set(0, mid - this.hip * Math.cos(this.now.pitch), this.now.z - this.hip * Math.sin(this.now.pitch))
     this.turner.rotation.x = this.now.pitch
+    this.turner.rotation.y = this.now.yaw
     const blink = this.clock % 3.7 < 0.13 || this.clock % 9.1 < 0.12
-    this.setMood(d.dead > 0 || d.act.k === 'sleep' || (d.act.k === 'wake' && d.act.t < d.act.len * 0.35) ? 'asleep' : d.hurt > 0.2 ? 'hurt' : d.act.k === 'eat' ? 'glad' : blink ? 'blink' : 'calm')
-    this.mat.emissive.setRGB(1, 0.32, 0.24)
-    this.mat.emissiveIntensity = d.hurt * 0.55
-    if (this.cape.mesh.visible) this.cape.update(dt, d.speed, this.clock, spin, p.pitch)
+    this.setMood(d.dead > 0 || d.act.k === 'sleep' || (d.act.k === 'wake' && d.act.t < d.act.len * 0.35) ? 'asleep' : d.hurt > 0.2 || d.auras?.some((a) => a.k === 'stun' || a.k === 'air') ? 'hurt' : d.act.k === 'eat' ? 'glad' : blink ? 'blink' : 'calm')
+    this.shine(dt, d)
+    if (this.cape.mesh.visible) this.cape.update(dt, Math.max(d.speed, d.act.k === 'cast' ? this.pace : 0, Math.abs(p.yaw) > 0.1 ? 6 : 0, this.now.lift * 5), this.clock, spin, p.pitch)
+    const held = this.handR.children.find((c) => c !== this.tip)
+    if (held) held.visible = !d.thrown
     this.group.updateMatrixWorld()
+    if (this.second !== null && this.now.grip > 0.02 && !d.thrown) this.reach(this.second, this.now.grip)
+    if (this.string) this.string.update(this.now.draw, d.ready || d.act.k === 'swing' || d.act.k === 'cast')
     this.byName.chest.getWorldPosition(this.chest)
+  }
+
+  /** White where a blow lands, then red; blue in ice; glowing when on fire. */
+  private shine(dt: number, d: Doing) {
+    if (d.hurt > this.hurtWas + 0.2) this.hitWhite = 1
+    this.hurtWas = d.hurt
+    this.hitWhite = Math.max(0, this.hitWhite - dt * 9)
+    const m = this.mat
+    const has = (k: Aura['k']) => d.dead <= 0 && d.auras?.some((a) => a.k === k)
+    if (this.hitWhite > 0) {
+      m.emissive.setRGB(1, 0.94, 0.84)
+      m.emissiveIntensity = this.hitWhite * 0.8
+    } else if (this.frozen) {
+      m.emissive.setRGB(0.25, 0.62, 1)
+      m.emissiveIntensity = 0.45
+    } else if (has('burn')) {
+      m.emissive.setRGB(1, 0.36, 0.08)
+      m.emissiveIntensity = 0.22 + Math.sin(this.clock * 19) * 0.07
+    } else if (d.hurt > 0 || !this.glow) {
+      m.emissive.setRGB(1, 0.32, 0.24)
+      m.emissiveIntensity = d.hurt * 0.35
+    } else {
+      m.emissive.setRGB(1, 0.86, 0.6)
+      m.emissiveIntensity = this.glow
+    }
+    const ghost = has('hidden') ? 0.42 : 1
+    if (m.opacity !== ghost) {
+      const flip = (m.opacity < 1) !== (ghost < 1)
+      m.opacity = ghost
+      m.transparent = ghost < 1
+      if (flip) m.needsUpdate = true
+    }
+    if (this.mesh) this.mesh.castShadow = ghost === 1
+  }
+
+  private readonly v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+  private readonly q = [new THREE.Quaternion(), new THREE.Quaternion()]
+  /** Brings the left hand to a place on the shaft that the right one holds. */
+  private reach(at: number, much: number) {
+    const { armL, foreL, handL, chest } = this.byName
+    const [goal, arm, bent] = this.v
+    this.handR.localToWorld(goal.set(0, 0, at))
+    chest.worldToLocal(goal).sub(armL.position)
+    const far = goal.length()
+    const upper = foreL.position
+    arm.copy(handL.position).add(this.handL.position)
+    // How much the elbow has to bend for the hand to be that far from the shoulder.
+    let [lo, hi] = [0, 2.75]
+    for (let i = 0; i < 12; i++) {
+      const m = (lo + hi) / 2
+      if (bent.copy(arm).applyAxisAngle(X, -m).add(upper).length() > far) lo = m
+      else hi = m
+    }
+    const bend = (lo + hi) / 2
+    bent.copy(arm).applyAxisAngle(X, -bend).add(upper).normalize()
+    const [turnTo, was] = this.q
+    turnTo.setFromUnitVectors(bent, goal.normalize())
+    was.copy(armL.quaternion)
+    armL.quaternion.copy(was.slerp(turnTo, much))
+    foreL.rotation.set(lerp(foreL.rotation.x, -bend, much), foreL.rotation.y * (1 - much), foreL.rotation.z * (1 - much), 'YXZ')
+    handL.rotation.set(0, 0, 0)
+    armL.updateMatrixWorld(true)
+  }
+
+  /** Lays a pose over the one there is. */
+  private take(p: Pose, s: Spec, much = 1) {
+    for (const b of BONES) {
+      const v = s[b]
+      if (v) for (let i = 0; i < 3; i++) p.a[b][i] = lerp(p.a[b][i], v[i], much)
+    }
+    for (const k of ['y', 'z', 'pitch', 'grip', 'draw', 'lift'] as const) if (s[k] !== undefined) p[k] = lerp(p[k], s[k]!, much)
+    if (s.yaw !== undefined) p.yaw = s.yaw
+    p.a.armR[2] -= this.bulk * 0.5 * much
+    p.a.armL[2] += this.bulk * 0.5 * much
+  }
+  private act(p: Pose, m: Move, t: number) {
+    if (t < 0) this.wound = true
+    const running = m.run && this.pace > 1
+    const s = read(m, this.wound ? Math.max(t, m.wind) : t)
+    if (running) for (const k of ['legL', 'legR', 'shinL', 'shinR', 'footL', 'footR'] as const) delete s[k]
+    this.take(p, s)
+    p.k = t < 0 ? 12 : 34
   }
 
   private pose(dt: number, d: Doing): Pose {
@@ -272,14 +406,27 @@ export class PersonView {
       a.handR = [0.5, 0, 0]
     }
 
+    // Ready for a fight.
+    const kind = tool ?? 'hand'
+    if (d.ready && !d.seat && d.act.k === 'idle' && d.speed <= 0.25 && !d.busy) {
+      const s = READY[kind]
+      if (s) this.take(p, s)
+      a.spine[0] += breath * 0.02
+      a.chest[0] += breath * 0.02
+      p.y += Math.sin(t * 3.8) * 0.008
+      p.k = 13
+    }
+
     // Moving.
-    const v = clamp(d.speed / 5.4)
+    const rushing = d.act.k === 'cast' && MOVES[d.act.art]?.run
+    const speed = rushing ? this.pace : d.speed
+    const v = clamp(speed / 5.4)
     if (d.seat) this.sit(p, d, d.seat)
-    else if (d.speed > 0.25 && d.act.k !== 'roll') {
+    else if (speed > 0.25 && d.act.k !== 'roll') {
       const wade = clamp(d.wet / 0.5)
       const stride = lerp(1.35, 2.75, v) * (1 - wade * 0.3)
       const was = this.phase
-      this.phase += (dt * d.speed * Math.PI * 2) / stride
+      this.phase += (dt * Math.min(speed, 8) * Math.PI * 2) / stride
       if (Math.floor(was / Math.PI) !== Math.floor(this.phase / Math.PI)) this.steps++
       const ph = this.phase
       const run = smoothstep(0.25, 0.8, v)
@@ -331,8 +478,19 @@ export class PersonView {
     }
 
     const act = d.act
+    if (act.k !== 'cast') this.wound = false
     if (act.k === 'work') this.work(p, act.t / act.len, act.tool)
-    else if (act.k === 'swing') this.strike(p, act.t / act.len, tool)
+    else if (act.k === 'swing') {
+      const list = STROKES[kind] ?? STROKES.sword
+      // The blow lands a little before the middle.
+      const u = act.t / act.len
+      const at = LANDS
+      this.act(p, list[act.n % list.length], u < at ? u / at : 1 + (u - at) / (1 - at))
+      if (tool === 'staff' && act.n % 2 === 0) p.grip = 0
+    } else if (act.k === 'cast') {
+      const m = MOVES[act.art]
+      if (m) this.act(p, m, act.t)
+    } else if (act.k === 'sit') this.rest(p)
     else if (act.k === 'craft' || d.busy) {
       const w = t * 7
       this.kneel(p, 0.92)
@@ -388,6 +546,20 @@ export class PersonView {
       a.armR = [-1.1 * sit, 0, -0.2]
       a.foreR = [-1.6 * sit, 0, 0]
       p.k = 11
+    }
+    const bad = d.dead > 0 ? undefined : d.auras?.find((q) => q.k === 'air' || q.k === 'stun')
+    if (bad?.k === 'air') {
+      // Up and over backwards, everything trailing.
+      const q = clamp(1 - bad.t / bad.len)
+      const up = Math.sin(Math.min(1, q * 1.02) * Math.PI)
+      this.take(p, { hips: [0, 0, 0], spine: [-0.35, 0, 0], chest: [-0.3, 0, 0], head: [0.3, 0, 0], armL: [-1.9, 0, 0.7], foreL: [-0.4, 0, 0], armR: [-1.9, 0, -0.7], foreR: [-0.4, 0, 0], legL: [-1.0, 0, 0.16], shinL: [0.7, 0, 0], legR: [-0.6, 0, -0.16], shinR: [0.9, 0, 0] })
+      p.lift = up * 1.35 + 0.05
+      p.pitch = -1.15 * Math.min(1, q * 3) * (1 - smoothstep(0.86, 1, q) * 0.4)
+      p.k = 20
+    } else if (bad) {
+      const w = t * 4.2
+      this.take(p, { hips: [0, 0, Math.sin(w) * 0.05], spine: [0.3, 0, Math.sin(w) * 0.1], chest: [0.22, 0, Math.sin(w + 0.6) * 0.08], head: [0.35 + Math.sin(w * 0.9) * 0.12, Math.sin(w) * 0.3, Math.sin(w + 1) * 0.18], armL: [0.05, 0, 0.2], foreL: [-0.25, 0, 0], armR: [0.05, 0, -0.2], foreR: [-0.25, 0, 0], handR: [0.9, 0, 0], legL: [-0.45, 0, 0.14], shinL: [0.75, 0, 0], legR: [-0.05, 0, -0.16], shinR: [0.6, 0, 0], y: -0.1, grip: 0 })
+      p.k = 10
     }
     if (d.dead > 0) {
       this.deadFor += dt
@@ -529,49 +701,26 @@ export class PersonView {
     }
   }
 
-  /** A blow in a fight. It lands at 0.42. */
-  private strike(p: Pose, t: number, tool: string | undefined) {
+  /** On the ground by the fire, legs crossed, arms on the knees. */
+  private rest(p: Pose) {
     const a = p.a
-    p.k = 30
-    const up = smoothstep(0, 0.26, t) * (1 - smoothstep(0.3, 0.42, t))
-    const hit = smoothstep(0.3, 0.42, t) * (1 - smoothstep(0.62, 1, t))
-    a.legL = [-0.5 - 0.42 * hit, 0, 0.08]
-    a.shinL = [0.55 + 0.35 * hit, 0, 0]
-    a.legR = [0.32 + 0.38 * hit, 0, -0.1]
-    a.shinR = [0.35 - 0.1 * hit, 0, 0]
-    a.footR = [0.25 + 0.2 * hit, 0, 0]
-    p.y = -0.11 - 0.11 * hit
-    p.z = 0.2 * hit - 0.08 * up
-    a.head = [0, 0.3 * up - 0.2 * hit, 0]
-    if (tool === 'spear') {
-      a.hips = [0, -0.35 * up + 0.2 * hit, 0]
-      a.spine = [0.1 + 0.18 * hit, -0.35 * up + 0.3 * hit, 0]
-      a.chest = [0.05 + 0.1 * hit, -0.35 * up + 0.35 * hit, 0]
-      a.armR = [-0.15 + 0.75 * up - 1.12 * hit, 0, -0.2]
-      a.foreR = [-1.35 - 0.35 * up + 1.1 * hit, 0, 0]
-      a.handR = [1.5 - 0.4 * up - 0.2 * hit, 0, 0]
-      a.armL = [-1.1 + 0.45 * hit, 0, -0.35 + 0.2 * hit]
-      a.foreL = [-0.75 - 0.4 * hit, 0, 0]
-    } else if (tool) {
-      a.hips = [0, -0.4 * up + 0.35 * hit, 0]
-      a.spine = [0.08 + 0.14 * hit, -0.4 * up + 0.45 * hit, 0]
-      a.chest = [0.05 + 0.1 * hit, -0.4 * up + 0.5 * hit, 0]
-      a.head = [0, 0.9 * up - 0.95 * hit, 0]
-      a.armR = [-1.25 - 0.55 * up - 0.05 * hit, 0, -1.0 * up + 0.55 * hit - 0.2]
-      a.foreR = [-0.75 - 0.6 * up + 0.55 * hit, 0, 0]
-      a.handR = [0.2 + 0.85 * hit, 0, 0.5 * hit]
-      a.armL = [-0.5 + 0.7 * hit, 0, 0.35]
-      a.foreL = [-1.2, 0, 0]
-    } else {
-      a.hips = [0, -0.35 * up + 0.35 * hit, 0]
-      a.spine = [0.1 + 0.15 * hit, -0.3 * up + 0.35 * hit, 0]
-      a.chest = [0.05 + 0.05 * hit, -0.35 * up + 0.5 * hit, 0]
-      a.head = [0, 0.75 * up - 0.8 * hit, 0]
-      a.armR = [0.05 + 0.6 * up - 1.55 * hit, 0, -0.25 + 0.3 * hit]
-      a.foreR = [-1.8 - 0.2 * up + 1.7 * hit, 0, 0]
-      a.armL = [-0.75 + 0.75 * hit, 0, 0.1]
-      a.foreL = [-1.9, 0, 0]
-    }
+    p.y = 0.17 - this.hip
+    p.k = 7
+    a.hips = [-0.1, 0, 0]
+    a.spine = [0.3, 0, 0]
+    a.chest = [0.16 + Math.sin(this.clock * 1.5) * 0.02, 0, 0]
+    a.head = [-0.05, Math.sin(this.clock * 0.31) * 0.3 * Math.max(0, Math.sin(this.clock * 0.17)), 0]
+    a.legL = [-1.42, 0.62, 0.1]
+    a.shinL = [2.0, 0, -0.55]
+    a.legR = [-1.42, -0.62, -0.1]
+    a.shinR = [2.0, 0, 0.55]
+    a.footL = [0.5, 0, 0]
+    a.footR = [0.5, 0, 0]
+    a.armL = [-0.62, 0, 0.24]
+    a.foreL = [-0.75, 0, -0.35]
+    a.armR = [-0.62, 0, -0.24]
+    a.foreR = [-0.75, 0, 0.35]
+    a.handR = [0.7, 0, 0]
   }
 
   /** Lets the figure be posed in a still picture. */
@@ -579,6 +728,62 @@ export class PersonView {
     for (let i = 0; i < 40; i++) this.update(0.05, { ...d, speed: 0 })
   }
 }
+
+const X = new THREE.Vector3(1, 0, 0)
+/** Share of a stroke after which the blow lands. The rules use the same. */
+const LANDS = 0.42
+
+/** Two halves of a string that run to the drawing hand, and the arrow on it. */
+class Bowstring {
+  private readonly halves: THREE.Mesh[]
+  private readonly bow: THREE.Group
+  private readonly hand: THREE.Group
+  private readonly arrow: THREE.Mesh
+  private readonly a = new THREE.Vector3()
+  private readonly b = new THREE.Vector3()
+  constructor(bow: THREE.Group, hand: THREE.Group, arrow: THREE.Mesh) {
+    this.bow = bow
+    this.hand = hand
+    this.arrow = arrow
+    const g = new THREE.CylinderGeometry(0.0045, 0.0045, 1, 4).rotateX(Math.PI / 2)
+    const m = new THREE.MeshBasicMaterial({ color: 0xf4ead0 })
+    this.halves = [1, -1].map(() => new THREE.Mesh(g, m))
+    bow.add(...this.halves, arrow)
+  }
+  update(draw: number, armed: boolean) {
+    const { a, b } = this
+    const [, ty, tz] = BOW.tip
+    a.set(0, ty * 0.96, 0)
+    if (draw > 0.05) {
+      this.hand.getWorldPosition(b)
+      this.bow.worldToLocal(b)
+      a.lerp(b, Math.min(1, draw * 1.1))
+    }
+    this.halves.forEach((h, i) => {
+      const z = i ? -tz : tz
+      h.position.set(a.x / 2, (a.y + ty) / 2, (a.z + z) / 2)
+      h.scale.z = Math.hypot(a.x, a.y - ty, a.z - z)
+      b.set(0, ty, z)
+      this.bow.localToWorld(b)
+      h.lookAt(b)
+    })
+    this.arrow.visible = armed && draw > 0.12
+    if (!this.arrow.visible) return
+    // From the string over the grip.
+    const l = Math.hypot(a.x, a.y, a.z) || 1
+    b.set(-a.x / l, -a.y / l, -a.z / l)
+    this.arrow.position.copy(a).addScaledVector(b, 0.43)
+    this.arrow.quaternion.setFromUnitVectors(Z, b)
+    this.halves[0].updateMatrixWorld()
+    this.halves[1].updateMatrixWorld()
+    this.arrow.updateMatrixWorld()
+  }
+  dispose() {
+    this.halves[0].geometry.dispose()
+    ;(this.halves[0].material as THREE.Material).dispose()
+  }
+}
+const Z = new THREE.Vector3(0, 0, 1)
 
 const COLS = 11
 const DOWN = [0, 0.1, 0.22, 0.34, 0.46, 0.58, 0.7, 0.81, 0.91, 1]

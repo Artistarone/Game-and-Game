@@ -19,6 +19,7 @@ const FINISH: Partial<Record<ItemId, { body: number; edge: number; shine: number
   copper: { body: 0xb8683c, edge: 0xffc991, shine: 0.85, glow: 0 },
   iron: { body: 0x5c5a86, edge: 0xd8cfe4, shine: 0.9, glow: 0 },
   crystal: { body: 0x1f9fe0, edge: 0xb8f6ff, shine: 0.2, glow: 1.35 },
+  star: { body: 0xf0962c, edge: 0xfff0b8, shine: 0.3, glow: 1.5 },
 }
 const finishOf = (id: ItemId) => {
   const f = FINISH[id]
@@ -82,7 +83,7 @@ function slab(g: Geo, id: ItemId, pts: [number, number][], thick: number, bevel:
 /** A blade along +z: two bevelled edges and a dark middle. Crystal grows teeth and shines. */
 function sword(g: Geo, id: ItemId, handleId: ItemId, len: number, wide: number) {
   const f = finishOf(id)
-  const wild = id === 'crystal' || id === 'obsidian'
+  const wild = id === 'crystal' || id === 'obsidian' || id === 'star'
   const metal = id === 'iron' || id === 'copper'
   const guard = metal ? f.edge : id === 'crystal' ? C(0x2b6fc4) : C(0x8d6a4a)
   wrap(g, -0.1, 0.085, 0.0215, handleId === 'birch' ? C(0xcbb591) : HIDE, 5)
@@ -135,10 +136,65 @@ function hammer(g: Geo, id: ItemId, handleId: ItemId) {
   g.finish(0.8, 0, () => g.move(0, 0, 0.92, () => g.hull([[-0.03, -0.03, 0], [0.03, -0.03, 0], [0.03, 0.03, 0], [-0.03, 0.03, 0], [0, 0, 0.07]], (_x, _y, _z, nx, ny) => ramp(band, 0.55 + ny * 0.3 + nx * 0.1))))
 }
 
+/** Two limbs that bend back towards the archer. Held in the left hand; the string is drawn apart, since it moves. */
+export const BOW = { tip: [0, 0.2, 0.74] as V3 }
+function bow(g: Geo, id: ItemId, head: ItemId) {
+  const c = id === 'birch' ? C(0xe9dcc4) : mix(woodColor(id), C(0x5a2a30), 0.24)
+  const f = finishOf(head)
+  wrap(g, -0.085, 0.085, 0.029, HIDE, 5)
+  for (const k of [1, -1]) {
+    // A stiff handle, a deep belly, and ears that turn away again.
+    const at: [number, number, number][] = [[0.07, 0, 0.026], [0.18, -0.045, 0.034], [0.34, -0.035, 0.033], [0.5, 0.05, 0.028], [0.64, 0.155, 0.022], [0.74, 0.2, 0.018], [0.83, 0.18, 0.012]]
+    g.loft(at.map(([z, y, r], i) => ({ p: [0, y, z * k] as V3, r: [r * 0.62, r] as [number, number], c: ramp(c, 0.42 + (i % 2) * 0.18) })), 6, c, { along: true, flat: true })
+    g.finish(0.8, 0, () => g.hull([[0.016, 0.135, k * 0.62], [-0.016, 0.135, k * 0.62], [0, 0.215, k * 0.7], [0, 0.1, k * 0.7], [0.012, 0.2, k * 0.8], [-0.012, 0.2, k * 0.8], [0, 0.13, k * 0.93]], (_x, _y, _z, nx, ny) => ramp(f.edge, 0.5 + ny * 0.26 + nx * 0.1)))
+    wrap(g, k > 0 ? 0.2 : -0.26, k > 0 ? 0.26 : -0.2, 0.042, CORD, 2)
+    g.move(0, -0.042, k * 0.3, () => g.finish(f.shine, f.glow * 0.5, () => g.hull([[0.024, 0, 0], [-0.024, 0, 0], [0, 0.02, 0.05], [0, 0.02, -0.05], [0, -0.03, 0]], (_x, _y, _z, nx, ny) => ramp(GOLD, 0.5 + ny * 0.3 + nx * 0.12))))
+  }
+}
+/** Where the stone of a staff sits, and the light it gives. */
+export const STAFF_TIP = 0.98
+export const STAFF_LIGHT: Partial<Record<ItemId, number>> = { crystal: 0x6fd8ff, obsidian: 0xff7a2a, copper: 0xb58cff, bone: 0x7dffb0, star: 0xffc46a }
+/** A long shaft that ends in two horns, with the stone hanging between them. */
+function staff(g: Geo, id: ItemId, handleId: ItemId) {
+  const f = finishOf(id)
+  const light = C(STAFF_LIGHT[id] ?? 0x6fd8ff)
+  const c = handleId === 'birch' ? C(0xe9dcc4) : mix(woodColor(handleId), C(0x5a3040), 0.22)
+  handle(g, handleId, -0.84, 0.74, 0.0215)
+  wrap(g, -0.1, 0.1, 0.0275, HIDE, 5)
+  wrap(g, -0.5, -0.38, 0.0275, HIDE, 3)
+  ferrule(g, -0.86, -0.8, 0.032, GOLD)
+  ferrule(g, 0.66, 0.735, 0.036, GOLD)
+  for (const [a, L] of [[0, 1], [Math.PI, 1], [Math.PI / 2, 0.62], [-Math.PI / 2, 0.62]]) {
+    const p = (r: number, z: number): V3 => [Math.sin(a) * r, Math.cos(a) * r, 0.72 + z * L]
+    g.loft([{ p: p(0.012, 0), r: 0.024 }, { p: p(0.085, 0.07), r: 0.024 }, { p: p(0.135, 0.18), r: 0.02 }, { p: p(0.12, 0.31), r: 0.014 }, { p: p(0.06, 0.41), r: 0.003 }], 5, ramp(c, 0.6), { along: true, flat: true })
+  }
+  // The stone.
+  g.finish(0.35, id === 'obsidian' || id === 'bone' || id === 'copper' ? 0.5 : Math.max(0.8, f.glow), () => g.move(0, 0, STAFF_TIP, () => {
+    const ring = (z: number, r: number): V3[] => Array.from({ length: 6 }, (_, i) => [Math.sin((i / 6) * 6.283) * r, Math.cos((i / 6) * 6.283) * r, z])
+    g.grid([ring(-0.13, 0.008), ring(-0.05, 0.06), ring(0.035, 0.07), ring(0.17, 0.004)], (i: number, k: number) => ramp(mix(id === 'crystal' || id === 'star' ? f.body : light, f.edge, (k % 3) * 0.3), 0.46 + (i % 2) * 0.16 + (k % 2) * 0.12), { loop: true, cells: true })
+  }))
+  g.finish(0.7, 0, () => { for (const k of [1, -1]) g.move(0, k * 0.135, 0.9, () => g.hull([[0.018, 0, 0], [-0.018, 0, 0], [0, k * 0.03, 0], [0, 0, 0.03], [0, 0, -0.03]], (_x, _y, _z, nx, ny) => ramp(GOLD, 0.5 + ny * 0.3 + nx * 0.1))) })
+}
+
+/** An arrow along +z, the middle of it at the origin. */
+export function arrowGeo(head: ItemId = 'flint') {
+  const g = new Geo()
+  const f = finishOf(head)
+  g.loft([{ p: [0, 0, -0.42], r: 0.011 }, { p: [0, 0, 0.36], r: 0.011 }], 5, C(0xc79a62), { along: true, flat: true })
+  g.finish(f.shine, f.glow, () => g.hull([[0.04, 0, 0.35], [-0.04, 0, 0.35], [0, 0.013, 0.37], [0, -0.013, 0.37], [0, 0, 0.52]], (_x, _y, _z, nx, ny) => ramp(f.edge, 0.55 + ny * 0.25 + nx * 0.1)))
+  for (const a of [0, 2.094, 4.189]) g.leaf([[0, 0, -0.43], [Math.sin(a) * 0.055, Math.cos(a) * 0.055, -0.46], [Math.sin(a) * 0.055, Math.cos(a) * 0.055, -0.3], [0, 0, -0.22]], [Math.cos(a), -Math.sin(a), 0], C(0xf0e4cc))
+  return g.build()
+}
+
+/** Which hand holds it. */
+export const inLeft = (s: Stack | null) => s?.id === 'bow'
+/** Things one takes in both hands when it matters, and how far up the shaft the other hand goes. */
+export const secondHold = (s: Stack | null): number | null => (s?.id === 'hammer' ? -0.28 : s?.id === 'spear' ? 0.42 : s?.id === 'staff' ? -0.42 : s?.id === 'pick' ? -0.16 : null)
+
 /** Handles point forward (+z) from a hand that hangs down. */
 export function toolGeo(s: Stack): THREE.BufferGeometry | null {
   const g = new Geo()
-  const parts = s.make?.parts ?? (['stone', 'branch', 'fiber'] as ItemId[])
+  const parts = s.make?.parts ?? ((s.id === 'bow' ? ['oak', 'flint', 'fiber'] : ['stone', 'branch', 'fiber']) as ItemId[])
   const [a, b] = parts
   if (s.id === 'axe') {
     handle(g, b, -0.2, 0.62)
@@ -160,6 +216,8 @@ export function toolGeo(s: Stack): THREE.BufferGeometry | null {
   } else if (s.id === 'sword') sword(g, a, b, 0.86, 0.054)
   else if (s.id === 'twin') sword(g, a, b, 0.68, 0.062)
   else if (s.id === 'hammer') hammer(g, a, b)
+  else if (s.id === 'bow') bow(g, a, b)
+  else if (s.id === 'staff') staff(g, a, b)
   else if (s.id === 'torch') {
     handle(g, a, -0.2, 0.42, 0.0235)
     wrap(g, 0.3, 0.5, 0.05, C(0x4a3428), 4)

@@ -4,7 +4,9 @@ import {
   ITEMS, NOTES, DRIFT_NOTES, PIECES, PIECE_IDS, RECIPES, SKILLS, SKILL_IDS, SLOT_NAMES, STATION_NAMES, STAT_NAMES,
   item, nameOf, statsOf, titleOf, type GearSlot, type ItemId, type PieceId, type Recipe, type Stack, type Stats,
 } from '../sim/data.ts'
+import { maxHp, SLOTS, type Slot } from '../sim/fight.ts'
 import type { Bag, Player, Struct, World } from '../sim/world.ts'
+import { Bars } from './bars.ts'
 import { Portrait, type Icons } from './icons.ts'
 import { MapPainter } from './map.ts'
 import type { Quality } from './stage.ts'
@@ -44,6 +46,14 @@ const SVG = {
   x: 'M5 5l14 14M19 5L5 19',
 }
 
+/** Which key works which art. With the mouse for walking, the left hand rests on the arts. */
+export type Hands = 'mouse' | 'keys'
+export const KEYS: Record<Hands, Record<Slot, string>> = {
+  mouse: { q: 'KeyQ', w: 'KeyW', e: 'KeyE', r: 'KeyR', d: 'KeyD', f: 'KeyF' },
+  keys: { q: 'KeyQ', w: 'KeyE', e: 'KeyR', r: 'KeyF', d: 'KeyZ', f: 'KeyX' },
+}
+const caps = (m: Hands) => Object.fromEntries(SLOTS.map((s) => [s, KEYS[m][s].slice(3)])) as Record<Slot, string>
+
 export type Win = 'bag' | 'craft' | 'me' | 'set'
 export interface Settings {
   volume: number
@@ -51,6 +61,7 @@ export interface Settings {
   quality: Quality
   auto: boolean
   names: boolean
+  hands: Hands
 }
 export interface Host {
   w: World
@@ -112,6 +123,8 @@ export class UI {
   private readonly menuBtns = new Map<string, HTMLElement>()
   private armed = 0
   onRoll: () => void = () => {}
+  onArt: (s: Slot) => void = () => {}
+  bars!: Bars
   onSay: (t: string) => void = () => {}
 
   constructor(host: Host) {
@@ -137,6 +150,8 @@ export class UI {
     e.foodT = h('em', { class: 'num' })
     e.belt = h('div', { class: 'belt' })
     e.base = h('div', { id: 'base' }, h('div', { class: 'vital' }, h('div', { class: 'meter hp', role: 'img', 'aria-label': '체력' }, e.hp, e.hpT), h('div', { class: 'meter food', role: 'img', 'aria-label': '포만감' }, e.food, e.foodT)), e.belt)
+    this.bars = new Bars(this.host.w, this.host.me, caps(this.host.settings.hands), (s) => this.onArt(s), () => this.onRoll())
+    e.base.prepend(h('div', { class: 'above' }, this.bars.casting, this.bars.states), this.bars.arts)
     e.menu = h('nav', { id: 'menu', 'aria-label': '창' },
       btn('bag', '가방', 'I', SVG.bag, () => this.toggle('bag')),
       btn('craft', '만들기', 'C', SVG.craft, () => this.toggle('craft')),
@@ -152,8 +167,7 @@ export class UI {
     e.hint = h('div', { id: 'hint', role: 'status' })
     e.veil = h('div', { id: 'veil' })
     e.flash = h('div', { id: 'flash' })
-    const roll = h('button', { id: 'rollbtn', onpointerdown: (ev: Event) => { ev.preventDefault(); this.onRoll() } }, '구르기')
-    this.hud.append(e.flash, e.log, e.base, e.menu, e.mini, e.news, e.hint, roll, e.veil)
+    this.hud.append(e.flash, e.log, e.base, e.menu, e.mini, this.bars.target, e.news, e.hint, e.veil)
   }
   show(on: boolean) {
     document.getElementById('app')!.classList.toggle('quiet', !on)
@@ -164,13 +178,14 @@ export class UI {
     const { w, me } = this.host
     const e = this.el
     const hp = Math.max(0, me.hp)
-    e.hp.style.transform = `scaleX(${hp / 100})`
+    const max = maxHp(me)
+    e.hp.style.transform = `scaleX(${Math.min(1, hp / max)})`
     e.food.style.transform = `scaleX(${me.food / 100})`
-    const t1 = `체력 ${Math.ceil(hp)}`
+    const t1 = `${Math.ceil(hp)} / ${Math.round(max)}`
     const t2 = `포만 ${Math.round(me.food)}`
     if (e.hpT.textContent !== t1) e.hpT.textContent = t1
     if (e.foodT.textContent !== t2) e.foodT.textContent = t2
-    e.hp.parentElement!.classList.toggle('low', hp < 30 && hp > 0)
+    e.hp.parentElement!.classList.toggle('low', hp < max * 0.3 && hp > 0)
     e.food.parentElement!.classList.toggle('low', me.food < 12)
     const sig = this.signature()
     if (sig !== this.sig) {
@@ -650,7 +665,7 @@ export class UI {
 
   private drawMe() {
     const { me, sound } = this.host
-    const tabs = h('div', { class: 'tabs' }, ([['skills', '기술'], ['notes', `쪽지 ${me.notes.length}`]] as const).map(([k, n]) => h('button', { 'aria-pressed': String(this.tab === k), onclick: () => { this.tab = k; sound.tick(); this.sig = '' } }, n)))
+    const tabs = h('div', { class: 'tabs' }, ([['skills', '숙련'], ['notes', `쪽지 ${me.notes.length}`]] as const).map(([k, n]) => h('button', { 'aria-pressed': String(this.tab === k), onclick: () => { this.tab = k; sound.tick(); this.sig = '' } }, n)))
     if (this.tab === 'skills') this.shell('기록', tabs, h('p', { class: 'empty' }, `${me.name}, ${titleOf(me.skills)}. 직업은 없습니다. 한 일이 곧 자신이 됩니다.`), h('div', { class: 'skills' }, SKILL_IDS.map((k) => h('div', null, h('b', null, SKILLS[k].name), h('span', { class: 'num' }, me.skills[k].toFixed(1)), h('div', { class: 'track' }, h('span', { style: `width:${me.skills[k]}%` })), h('small', null, SKILLS[k].how)))))
     else this.shell('기록', tabs, h('div', { class: 'notes' }, me.notes.length ? me.notes.map((id) => {
       const n = id.startsWith('d') ? { title: '병에 든 쪽지', text: DRIFT_NOTES[Number(id.slice(1))] } : NOTES.find((q) => q.id === id)!
@@ -667,7 +682,18 @@ export class UI {
     const names = h('div', { class: 'tabs' })
     const drawN = () => names.replaceChildren(...([[true, '보이기'], [false, '숨기기']] as [boolean, string][]).map(([v, n]) => h('button', { 'aria-pressed': String(s.names === v), onclick: () => { s.names = v; applySettings(); drawN() } }, n)))
     drawN()
-    const keys: [string, string][] = [['땅 누르기', '걷기, 누른 채 끌면 따라 달리기'], ['물건, 동물 누르기', '채집, 사용, 공격'], ['WASD', '걷기'], ['F', '가장 가까운 것에 손대기'], ['Space', '구르기 (늑대가 달려들 때)'], ['1 ~ 8', '첫 줄의 물건 쓰기'], ['휠, Q, E', '확대와 회전'], ['I C B K M', '가방, 만들기, 짓기, 기록, 지도'], ['Enter', '말하기'], ['Esc', '닫기, 설정']]
+    const hands = h('div', { class: 'tabs' })
+    const how = h('dl', { class: 'how' })
+    const drawH = () => {
+      const wasd = s.hands === 'keys'
+      hands.replaceChildren(...([['mouse', '마우스로 걷기'], ['keys', 'WASD로 걷기']] as [Hands, string][]).map(([v, n]) => h('button', { 'aria-pressed': String(s.hands === v), onclick: () => { s.hands = v; applySettings(); this.bars.name(caps(v)); drawH() } }, n)))
+      const list: [string, string][] = [
+        ['땅 누르기', '걷기, 누른 채 끌면 따라 달리기'], ['무엇이든 누르기', '채집, 사용, 말 걸기, 싸우기'], [wasd ? 'Q E R' : 'Q W E', '손에 든 것의 기술, 마우스가 가리키는 쪽으로'], [wasd ? 'F Z X' : 'R D F', '옷, 투구, 망토의 기술'],
+        ['Space', '구르기'], ['Ctrl + 누르기', '누구든 공격'], ['G', '가장 가까운 것에 손대기'], [wasd ? 'WASD' : '방향키', '걷기'], ['1 ~ 8', '첫 줄의 물건 쓰기'],
+        [wasd ? '휠, 쉼표, 마침표' : '휠, Z, X', '확대와 회전. 가운데 단추로 끌어도 돕니다'], ['I C B K M', '가방, 만들기, 짓기, 기록, 지도'], ['Enter', '말하기'], ['Esc', '닫기, 설정']]
+      how.replaceChildren(...list.flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)]))
+    }
+    drawH()
     const hour = (n: string, v: number) => h('button', { class: 'chip', onclick: () => { w.days = Math.floor(w.days) + v / 24; sound.tick() } }, n)
     const place = (n: string, x: number, z: number) => h('button', { class: 'chip', onclick: () => { this.host.goto(x, z); sound.tick() } }, n)
     const again = h('button', { class: 'soft danger', onclick: () => {
@@ -700,21 +726,27 @@ export class UI {
       // Drawn by the page this runs in. Empty anywhere else.
       h('div', { class: 'line host' }, document.createElement('claude-comment'), document.createElement('claude-share')),
       h('div', { class: 'field' }, h('span', null, '이름표'), names),
-      h('details', null, h('summary', null, '조작'), h('dl', { class: 'how' }, keys.flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)]))),
+      h('div', { class: 'field' }, h('span', null, '조작 방식'), hands),
+      h('details', null, h('summary', null, '조작'), how),
       h('details', null, h('summary', null, '제작자 도구'), h('div', null,
         h('p', { class: 'empty' }, '빠르게 둘러보기 위한 도구입니다. 완성판에는 들어가지 않습니다.'),
         h('div', { class: 'field' }, h('span', null, '시간'), h('div', { class: 'line' }, hour('새벽', 5.4), hour('아침', 8.5), hour('한낮', 13), hour('해질녘', 18.4), hour('밤', 22))),
-        h('div', { class: 'field' }, h('span', null, '이동'), h('div', { class: 'line' }, place('해변', 5, 78), place('빈집', 34, 48), place('자작나무 숲', -58, 24), place('호수', -4, 9), place('참나무 숲', 44, 14), place('폭포', -8, -10), place('돌기둥', -50, -46), place('광산 언덕', 40, -52), h('button', { class: 'chip', onclick: () => this.host.goto(w.keeper.x + Math.sin(w.keeper.dir + 1.2) * 5, w.keeper.z + Math.cos(w.keeper.dir + 1.2) * 5) }, '섬지기'))),
+        h('div', { class: 'field' }, h('span', null, '이동'), h('div', { class: 'line' }, place('해변', 5, 78), place('빈집', 34, 48), place('자작나무 숲', -58, 24), place('호수', -4, 9), place('참나무 숲', 44, 14), place('폭포', -8, -10), place('돌지기', -50, -42), place('광산 언덕', 40, -52), w.camp ? place('약탈자 야영지', w.camp[0] - 9, w.camp[1] + 9) : null, h('button', { class: 'chip', onclick: () => {
+          const b = w.animals.find((a) => a.sp === 'bear' && !a.owner)
+          if (b) this.host.goto(b.x + 7, b.z + 5)
+        } }, '곰'), h('button', { class: 'chip', onclick: () => this.host.goto(w.keeper.x + Math.sin(w.keeper.dir + 1.2) * 5, w.keeper.z + Math.cos(w.keeper.dir + 1.2) * 5) }, '섬지기'))),
         h('div', { class: 'field' }, h('span', null, '차림'), h('div', { class: 'line' },
           wear('가죽옷', ['leather', 'hideDeer', 'fiber'], ['cape', 'hideDeer', 'fiber']), wear('털가죽 갑옷', ['fur', 'hideWolf', 'bone', 'fiber'], ['skull', 'hideWolf', 'bone', 'fiber']), wear('판금 갑옷', ['plate', 'iron', 'hideDeer', 'fiber'], ['helm', 'iron', 'hideDeer', 'fiber']),
           h('button', { class: 'chip', onclick: () => { for (const g of ['body', 'head', 'back'] as GearSlot[]) me.gear[g] = null; sound.pop() } }, '맨몸'))),
         h('div', { class: 'field' }, h('span', null, '무기'), h('div', { class: 'line' },
-          wear('쇠 검', ['sword', 'iron', 'oak', 'fiber']), wear('수정 쌍검', ['twin', 'crystal', 'oak', 'fiber']), wear('쇠 큰망치', ['hammer', 'iron', 'oak', 'fiber']), wear('쇠 도끼', ['axe', 'iron', 'oak', 'fiber']))),
+          wear('쇠 검', ['sword', 'iron', 'oak', 'fiber']), wear('수정 쌍검', ['twin', 'crystal', 'oak', 'fiber']), wear('쇠 큰망치', ['hammer', 'iron', 'oak', 'fiber']), wear('쇠 도끼', ['axe', 'iron', 'oak', 'fiber']), wear('쇠 창', ['spear', 'iron', 'oak', 'fiber']), wear('활', ['bow', 'oak', 'iron', 'fiber']), wear('횃불', ['torch', 'oak', 'fiber']))),
+        h('div', { class: 'field' }, h('span', null, '지팡이'), h('div', { class: 'line' },
+          wear('불', ['staff', 'obsidian', 'oak', 'fiber']), wear('서리', ['staff', 'crystal', 'oak', 'fiber']), wear('벼락', ['staff', 'copper', 'oak', 'fiber']), wear('넋', ['staff', 'bone', 'oak', 'fiber']), wear('별', ['staff', 'star', 'oak', 'fiber']))),
         h('div', { class: 'field' }, h('span', null, '탈것'), h('div', { class: 'line' }, h('button', { class: 'chip', onclick: () => { this.host.callMount(); sound.pop() } }, '길들인 큰뿔 부르기'))),
         h('div', { class: 'field' }, h('span', null, '재료'), h('div', { class: 'line' },
           h('button', { class: 'chip', onclick: () => { for (const [id, n] of [['oak', 60], ['birch', 40], ['stone', 60], ['fiber', 60]] as [ItemId, number][]) w.give(me, { id, n }) } }, '집 지을 재료'),
           h('button', { class: 'chip', onclick: () => { for (const [id, n] of [['iron', 12], ['crystal', 8], ['bone', 8], ['hideDeer', 8], ['hideWolf', 8], ['oak', 12], ['fiber', 40], ['flowerRed', 6]] as [ItemId, number][]) w.give(me, { id, n }) } }, '옷과 무기 재료'),
-          h('button', { class: 'chip', onclick: () => { me.hp = 100; me.food = 100 } }, '체력과 포만 채우기'))))),
+          h('button', { class: 'chip', onclick: () => { me.hp = maxHp(me); me.food = 100; me.cds = {} } }, '체력과 포만 채우기'))))),
       again)
   }
 
