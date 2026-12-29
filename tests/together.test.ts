@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { World, aimAt, type Player } from '../src/sim/world.ts'
 import { hostile } from '../src/sim/fight.ts'
 import { carryOut } from '../src/sim/orders.ts'
-import { Hall, type Lobby } from '../src/net/link.ts'
+import { Hall } from '../src/net/link.ts'
 import { Hearth } from '../src/net/hearth.ts'
 import { Visit } from '../src/net/visit.ts'
 import { mulberry } from '../src/sim/rng.ts'
@@ -27,10 +27,10 @@ class Two {
     this.hall = new Hall(air, mulberry(5))
     this.w.days = 9.4 / 24
     this.me = this.w.addPlayer('me', '주인', { ...LOOK })
-    this.hearth = new Hearth(this.w, this.me, this.hall.enter('w-1', 'host'), 't')
+    this.hearth = new Hearth(this.w, this.me, this.hall.enter('lobby', 'host').join('w-1'), 't')
   }
   async join(soul: string, name = soul): Promise<Visit> {
-    const v = new Visit(this.hall.enter('w-1', `peer-${soul}-${this.visits.length}`) as Lobby, 'host', 't', { soul, name, look: { ...LOOK, hair: 2 } })
+    const v = new Visit(this.hall.enter('lobby', `peer-${soul}-${this.visits.length}`).join('w-1'), 'host', 't', { soul, name, look: { ...LOOK, hair: 2 } })
     this.visits.push(v)
     this.heard.set(v, [])
     for (let i = 0; i < 400 && v.state !== 'in'; i++) {
@@ -348,7 +348,7 @@ test('shown the door, and an island that is full', async () => {
   assert.equal(t.w.players.filter((p) => !p.mind).length, 1)
   // Somebody else may come, the same person may not.
   const knock = (soul: string) => {
-    const q = new Visit(t.hall.enter('w-1', `again-${soul}`) as Lobby, 'host', 't', { soul, name: soul, look: LOOK })
+    const q = new Visit(t.hall.enter('lobby', `again-${soul}`).join('w-1'), 'host', 't', { soul, name: soul, look: LOOK })
     t.visits.push(q)
     return q
   }
@@ -365,4 +365,35 @@ test('shown the door, and an island that is full', async () => {
   // They come by another name and with other hair the next time: it is still them.
   const g = [...t.hearth.guests.values()][0]
   assert.equal(g.p.name, 'f')
+})
+
+test('a world whose window is out of sight is heard of once a second, and still moves smoothly', async () => {
+  const t = new Two({ delay: 0.05, jitter: 0.03, loss: 0 })
+  const v = await t.join('e')
+  const link = (t.hearth as unknown as { link: { quick(): boolean } }).link
+  link.quick = () => false
+  t.run(3)
+  // Its owner walks up and down the beach.
+  const q = v.w.players.find((p) => p.id === 'me')!
+  const steps: number[] = []
+  let was = [q.x, q.z]
+  let way = 0
+  t.each = () => {
+    way += 1 / 30
+    t.w.steer(t.me, Math.sin(way / 2), 0)
+    steps.push(Math.hypot(q.x - was[0], q.z - was[1]) * 30)
+    was = [q.x, q.z]
+  }
+  t.run(8)
+  assert.ok(Math.hypot(t.me.x - q.x, t.me.z - q.z) < 8, 'not left far behind')
+  // Never faster than a running person by much, and not standing still between two words.
+  assert.ok(Math.max(...steps) < 11, `leaps at ${Math.max(...steps).toFixed(1)} m/s`)
+  assert.ok(steps.filter((s) => s < 0.2).length < steps.length * 0.3, `stands still ${steps.filter((s) => s < 0.2).length} of ${steps.length}`)
+  // What they ask for is done all the same.
+  t.w.give(v.w.players.length ? t.w.players.find((p) => p.id === 'v-e')! : t.me, { id: 'berry', n: 3 })
+  t.each = () => {}
+  v.ask('useSlot', [0])
+  t.run(4)
+  assert.equal(v.me.bag[0]?.n, 2)
+  assert.ok(t.hall.largest < 4096)
 })

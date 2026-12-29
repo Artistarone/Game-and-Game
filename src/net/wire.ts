@@ -41,6 +41,8 @@ export interface HostCard {
   l?: Run[]
   k?: Nod[]
   c?: Piece
+  /** Seconds until the next card, if they are few. */
+  z?: number | null
 }
 export interface GuestCard {
   g?: 'guest'
@@ -53,6 +55,8 @@ export interface GuestCard {
   w?: number
   /** Everything is ready: they can be put into the world. */
   r?: number
+  /** How late it is for them, in tenths of a second. */
+  h?: number
   /** The last line up to which nothing is missing. */
   a?: number
   p?: [x: number, z: number, dir: number, hop: number, ix: number, iz: number, busy: number]

@@ -14,20 +14,56 @@ export interface Peer {
   card: Card
 }
 export interface Link {
+  /** What fits on a card here, in bytes, with a little to spare. */
+  readonly space: number
   /** Changes what is on one's own card. `null` takes something off it. */
   show(patch: Card): void
   peers(): Peer[]
   connected(): boolean
-  /** Whether this place has been closed for good. Then one has to go in again. */
-  over(): boolean
+  /** Whether what one shows is seen soon, even while nobody looks at this window. */
+  quick(): boolean
   leave(): void
 }
-/** The place where everyone meets who has the game open. From there one goes on to smaller ones. */
+/** The place where everyone meets who has the game open. */
 export interface Lobby extends Link {
-  join(name: string): Promise<Link>
+  /** A smaller place, for those who are on the same island. */
+  join(name: string): Link
 }
-/** What fits on a card, with a little to spare. */
-export const ROOM = 4000
+export const SPACE = 4000
+/** Bytes that are left on everybody's card for what all others may read. */
+const FRONT = 220
+
+/** A place within a place: what is said there stands on a corner of the same card, and only those look at it who are there, too. */
+export function within(hall: Link, name: string): Link {
+  let card: Card = {}
+  let seen: Peer[] | null = null
+  let list: Peer[] = []
+  return {
+    space: hall.space - FRONT,
+    show(patch) {
+      card = merged(card, patch)
+      hall.show({ in: [name, card] })
+    },
+    peers() {
+      const now = hall.peers()
+      if (now === seen) return list
+      seen = now
+      const had = new Map(list.map((p) => [p.card, p]))
+      list = []
+      for (const p of now) {
+        const at = p.card.in
+        if (!Array.isArray(at) || at[0] !== name || typeof at[1] !== 'object' || at[1] === null) continue
+        // Whoever has not said anything new is still the very same.
+        const old = had.get(at[1] as Card)
+        list.push(old?.id === p.id ? old : { ...p, card: at[1] as Card })
+      }
+      return list
+    },
+    connected: () => hall.connected(),
+    quick: () => hall.quick(),
+    leave: () => hall.show({ in: null }),
+  }
+}
 
 // ------------------------------------------------- where the game is shown as an artifact
 
@@ -42,29 +78,49 @@ interface Room {
   presence(patch: Card): Promise<void>
   peers(): readonly Sent[]
   connected(): boolean
-  onPeers?(f: () => void, bad: () => void): void
-  leave?(): Promise<void>
-  join?(name: string): Promise<Room>
+  emit?(topic: string, data: unknown): Promise<void>
+  on?(topic: string, f: (m: { peer: string; sameTab: boolean; data?: unknown }) => void, bad: () => void): void
 }
-function overRoom(r: Room): Link {
+/** What is said aloud, next to the cards. */
+const CALL = 'isle'
+const unseen = () => typeof document !== 'undefined' && document.hidden
+function overRoom(r: Room): Lobby {
   let seen: readonly Sent[] | null = null
   let list: Peer[] = []
-  let over = false
-  r.onPeers?.(() => {}, () => (over = true))
-  return {
-    show: (patch) => void r.presence(patch).catch(() => {}),
+  // Cards of a window that nobody looks at only change once a second. What is on the corner for the island is called out then, too.
+  let calls = !!r.emit
+  const called = new Map<string, { now: unknown; over: Card | undefined }>()
+  let news = false
+  r.on?.(CALL, (m) => {
+    if (m.sameTab) return
+    called.set(m.peer, { now: m.data, over: r.peers().find((p) => p.peer === m.peer)?.presence })
+    news = true
+  }, () => {})
+  const self: Lobby = {
+    space: SPACE,
+    show(patch) {
+      void r.presence(patch).catch(() => {})
+      // Not everybody may do that. Then the cards have to do.
+      if (patch.in && calls && unseen()) r.emit!(CALL, patch.in).catch((e: { code?: string }) => (calls &&= e?.code !== 'not_permitted'))
+    },
     peers() {
       const now = r.peers()
-      if (now !== seen) {
-        seen = now
-        list = now.filter((p) => p.kind === 'viewer').map((p) => ({ id: p.peer, mine: p.sameTab, by: p.by, card: p.presence }))
-      }
+      if (now === seen && !news) return list
+      seen = now
+      news = false
+      list = now.filter((p) => p.kind === 'viewer').map((p) => {
+        const c = called.get(p.peer)
+        if (c && c.over !== p.presence) called.delete(p.peer)
+        return { id: p.peer, mine: p.sameTab, by: p.by, card: c && c.over === p.presence ? { ...p.presence, in: c.now } : p.presence }
+      })
       return list
     },
     connected: () => r.connected(),
-    over: () => over,
-    leave: () => void r.leave?.().catch(() => {}),
+    quick: () => calls || !unseen(),
+    leave: () => self.show({ in: null }),
+    join: (name) => within(self, name),
   }
+  return self
 }
 
 // ------------------------------------------------- between windows of one browser
@@ -75,45 +131,58 @@ export function overChannel(name: string, me = Math.random().toString(36).slice(
   const ch = new BroadcastChannel(`gameandgame.${name}`)
   const all = new Map<string, Peer & { at: number }>([[me, { id: me, mine: true, by: null, card: {}, at: 0 }]])
   const mine = all.get(me)!
+  /** The same list, until somebody has said something new. */
+  let list: Peer[] = [mine]
   let due = false
   const tell = () => {
     due = false
     ch.postMessage({ id: me, card: mine.card })
   }
   const soon = () => {
+    // Out of sight everything that waits is put off for a second.
+    if (unseen()) return tell()
     if (due) return
     due = true
     setTimeout(tell, 0)
   }
   ch.onmessage = ({ data }: MessageEvent<{ id: string; card?: Card; bye?: boolean }>) => {
     if (typeof data?.id !== 'string' || data.id === me) return
-    if (data.bye) return void all.delete(data.id)
+    if (data.bye) {
+      all.delete(data.id)
+      list = [...all.values()]
+      return
+    }
     if (!all.has(data.id)) soon()
     all.set(data.id, { id: data.id, mine: false, by: null, card: data.card ?? {}, at: Date.now() })
+    list = [...all.values()]
   }
   const beat = setInterval(() => {
     tell()
     for (const p of all.values()) if (!p.mine && Date.now() - p.at > SILENT * 1000) all.delete(p.id)
+    list = [...all.values()]
   }, 2000)
   const bye = () => ch.postMessage({ id: me, bye: true })
   addEventListener('pagehide', bye)
   soon()
-  return {
+  const self: Lobby = {
+    space: SPACE,
     show(patch) {
       mine.card = merged(mine.card, patch)
+      list = [...all.values()]
       soon()
     },
-    peers: () => [...all.values()],
+    peers: () => list,
     connected: () => true,
-    over: () => false,
+    quick: () => true,
     leave() {
       bye()
       clearInterval(beat)
       removeEventListener('pagehide', bye)
       ch.close()
     },
-    join: (to) => Promise.resolve(overChannel(to, me)),
+    join: (to) => within(self, to),
   }
+  return self
 }
 
 // ------------------------------------------------- inside one program, for the tests
@@ -170,17 +239,19 @@ export class Hall {
         } })
       }
     }
-    return {
+    const link: Lobby = {
+      space: SPACE,
       show: (patch) => {
         self.card = merged(self.card, patch)
         send()
       },
       peers: () => [{ id: me, mine: true, by: null, card: self.card }, ...[...self.seen].filter(([id]) => r.has(id)).map(([id, card]) => ({ id, mine: false, by: null, card }))],
       connected: () => true,
-      over: () => false,
+      quick: () => true,
       leave: () => void r.delete(me),
-      join: (to) => Promise.resolve(this.enter(to, me)),
+      join: (to) => within(link, to),
     }
+    return link
   }
 }
 function merged(card: Card, patch: Card): Card {
@@ -194,7 +265,7 @@ export async function findLobby(): Promise<Lobby | null> {
   const claude = (window as { claude?: { use?(name: string): Promise<unknown> } }).claude
   if (claude?.use) {
     const r = await claude.use('room').catch(() => null) as Room | null
-    if (r) return { ...overRoom(r), join: async (name) => overRoom(await r.join!(name)) }
+    if (r) return overRoom(r)
   }
   try {
     return typeof BroadcastChannel === 'undefined' ? null : overChannel('lobby')

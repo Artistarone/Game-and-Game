@@ -8,7 +8,6 @@ import { landOf } from '../sim/populate.ts'
 import type { Ev, Player, World } from '../sim/world.ts'
 import { newLed } from '../sim/world.ts'
 import type { Card, Link } from './link.ts'
-import { ROOM } from './link.ts'
 import { Lines } from './lines.ts'
 import { round, size, slim, squeeze } from './pack.ts'
 import {
@@ -68,8 +67,9 @@ interface Guest {
   told: number
   results: [number, unknown][]
   card: Card | null
-  /** Moment at which they were last heard of. */
+  /** Moment at which they were last heard of, and how late it was for them. */
   heard: number
+  late: number
   own: Told
   /** What they have open, and what they have been told of it. */
   open: GuestCard['o']
@@ -111,10 +111,6 @@ export class Hearth {
     this.link = link
     this.build = build
     link.show({ g: 'host', v: build })
-  }
-  /** The place where they come in is gone, and has to be opened again. */
-  get over() {
-    return this.link.over()
   }
   /** Everybody who plays here just now, the one whose world it is included. */
   get people(): Player[] {
@@ -181,7 +177,7 @@ export class Hearth {
       if (Array.isArray(c.lk)) p.look = look(c.lk)
     }
     w.changes ??= { nodes: new Set(), structs: new Set() }
-    const g: Guest = { peer, id, p, st: 1, sheets: null, held: [], got: 0, from: 0, read: 0, done: 0, told: 0, results: [], card: null, heard: this.clock, own: new Told(), open: 0, inside: new Told(), fresh }
+    const g: Guest = { peer, id, p, st: 1, sheets: null, held: [], got: 0, from: 0, read: 0, done: 0, told: 0, results: [], card: null, heard: this.clock, late: 0, own: new Told(), open: 0, inside: new Told(), fresh }
     this.guests.set(peer, g)
     // Everything up to now is in what they are given, everything from now on in the lines after it.
     this.gather()
@@ -201,6 +197,9 @@ export class Hearth {
   private listen(g: Guest, c: GuestCard) {
     const { w } = this
     const { p } = g
+    // Something they have said before what is known already.
+    if (num(c.h) < g.late) return
+    g.late = num(c.h)
     g.got = Math.max(g.got, num(c.w))
     g.read = Math.max(g.read, Math.min(num(c.a), this.lines.next - 1))
     g.open = Array.isArray(c.o) ? c.o : 0
@@ -283,13 +282,14 @@ export class Hearth {
     this.gather()
     const m = this.moving()
     if (!m && !this.lines.news && ![...this.guests.values()].some((g) => g.st === 1 || g.p.led!.hop !== g.p.led!.seen) && this.idle < 1 / BEAT) return
-    this.due = 1 / RATE
+    const seldom = !this.link.quick()
+    this.due = seldom ? 1 : 1 / RATE
     this.idle = 0
     const { w } = this
-    const card: HostCard & Card = { t: [round(w.now), round(w.days, 100000)], m, k: this.nods(), c: null as unknown as Piece }
+    const card: HostCard & Card = { t: [round(w.now), round(w.days, 100000)], m, k: this.nods(), c: null as unknown as Piece, z: seldom ? 1 : null }
     const c = this.sheet()
     if (c) card.c = c
-    const l = this.lines.hold(ROOM - size(card) - 40, this.clock)
+    const l = this.lines.hold(this.link.space - size(card) - 40, this.clock)
     this.link.show({ ...card, l })
   }
   private nods(): Nod[] {

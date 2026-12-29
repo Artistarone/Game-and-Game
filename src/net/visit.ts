@@ -8,7 +8,6 @@ import { HULLS, place } from '../sim/sea.ts'
 import { SKILL_IDS } from '../sim/data.ts'
 import { World, type Bag, type Boat, type Ev, type Look, type Player } from '../sim/world.ts'
 import type { Card, Link } from './link.ts'
-import { ROOM } from './link.ts'
 import { Reader } from './lines.ts'
 import { round, size, unfold } from './pack.ts'
 import {
@@ -27,6 +26,8 @@ interface Way {
   /** The moment over there, and the seconds since it was heard of here. */
   at: number
   age: number
+  /** Seconds one has to get there, if word comes that seldom. */
+  slow: number
 }
 /** What of one's own an order changes here at once. The word from over there counts again as soon as it is done. */
 type Kind = 'bag' | 'do'
@@ -59,6 +60,9 @@ export class Visit {
   private sheets: string[] = []
   private clock = 0
   private heard = 0
+  /** The latest moment over there that has been heard of. */
+  private newest = -1
+  private slow = 0
   private due = 0
   private beat = 0
   private ready = false
@@ -107,6 +111,12 @@ export class Visit {
   }
   private listen(c: HostCard) {
     const me = this.self
+    // An older card, seen after a newer one.
+    if (Array.isArray(c.t)) {
+      if (num(c.t[0]) < this.newest) return
+      this.newest = num(c.t[0])
+    }
+    this.slow = clamp(num(c.z), 0, 3)
     const nod = Array.isArray(c.k) ? c.k.find((k) => Array.isArray(k) && k[0] === me) : undefined
     if (nod && num(nod[1]) > 2) {
       this.why = nod[1] === 4 ? 'full' : 'barred'
@@ -295,7 +305,7 @@ export class Visit {
       const q: GuestCard['q'] = []
       let n = 700
       for (const o of this.queue) {
-        if ((n += size(o)) > ROOM) break
+        if ((n += size(o)) > this.link.space) break
         q.push(o)
       }
       c.q = q
@@ -327,13 +337,13 @@ export class Visit {
       const key = this.tags.get(q.tag)
       if (!key) continue
       const way = this.ways.get(key)
-      if (!way) this.ways.set(key, { x: q.x, z: q.z, dir: q.dir, v: q.v, vx: 0, vz: 0, at, age: 0 })
+      if (!way) this.ways.set(key, { x: q.x, z: q.z, dir: q.dir, v: q.v, vx: 0, vz: 0, at, age: 0, slow: 0 })
       else if (at > way.at) {
         const t = at - way.at
         const far = Math.hypot(q.x - way.x, q.z - way.z)
         // After a long silence, or a leap, nothing can be said about how fast that was.
         const known = t < 0.5 && far < 4
-        Object.assign(way, { vx: known ? (q.x - way.x) / t : 0, vz: known ? (q.z - way.z) / t : 0, x: q.x, z: q.z, dir: q.dir, v: q.v, at, age: 0 })
+        Object.assign(way, { vx: known ? (q.x - way.x) / t : 0, vz: known ? (q.z - way.z) / t : 0, x: q.x, z: q.z, dir: q.dir, v: q.v, at, age: 0, slow: this.slow })
       }
     }
   }
@@ -642,6 +652,14 @@ function fade(b: { auras: Player['auras'] }, dt: number) {
 }
 /** Moves a body towards where it is said to be by now. */
 function sail(b: { x: number; z: number; dir: number }, q: Way, dt: number) {
+  if (q.slow && Math.hypot(q.x - b.x, q.z - b.z) < 6 + q.slow * 10) {
+    // Word comes so seldom that one is always on the way to the last place that was named.
+    const k = dt / Math.max(dt, q.slow * 1.05 - q.age)
+    b.x += (q.x - b.x) * k
+    b.z += (q.z - b.z) * k
+    b.dir += turn(b.dir, q.dir) * (1 - Math.exp(-dt * 6))
+    return
+  }
   const t = Math.min(q.age, 0.25)
   const [x, z] = [q.x + q.vx * t, q.z + q.vz * t]
   if (Math.hypot(x - b.x, z - b.z) > 6) Object.assign(b, { x, z, dir: q.dir })
@@ -654,6 +672,8 @@ function sail(b: { x: number; z: number; dir: number }, q: Way, dt: number) {
   b.dir += turn(b.dir, q.dir) * (1 - Math.exp(-dt * 13))
 }
 function glide(b: { x: number; z: number; dir: number; speed: number }, q: Way, dt: number) {
+  const [x, z] = [b.x, b.z]
   sail(b, q, dt)
-  b.speed = lerp(b.speed, Math.abs(q.v) < 0.13 ? 0 : q.v, clamp(dt * 12))
+  const v = q.slow ? Math.hypot(b.x - x, b.z - z) / Math.max(dt, 0.001) : q.v
+  b.speed = lerp(b.speed, Math.abs(v) < 0.13 ? 0 : v, clamp(dt * 12))
 }

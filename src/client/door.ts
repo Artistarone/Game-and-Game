@@ -72,11 +72,9 @@ export class Door {
     if (this.opening || this.hearth) return
     this.opening = true
     const lobby = await this.found
-    const link = this.wanted ? await lobby?.join(roomOf(this.id)).catch(() => null) : null
     this.opening = false
-    if (!link) return
-    if (!this.wanted) return link.leave()
-    this.hearth = new Hearth(this.w!, this.me!, link, build)
+    if (!lobby || !this.wanted || this.hearth) return
+    this.hearth = new Hearth(this.w!, this.me!, lobby.join(roomOf(this.id)), build)
     this.tell()
   }
   /** Everybody has to go home, and nobody else comes in. */
@@ -90,10 +88,6 @@ export class Door {
   tick(dt: number) {
     if ((this.due -= dt) > 0) return
     this.due = 1.5
-    if (this.hearth?.over) {
-      this.hearth.close()
-      this.hearth = null
-    }
     if (this.wanted && !this.hearth) void this.unlock()
     this.tell()
   }
@@ -124,9 +118,7 @@ export class Door {
     // Whose window it is one learns where everybody meets. Whoever else claims it in there is not believed.
     let isle: Isle | undefined
     if (!lobby || !(await this.until(() => !!(isle = this.isles().find((q) => q.id === id)), sec, enough))) return null
-    const link = await lobby.join(roomOf(id)).catch(() => null)
-    if (!link) return null
-    const v = new Visit(link, isle!.peer, build, who)
+    const v = new Visit(lobby.join(roomOf(id)), isle!.peer, build, who)
     let was = performance.now()
     // Goes on while the island is being drawn, until the game itself takes over.
     const beat = setInterval(() => {
