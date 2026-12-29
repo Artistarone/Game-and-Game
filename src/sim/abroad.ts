@@ -437,14 +437,27 @@ export function tickPirates(w: World, dt: number) {
       hail(w, cap, prey)
     }
     // Alongside, a little ahead, on the side where they already are.
-    const side = b ? Math.sign(turn(b.dir, Math.atan2(ship.x - b.x, ship.z - b.z))) || 1 : 1
+    const off = b ? turn(b.dir, Math.atan2(ship.x - b.x, ship.z - b.z)) : 1
+    const side = Math.abs(off) < 0.3 || Math.abs(off) > 2.85 ? 1 : Math.sign(off)
     const dir = b?.dir ?? prey.dir
     const v = b?.v ?? 0
-    const gap = b?.kind === 'sail' ? 8.5 : 6
+    // They keep their distance until there is something to throw, and give way to a bow that comes towards them.
+    const gap = (b?.kind === 'sail' ? 8.5 : 6) + (w.parley?.who === prey.id && w.now >= w.parley.until ? 0 : 5) + (Math.abs(off) < 1.2 && pd > 14 ? 12 : 0)
     const [x, z] = [prey.x + Math.cos(dir) * side * gap + Math.sin(dir) * v * 1.6, prey.z - Math.sin(dir) * side * gap + Math.cos(dir) * v * 1.6]
     cap.path = Math.hypot(x - ship.x, z - ship.z) < 3 ? null : w.route('boat', ship.x, ship.z, x, z, 3, 7000)
     if (pd > 30 && !ship.rush && w.rng() < 0.1) ship.rush = 5
     return
+  }
+  // Whoever has paid is given room: they sheer off on the side where they are.
+  for (const p of w.players) {
+    const b = p.mind ? null : boatOf(w, p)
+    if (!b || Math.hypot(b.x - ship.x, b.z - ship.z) > 20) continue
+    const side = Math.sign(turn(b.dir, Math.atan2(ship.x - b.x, ship.z - b.z))) || 1
+    const [x, z] = [ship.x + Math.sin(b.dir) * 14 + Math.cos(b.dir) * side * 20, ship.z + Math.cos(b.dir) * 14 - Math.sin(b.dir) * side * 20]
+    if (w.terrain.coastal(x, z) < -8) {
+      cap.path = [[x, z]]
+      return
+    }
   }
   const [px, pz] = PATROL[m.at % PATROL.length]
   if (Math.hypot(l.ox + px - ship.x, l.oz + pz - ship.z) < 14) m.at++

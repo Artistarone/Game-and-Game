@@ -4,8 +4,8 @@ import { World } from '../src/sim/world.ts'
 import type { ItemId, PieceId } from '../src/sim/data.ts'
 import { ITEMS, PIECES } from '../src/sim/data.ts'
 import { Stage } from '../src/client/stage.ts'
-import { Ground, Water } from '../src/client/ground.ts'
-import { Decor, uFeet } from '../src/client/decor.ts'
+import { uFeet } from '../src/client/decor.ts'
+import { Scenery } from '../src/client/scenery.ts'
 import { NodeView } from '../src/client/nodes.ts'
 import { HouseView, Ghost } from '../src/client/houses.ts'
 import { PersonView } from '../src/client/person.ts'
@@ -15,15 +15,15 @@ const w = new World(7)
 const me = w.addPlayer('me', '이름', { skin: 1, hair: 0, hairColor: 1, build: 0 })
 document.getElementById('boot')?.remove()
 const st = new Stage(document.getElementById('view') as HTMLCanvasElement, 'mid')
-const g = new Ground(st.gl, w.terrain, w.nodes.values(), 2048)
-const water = new Water(g)
-const decor = new Decor(w.terrain, g, 1)
+const scenery = new Scenery(w, st.gl, st.camera, 2048, 1)
+for (const _ of scenery.begin(0, 0));
+const { water } = scenery
 const nodes = new NodeView(w)
 for (const _ of nodes.build());
 const houses = new HouseView(w)
 const man = new PersonView(me.look)
 const ghost = new Ghost()
-st.scene.add(g.mesh, water.mesh, decor.group, nodes.group, houses.group, man.group, ghost.group)
+st.scene.add(scenery.group, water.mesh, nodes.group, houses.group, man.group, ghost.group)
 
 const rich = () => {
   me.bag.length = 60
@@ -74,6 +74,7 @@ const look = (o: { x: number; z: number; px?: number; pz?: number; dist?: number
   st.paintHour(o.hour ?? 10)
   const p = new THREE.Vector3(o.x, w.groundY(o.x, o.z), o.z)
   st.update(0, p, true)
+  const { decor } = scenery.now
   decor.see(p.x, p.z, st.radius)
   nodes.dirty = true
   nodes.update(0, p, st.radius)

@@ -52,7 +52,7 @@ const look = (o: { land?: LandId; x: number; z: number; dist?: number; hour?: nu
   nodes.dirty = true
   nodes.update(0, p, st.radius)
   houses.dirty = true
-  houses.update(0.016, { x: 9e3, y: 0, z: 9e3 }, p, st.radius, st.yaw, st.dark)
+  houses.update(0.016, { x: 9e3, z: 9e3 }, p, st.radius, st.yaw, st.dark)
   const { water } = scenery
   water.uniforms.uLevel.value = w.tide(o.hour ?? 10)
   water.mesh.position.set(p.x, water.uniforms.uLevel.value, p.z)

@@ -180,7 +180,7 @@ class Game {
     }
     this.crowd = new Crowd(this.w, this.boats)
     await watch(this.crowd.build(at.x, at.z, !coarse), 0.89, 0.92)
-    this.chores.push(this.nodes.more(), this.beasts.more(), this.boats.whale.more())
+    this.chores.push(this.nodes.more(), this.beasts.more(), this.warmWhale())
     this.crowd.onStep = (p) => {
       if (p.swim) return this.stroked(p)
       const s = this.surface(p.x, p.z)
@@ -651,6 +651,11 @@ class Game {
     const a = this.stage.yaw
     return [x * Math.cos(a) + y * Math.sin(a), y * Math.cos(a) - x * Math.sin(a)]
   }
+  /** Shapes the whale ahead of time, so that nothing stops when it comes up for the first time. */
+  private *warmWhale() {
+    yield* this.boats.whale.more()
+    this.stage.gl.compile(this.boats.whale.group, this.stage.camera, this.stage.scene)
+  }
   /** Reaches for the closest useful thing. */
   private nearest() {
     const { w, me } = this
@@ -667,7 +672,7 @@ class Game {
       }
     }
     // What threatens comes first, then one's own mount, then one that would take a treat.
-    for (const a of w.animals) see({ t: 'animal', id: a.id, hit: this.harm(a) }, a.x, a.z, a.owner === me.id ? 1.6 : a.foe === me.id ? 2.5 : w.treat(me, a) ? 1 : 0)
+    for (const a of w.animals) if (!a.under) see({ t: 'animal', id: a.id, hit: this.harm(a) }, a.x, a.z, a.owner === me.id ? 1.6 : a.foe === me.id ? 2.5 : w.treat(me, a) ? 1 : 0)
     for (const p of w.players) if (p !== me && !p.dead && !this.houses.covered(p.x, p.z)) see({ t: 'person', id: p.id, hit: this.harm(p) }, p.x, p.z, p.mind?.foe === me.id ? 2.5 : 0.5)
     for (const p of w.piles.values()) see({ t: 'pile', id: p.id }, p.x, p.z, 1)
     for (const b of w.boats.values()) if (b.id !== me.aboard && b.own !== 'pirate') see({ t: 'boat', id: b.id }, ...nearSide(b, me.x, me.z), 1)

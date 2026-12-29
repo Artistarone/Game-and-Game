@@ -9,7 +9,7 @@ import {
   CROPS, DISHES, DRIFT_NOTES, ITEMS, LOOT, NODES, NOTES, PIECES, RECIPES, SKILL_IDS, SPECIES, item, stackMax, statsOf, titleOf,
   type GearSlot, type ItemId, type NodeKind, type PieceId, type SkillId, type Species, type Stack, type Station, type Tag,
 } from './data.ts'
-import { makeKeeper, populateAnimals, settleBeasts, tickAnimals, tickKeeper, type Animal, type Keeper } from './animals.ts'
+import { DEEP, makeKeeper, populateAnimals, settleBeasts, tickAnimals, tickKeeper, type Animal, type Keeper } from './animals.ts'
 import { ARTS, artAt, reachOf, type ArtId } from './arts.ts'
 import {
   aura, begin, bound, far, girth, hit, hostile, isPerson, maxHp, mastery, off, pace, power, put, shoot, tempo, elementOf, tickAuras, tickCast, tickFight,
@@ -1562,7 +1562,7 @@ export class World implements Ground {
       reach = NODES[n.kind].solid ? NODES[n.kind].solid * n.s + 0.85 : NODES[n.kind].afloat ? 1.6 : 0.95
     } else if (g.t === 'animal' || g.t === 'person') {
       const n = this.body(g.id)
-      if (!n || n.hp <= 0 || (isPerson(n) && n.dead > 0)) return this.forget(p)
+      if (!n || n.hp <= 0 || (isPerson(n) ? n.dead > 0 : n.under === DEEP)) return this.forget(p)
       ;[tx, tz] = [n.x, n.z]
       reach = g.hit ? girth(n) + reachOf(p) * 0.85 : girth(n) + 1.3
       if (g.hit && far(p.gear.hand)) {

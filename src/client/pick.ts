@@ -82,7 +82,7 @@ export function targetHit(w: World, ray: THREE.Ray, hit: THREE.Vector3, me?: Pla
     const d = NODES[n.kind]
     see({ t: 'node', id: n.id }, n.x, n.z, d.afloat ? w.tide() : w.groundY(n.x, n.z), d.pick * Math.max(0.8, n.s), d.tall * n.s, d.solid > 0.5 ? 1 : 0.8)
   }
-  for (const a of w.animals) if (Math.hypot(a.x - hit.x, a.z - hit.z) < 8) see({ t: 'animal', id: a.id }, a.x, a.z, levelAt(w, a.x, a.z), SPECIES[a.sp].radius + 0.5, SPECIES[a.sp].tall, 0.6)
+  for (const a of w.animals) if (!a.under && Math.hypot(a.x - hit.x, a.z - hit.z) < 8) see({ t: 'animal', id: a.id }, a.x, a.z, levelAt(w, a.x, a.z), SPECIES[a.sp].radius + 0.5, SPECIES[a.sp].tall, 0.6)
   for (const p of w.players) if (p !== me && !p.dead && Math.hypot(p.x - hit.x, p.z - hit.z) < 8 && !p.auras.some((a) => a.k === 'hidden') && !covered(p.x, p.z)) see({ t: 'person', id: p.id }, p.x, p.z, p.y, 0.75, 1.8, 0.6)
   for (const s of w.propsNear(hit.x, hit.z, 4)) {
     if (!USEFUL.includes(s.piece) || covered(s.x, s.z)) continue

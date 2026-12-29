@@ -152,7 +152,7 @@ function lair(w: World, sp: Species, x: number, z: number) {
   w.animals.push(a)
 }
 /** Far down in the sand. */
-const DEEP = 9999
+export const DEEP = 9999
 /** The great ones: a bear in the pines, the heap of stones in the ruins, and one on each island across the sea. */
 export function settleBeasts(w: World) {
   lair(w, 'worm', RIBS.x, RIBS.z)

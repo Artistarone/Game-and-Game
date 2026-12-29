@@ -45,6 +45,12 @@
 | 기술의 빛과 바닥 예고 | `src/client/bang.ts`, `fx.ts` |
 | 나무, 풀, 바위 | `src/client/flora.ts`, `nodes.ts`, `decor.ts` |
 | 땅과 물 색 | `src/client/ground.ts` |
+| 붉은 섬, 눈 섬, 항구의 풀과 바위 | `src/client/scenery.ts`, `decor.ts` |
+| 배, 돛, 뱃머리 | `src/client/hulls.ts`, 물에 뜬 모습은 `boats.ts` |
+| 섬고래 | `src/client/whale.ts` |
+| 비, 눈보라, 모래바람, 번개 | `src/client/weather.ts` |
+| 지도와 해도 | `src/client/map.ts` |
+| 재료 그림 | `src/client/wares.ts` |
 | 시간마다의 빛 | `src/client/stage.ts`의 표 |
 | 집과 살림 | `src/client/houses.ts` |
 | 밭과 작물, 좌판, 팻말, 물고기 | `src/client/goods.ts` |
@@ -64,6 +70,7 @@ node tools/shot.mjs tools/look.ts out '[{"name":"beach","x":2,"z":82,"dist":15,"
 node tools/shot.mjs tools/look-cast.ts out '…'    # 사람과 짐승
 node tools/shot.mjs tools/look-house.ts out '…'   # 집
 node tools/shot.mjs tools/look-icons.ts out '[{"name":"all"}]'
+node tools/shot.mjs tools/look.ts out '[{"name":"gate","land":"red","x":-62,"z":-4,"dist":30,"hour":10}]'   # 다른 섬
 ```
 
 무엇을 넣을 수 있는지는 각 파일의 첫머리와 `look` 함수에 있습니다.

@@ -8,6 +8,7 @@ import { RED_SHORE, SNOW_SHORE, WHALER } from '../src/sim/lands.ts'
 import { CARAVAN, HARBOUR, WHALERS } from '../src/sim/people.ts'
 import { board, chart, launch, type Boat } from '../src/sim/sea.ts'
 import { choices, choose } from '../src/sim/talk.ts'
+import { startle, trusts, whaleOf, WHALE } from '../src/sim/whale.ts'
 import type { ItemId, Stack } from '../src/sim/data.ts'
 import type { LandId } from '../src/sim/land.ts'
 
@@ -267,4 +268,69 @@ test('the red sail asks first; those who pay go on, and those who fight may take
   run(c.w, 2)
   assert.equal(board(c.w, c.p, red), null)
   assert.equal(red.own, 'me')
+})
+
+test('the red sail asks once more before it is too late, and has a heart for the poor', () => {
+  const { w, p } = on('port', 28, -9)
+  run(w, 1)
+  const b = afloat(w, p, 'sail')
+  b.hold.fill(null)
+  p.bag.fill(null)
+  board(w, p, b)
+  w.goTo(p, w.terrain.land('port').ox + 110, w.terrain.land('port').oz + 20)
+  let asked = 0
+  const until = (n: number, s: number, hp?: number) => run(w, s, () => {
+    asked += w.events.filter((e) => e.t === 'talk' && e.arrest).length
+    w.events.length = 0
+    if (hp) p.hp = Math.min(p.hp, hp)
+    return asked >= n
+  })
+  until(1, 60)
+  const cap = who(w, 'x-biyeon')
+  choose(w, p, cap, 'resist')
+  assert.equal(choices(w, p, cap)[1].label, '가방 열어 보이기')
+  until(2, 20, 30)
+  assert.equal(asked, 2, 'a second offer')
+  const left = p.hp
+  run(w, 6)
+  assert.ok(p.hp >= left, 'and nobody shoots while there is time to answer')
+  choose(w, p, cap, 'strip')
+  assert.equal(w.count(p, 'squid'), 2, 'who has nothing is given something')
+  run(w, 20)
+  assert.ok(p.hp >= left)
+})
+test('the whale takes a friend on its back after three fish, and leaves whoever hurts it', () => {
+  const w = new World(7)
+  w.days = 1.42
+  const p = w.addPlayer('me', '시험', FACE)
+  w.arriveAt(p.x, p.z)
+  const b = whaleOf(w)
+  const beside = () => Object.assign(p, { x: b.x + Math.cos(b.dir) * 4.4, z: b.z - Math.sin(b.dir) * 4.4, breath: 50, hp: 100 })
+  beside()
+  run(w, 60, () => {
+    beside()
+    return w.whale.up > 0.8
+  })
+  w.give(p, { id: 'carp', n: 4 }, true)
+  w.use(p, { t: 'boat', id: WHALE })
+  run(w, 3)
+  assert.equal(p.aboard, null, 'not at the first fish')
+  for (let i = 0; i < 8 && p.aboard === null; i++) {
+    p.breath = 50
+    w.use(p, { t: 'boat', id: WHALE })
+    run(w, 2.4)
+  }
+  assert.equal(p.aboard, WHALE)
+  assert.equal(p.helm, 'whale')
+  assert.ok(trusts(w, p))
+  const [x, z] = [b.x, b.z]
+  w.goTo(p, x + 60, z)
+  run(w, 14)
+  assert.ok(Math.hypot(b.x - x, b.z - z) > 25, 'it goes where one asks')
+  const karma = p.deeds.karma
+  startle(w, b, p)
+  run(w, 1)
+  assert.equal(p.aboard, null, 'nobody stays on a back that was struck')
+  assert.ok(!trusts(w, p))
+  assert.ok(p.deeds.karma < karma)
 })
