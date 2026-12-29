@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { clamp, hash2, mulberry, type Rng } from '../sim/rng.ts'
 import { ITEMS, PIECES, item, type ItemId, type PieceId, type Stack } from '../sim/data.ts'
 import { grown } from '../sim/field.ts'
+import { HULLS, type Boat } from '../sim/sea.ts'
 import type { Struct, World } from '../sim/world.ts'
 import { Batch } from './batch.ts'
 import { C, Geo, curve, mix, norm, ramp, type Paint, type V3 } from './geo.ts'
@@ -12,6 +13,7 @@ import { boulder, stonePaint } from './flora.ts'
 import { crop, soil, stageOf } from './goods.ts'
 import { iconGeo } from './things.ts'
 import { crest } from './gear.ts'
+import { boatGeo } from './hulls.ts'
 import { lambert, stylize, U } from './style.ts'
 
 const WALL = 2.5
@@ -222,6 +224,24 @@ function skirtGeo(n: number) {
 function stiltGeo(n: number) {
   const g = new Hewn()
   g.move(0, -0.1 - n * 0.25, 0, () => g.box(0.24, n * 0.5, 0.24, C(0x6c5248), 0.04, true))
+  return g
+}
+/** Planks on beams, with gaps to look down through. */
+function dockGeo(m: ItemId) {
+  const g = new Hewn()
+  const r = mulberry(ITEMS[m].name.length * 17 + m.length)
+  const c = mix(timber(m), C(0x8d8296), 0.24)
+  for (let i = 0; i < 6; i++) g.move((r() - 0.5) * 0.05, -0.05 + (r() - 0.5) * 0.016, -1 + (i + 0.5) / 3, () => board(g, 1.98 + r() * 0.08, 0.09, 0.292, c, r, 0.02), (r() - 0.5) * 0.02)
+  for (const x of [-0.72, 0.72]) g.move(x, -0.19, 0, () => g.box(0.17, 0.19, 2, ramp(dark(m), 0.4), 0.03, true))
+  g.finish(0.5, 0, () => { for (let i = 0; i < 6; i++) for (const x of [-0.72, 0.72]) g.move(x, 0.002, -1 + (i + 0.5) / 3, () => g.box(0.045, 0.012, 0.045, IRON, 0.004, true)) })
+  return g
+}
+/** A post that goes down into the water and stands up a little above the planks. */
+function pileGeo(n: number) {
+  const g = new Hewn()
+  const c = C(0x6c5248)
+  g.loft([{ p: [0, -0.3 - n * 0.5, 0], r: 0.12 }, { p: [0, -0.4, 0], r: 0.13 }, { p: [0, 0.34, 0], r: 0.135 }, { p: [0.01, 0.42, 0], r: 0.1, c: C(0xb59478) }], 7, (_x, y) => (y < -0.72 ? C(0x3f5240) : ramp(c, 0.5)), { flat: true, along: true })
+  for (const y of [0.14, 0.2, 0.26]) g.loft(Array.from({ length: 9 }, (_, i) => ({ p: [Math.cos((i / 8) * 6.283) * 0.15, y, Math.sin((i / 8) * 6.283) * 0.15] as V3, r: 0.03 })), 5, C(0xc4a272), { along: true, flat: true })
   return g
 }
 /** Steps down from a door, going towards +z. */
@@ -775,6 +795,8 @@ function lidGeo(m: ItemId) {
 /** The model of a piece on its own, for pictures and previews. */
 export function pieceGeo(piece: PieceId, m: ItemId, shape?: RoofShape): Geo {
   if (piece === 'floor') return floorGeo(m)
+  if (piece === 'dock') return dockGeo(m)
+  if (piece === 'raft' || piece === 'sail') return boatGeo(piece, m)
   if (piece === 'fence') return fenceGeo(m)
   if (piece === 'roof') return roofGeo(m, shape ?? { h: [0, 0, 0, 0, 1, 0, 0, 0, 0], open: [true, true, true, true] })
   if (piece === 'wall' || piece === 'window' || piece === 'door') {
@@ -992,7 +1014,11 @@ export class HouseView {
       tint.setRGB(v, v, v * (0.97 + hash2(s.id, 5) * 0.05))
       const layer = PIECES[s.piece].layer
       if (layer === 'floor') {
-        this.batch(`floor${s.mat}`, () => floorGeo(s.mat), this.wood).add(M.compose(P.set(s.x, s.y - lift, s.z), Q.setFromAxisAngle(up, (s.tx + s.tz) % 2 ? Math.PI / 2 : 0), S.set(grow, 1, grow)), tint, -9, glow, 0)
+        const dock = s.piece === 'dock'
+        // Planks of a pier lie across the way one walks.
+        const on = (a: number, b: number) => Number(w.floors.has(`${s.tx + a},${s.tz + b}`))
+        const across = dock ? on(1, 0) + on(-1, 0) > on(0, 1) + on(0, -1) : (s.tx + s.tz) % 2 !== 0
+        this.batch(s.piece + s.mat, () => (dock ? dockGeo(s.mat) : floorGeo(s.mat)), this.wood).add(M.compose(P.set(s.x, s.y - lift, s.z), Q.setFromAxisAngle(up, across ? Math.PI / 2 : 0), S.set(grow, 1, grow)), tint, -9, glow, 0)
         this.foot(s, M, Q, P, S)
       } else if (layer === 'edge') {
         const isIn = this.inside && (this.region.has(`${s.tx},${s.tz}`) || this.region.has(s.r === 0 ? `${s.tx},${s.tz - 1}` : `${s.tx - 1},${s.tz}`))
@@ -1081,7 +1107,8 @@ export class HouseView {
       if (lo < 0.05) {
         for (const [x, z] of [[ax, az], [bx, bz]]) {
           const n = Math.ceil((s.y - w.terrain.h(x, z)) / 0.5)
-          this.batch(`stilt${n}`, () => stiltGeo(n), this.wood).add(M.compose(P.set(x * 0.94 + s.x * 0.06, s.y, z * 0.94 + s.z * 0.06), Q.identity(), S), WHITE, -9, 0, 0)
+          const pier = s.piece === 'dock'
+          this.batch((pier ? 'pile' : 'stilt') + n, () => (pier ? pileGeo(n) : stiltGeo(n)), this.wood).add(M.compose(P.set(x * 0.94 + s.x * 0.06, s.y, z * 0.94 + s.z * 0.06), Q.identity(), S), WHITE, -9, 0, 0)
         }
         continue
       }
@@ -1129,8 +1156,9 @@ export class Ghost {
     const layer = PIECES[piece].layer
     this.group.visible = true
     this.group.position.set(at.x, at.y + (layer === 'floor' ? 0.01 : 0.004), at.z)
-    this.group.rotation.y = layer === 'edge' ? (at.r === 1 ? Math.PI / 2 : 0) : layer === 'prop' ? at.r * (Math.PI / 2) : 0
-    this.frame.scale.set(layer === 'edge' ? 1 : layer === 'prop' ? 0.5 : 1, 1, layer === 'edge' ? 0.1 : layer === 'prop' ? 0.5 : 1)
+    this.group.rotation.y = layer === 'edge' ? (at.r === 1 ? Math.PI / 2 : 0) : layer === 'prop' || layer === 'boat' ? at.r * (Math.PI / 2) : 0
+    const [wide, long] = layer === 'edge' ? [1, 0.1] : layer === 'prop' ? [0.5, 0.5] : layer === 'boat' ? [HULLS[piece as Boat['kind']].wide, HULLS[piece as Boat['kind']].len] : [1, 1]
+    this.frame.scale.set(wide, 1, long)
     this.mat.color.set(at.ok ? 0xffffff : 0xff6a52)
     this.mat.emissive.set(at.ok ? 0x3fd0a0 : 0xe03a20)
     this.mat.emissiveIntensity = (at.ok ? 0.16 : 0.42) + Math.sin(t * 5) * 0.05

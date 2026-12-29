@@ -6,7 +6,7 @@ import { summonMount } from '../sim/animals.ts'
 import { ARTS, artAt } from '../sim/arts.ts'
 import { begin, hostile, isPerson, maxHp, SLOTS, type Body, type Ref, type Slot } from '../sim/fight.ts'
 import { clamp, lerp, smoothstep } from '../sim/rng.ts'
-import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type NodeKind } from '../sim/data.ts'
+import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type NodeKind, type Species } from '../sim/data.ts'
 import { CAST, castLine, grown, pull, watery, WINDOW } from '../sim/field.ts'
 import type { Crime } from '../sim/law.ts'
 import { JOBS } from '../sim/people.ts'
@@ -25,9 +25,10 @@ import { Fx, SHAPE } from './fx.ts'
 import { C } from './geo.ts'
 import { Ghost, HouseView } from './houses.ts'
 import { Icons } from './icons.ts'
+import { levelAt } from './level.ts'
 import { NodeView } from './nodes.ts'
 import { PersonView } from './person.ts'
-import { buildHit, groundHit, structHit, targetHit, USEFUL, type Found } from './pick.ts'
+import { buildHit, groundHit, structHit, targetHit, turns, USEFUL, type Found } from './pick.ts'
 import { Pins } from './pins.ts'
 import { Scenery } from './scenery.ts'
 import { Sound, type Surface } from './sound.ts'
@@ -58,6 +59,10 @@ const SAND = C(0xf0b88a)
 const EARTH = C(0xb98d68)
 const RED = C(0xf09a6c)
 const SNOW = C(0xf0ecff)
+/** What one does with things that are neither cut nor struck. */
+const TAKES: Partial<Record<NodeKind, string>> = { bottle: '읽기', crate: '열기', barrel: '열기', frozenCrate: '깨서 열기', flotsam: '건지기', sunken: '끌어 올리기', cross: '파 보기', coral: '따기' }
+/** How far above the feet a name hangs over somebody in the saddle. */
+const SADDLE: Partial<Record<Species, number>> = { moose: 3.75, runner: 3.5, mammoth: 5.1 }
 /** What the village calls what one has done. */
 const WRONGS: Record<Crime, string> = { theft: '도둑질', assault: '주먹질', murder: '살인', felling: '마을 나무에 손댄 것' }
 
@@ -115,6 +120,8 @@ class Game {
   private slow = { t: 0, n: 0, wait: 4 }
   private saveOk = true
   private lastSkillLog = 0
+  /** What has been met with for the first time since the page was opened. */
+  private readonly known = new Set<string>()
   /** On the way to a new page: nothing more is kept from here. */
   private leaving = false
   /** The island went on in another window. */
@@ -167,6 +174,7 @@ class Game {
     await watch(this.crowd.build(at.x, at.z, !coarse), 0.89, 0.92)
     this.chores.push(this.nodes.more(), this.beasts.more())
     this.crowd.onStep = (p) => {
+      if (p.swim) return this.stroked(p)
       const s = this.surface(p.x, p.z)
       this.sound.step(s, p.x, p.z)
       if (p.speed > 3.5) this.kick(p.x, p.z, 2)
@@ -483,7 +491,7 @@ class Game {
     if (me.dead > 0) return
     if (ui.build.on) {
       if (this.mouse.button === 2) {
-        if (!ui.build.remove && PIECES[ui.build.piece!].layer === 'prop') ui.turnPiece()
+        if (!ui.build.remove && turns(ui.build.piece!)) ui.turnPiece()
         return
       }
       this.placeNow(true)
@@ -515,7 +523,7 @@ class Game {
     const { origin: o, direction: d } = this.ray.ray
     const level = this.w.tide()
     const t = (level - o.y) / d.y
-    if (!this.hit || this.hit.y > level || t < 0) return null
+    if (!this.hit || this.hit.y > level + 0.06 || t < 0) return null
     const [x, z] = [o.x + d.x * t, o.z + d.z * t]
     return watery(this.w, x, z) ? { x, z } : null
   }
@@ -602,7 +610,7 @@ class Game {
     if (!at) return
     const c = w.canPlace(b.piece!, at.x, at.z, b.r)
     const key = `${c.tx},${c.tz},${c.r}`
-    if (!first && (key === this.dragged || !c.ok || PIECES[b.piece!].layer === 'prop')) return
+    if (!first && (key === this.dragged || !c.ok || turns(b.piece!))) return
     this.dragged = key
     const why = w.place(me!, b.piece!, at.x, at.z, b.r, b.mat)
     if (why) {
@@ -740,7 +748,7 @@ class Game {
         const at = this.mouse.over || coarse ? buildHit(w, this.ray.ray, b.piece!, this.hit, me) : null
         if (at) {
           const c = w.canPlace(b.piece!, at.x, at.z, b.r)
-          const enough = w.bill(b.piece!, b.mat).every((q) => w.count(me, q.id) >= q.n)
+          const enough = w.bill(b.piece!, b.mat, me).every((q) => w.count(me, q.id) >= q.n)
           this.ghost.show(w, b.piece!, b.mat, { ...c, ok: c.ok && enough }, this.clock)
         } else this.ghost.hide()
       }
@@ -794,7 +802,7 @@ class Game {
       const n = w.nodes.get(f.target.id)
       if (!n) return null
       const d = NODES[n.kind]
-      return [d.name, d.tool ? SKILLS[d.skill].name : n.kind === 'bottle' ? '읽기' : n.kind === 'crate' ? '열기' : '줍기']
+      return [d.name, TAKES[n.kind] ?? (d.tool ? SKILLS[d.skill].name : '줍기')]
     }
     const b = this.bodyAt(f)
     if (b && isPerson(b)) return [b.mind && b.band !== 'raider' ? `${JOBS[b.mind.job]} ${b.name}` : b.name, this.harm(b) ? '싸우기' : `${b.act.k === 'sleep' ? '깨우기' : '말 걸기'} · 오른쪽 버튼 주머니`]
@@ -829,6 +837,7 @@ class Game {
     const { w, fx, sound, me, ui, nodes, houses } = this
     if (!me || !ui) return
     const mine = 'by' in e && e.by === me.id
+    const lvl = (x: number, z: number) => levelAt(w, x, z)
     switch (e.t) {
       case 'hitNode': {
         nodes.knock(e.id)
@@ -935,10 +944,10 @@ class Game {
         break
       }
       case 'miss':
-        if (e.who === me.id || this.foe?.id === e.who) this.pins.float('note', '회피', e.x, w.groundY(e.x, e.z) + 2, e.z, 0.8, 0.7)
+        if (e.who === me.id || this.foe?.id === e.who) this.pins.float('note', '회피', e.x, lvl(e.x, e.z) + 2, e.z, 0.8, 0.7)
         break
       case 'block': {
-        const y = w.groundY(e.x, e.z)
+        const y = lvl(e.x, e.z)
         this.bang.block(e.x, y + 1.15, e.z, e.dir)
         sound.clang(e.x, e.z)
         if (e.who === me.id) {
@@ -949,7 +958,7 @@ class Game {
         break
       }
       case 'broken':
-        this.pins.float('note gold', '끊김', e.x, w.groundY(e.x, e.z) + 2.2, e.z, 1, 0.8)
+        this.pins.float('note gold', '끊김', e.x, lvl(e.x, e.z) + 2.2, e.z, 1, 0.8)
         sound.broken(e.x, e.z)
         break
       case 'aura':
@@ -990,7 +999,7 @@ class Game {
       case 'stomp': {
         const d = Math.hypot(e.x - me.x, e.z - me.z)
         sound.stomp(e.x, e.z)
-        fx.dust(e.x, e.z, 5, EARTH, 0.9, 1.6)
+        fx.dust(e.x, e.z, 5, this.soil(e.x, e.z), 0.9, 1.6)
         this.stage.shake = Math.max(this.stage.shake, 0.32 * clamp(1 - d / 14))
         break
       }
@@ -1209,9 +1218,98 @@ class Game {
       }
       case 'ride':
         sound.roll(e.x, e.z)
-        if (e.on) this.fx.dust(e.x, e.z, 4, EARTH, 0.5, 1.2)
+        if (e.on) this.fx.dust(e.x, e.z, 4, this.soil(e.x, e.z), 0.5, 1.2)
+        break
+      // Out on the water.
+      case 'board':
+        if (!this.near(e.x, e.z)) break
+        sound.creak(e.x, e.z, 1)
+        sound.step(e.on ? 'wood' : this.surface(e.x, e.z), e.x, e.z)
+        if (mine && e.on && me.helm && this.first('helm')) ui.hint('누르는 곳으로 배가 갑니다. 뭍을 누르면 배를 대고 내립니다', 4.5)
+        break
+      case 'launch':
+        if (!this.near(e.x, e.z)) break
+        sound.plunge(e.x, e.z, 1.3)
+        fx.fountain(e.x, e.z, 2.2)
+        break
+      case 'bump': {
+        if (!this.near(e.x, e.z)) break
+        sound.knock(e.x, e.z, clamp(e.n / 8))
+        fx.fountain(e.x, e.z, 1.2)
+        if (me.aboard === e.id) this.stage.shake = Math.max(this.stage.shake, clamp(e.n / 11, 0.3, 0.8))
+        break
+      }
+      case 'cracked': {
+        if (!this.near(e.x, e.z)) break
+        const b = w.boats.get(e.id)
+        this.boats.crack(e.id)
+        this.hurtOf.set(e.id, this.clock)
+        sound.knock(e.x, e.z, clamp(e.n / 40, 0.1, 1))
+        const y = w.tide() + (b ? HULLS[b.kind].deck : 0.4)
+        fx.chips(e.x, y + 0.3, e.z, 5 + Math.min(12, e.n / 3), C(0xb08054), Math.random() * 6.283, 3.4)
+        if (b && e.n >= 3) this.pins.float(me.aboard === e.id ? 'dmg me' : 'dmg', `${me.aboard === e.id ? '-' : ''}${Math.round(e.n)}`, e.x, y + (b.kind === 'sail' ? 2.6 : 1.4), e.z, 1)
+        if (me.aboard === e.id) this.stage.shake = Math.max(this.stage.shake, clamp(0.2 + e.n / 60, 0, 0.8))
+        break
+      }
+      case 'sunk':
+        this.boats.sink(e.id, !!e.calm)
+        if (!this.near(e.x, e.z)) break
+        if (e.calm) {
+          sound.undo()
+          sound.plunge(e.x, e.z, 0.5)
+          fx.fountain(e.x, e.z, 1.2)
+          break
+        }
+        sound.sunk(e.x, e.z)
+        fx.fountain(e.x, e.z, 3.6)
+        fx.chips(e.x, w.tide() + 0.8, e.z, 22, C(0xb08054), 0, 5)
+        this.stage.shake = Math.max(this.stage.shake, 0.7)
+        break
+      case 'swim':
+        if (!this.near(e.x, e.z)) break
+        sound.plunge(e.x, e.z, e.on ? 0.55 : 0.25)
+        if (e.on) fx.fountain(e.x, e.z, 0.6)
+        break
+      case 'spout': {
+        const d = Math.hypot(e.x - me.x, e.z - me.z)
+        if (d > 130) break
+        sound.spout(e.x, e.z)
+        if (this.near(e.x, e.z)) fx.blow(e.x, e.z)
+        if (d < 70 && this.first('whale')) ui.news('섬고래', '등에 숲을 인 고래가 숨을 쉬러 올라왔습니다')
+        break
+      }
+      case 'cross':
+        if (!mine) break
+        sound.read()
+        ui.news('보물 지도', '지도에 붉은 표시가 하나 생겼습니다', this.icons.kind('chart'))
+        break
+      case 'dug': {
+        if (!this.near(e.x, e.z)) break
+        const y = lvl(e.x, e.z)
+        sound.hoard()
+        fx.dust(e.x, e.z, 14, this.soil(e.x, e.z), 0.9, 2)
+        fx.sparkle(e.x, y + 0.7, e.z, 30, C(0xffd668), 0.8)
+        this.stage.shake = Math.max(this.stage.shake, 0.3)
+        if (mine) ui.news('숨겨진 궤짝', '누군가 표시해 둔 자리가 맞았습니다')
+        break
+      }
+      case 'land':
+        // Whatever stands over there can be seen now.
+        houses.changed()
+        nodes.dirty = true
+        break
+      case 'dice':
+        if (!mine) break
+        sound.dice(e.won)
+        ui.dice(e.mine, e.his, this.nameOf(e.who))
         break
     }
+  }
+  /** Whether this is the first time. */
+  private first(what: string): boolean {
+    if (this.known.has(what)) return false
+    this.known.add(what)
+    return true
   }
   private person(id: string) {
     return this.w.players.find((q) => q.id === id)
@@ -1237,6 +1335,13 @@ class Game {
     else if (a.what === 'stoke') for (let i = 0; i < 4; i++) fx.add({ x, y: p.y + 0.5, z, vx: (Math.random() - 0.5) * 0.7, vy: 1 + Math.random(), vz: (Math.random() - 0.5) * 0.7, life: 0.9, size: 0.07, grow: 0.3, color: C(0xff8a3a), shape: SHAPE.dot, add: true, lit: true, drag: 1 })
     else if (a.what === 'stir') fx.add({ x, y: p.y + 0.75, z, vy: 0.6, life: 1.1, size: 0.3, grow: 2, color: C(0xfff4e4), a: 0.3, shape: SHAPE.puff, drag: 0.6 })
   }
+  /** One pull of the arms through the water. */
+  private stroked(p: Player) {
+    this.sound.stroke(p.x, p.z)
+    const level = this.w.tide()
+    this.fx.splash(p.x + Math.sin(p.dir) * 0.7, level, p.z + Math.cos(p.dir) * 0.7, 3, 0.6)
+    this.fx.add({ x: p.x, y: level + 0.03, z: p.z, life: 1.4, size: 0.5, grow: 2.8, color: C(0xe8fbff), a: 0.4, shape: SHAPE.ring, flat: true })
+  }
   private asleep = false
   private later: (() => void) | null = null
   /** Close enough to be seen or heard. */
@@ -1250,7 +1355,7 @@ class Game {
     if (!me || !this.near(e.x, e.z)) return
     const b = w.body(e.who)
     const tall = !b || isPerson(b) ? 1.8 : SPECIES[b.sp].tall * (0.5 + 0.5 * b.age)
-    const y = w.groundY(e.x, e.z)
+    const y = levelAt(w, e.x, e.z)
     const src = e.by === undefined ? undefined : w.body(e.by)
     const heavy = e.kind !== 'hit' && e.kind !== 'bleed' && !e.dot
     const mine = e.by === me.id || (!!src && !isPerson(src) && src.owner === me.id)
@@ -1300,6 +1405,7 @@ class Game {
     const w = this.w
     const f = w.floorAt(x, z)
     if (f) return f.mat === 'stone' || f.mat === 'sandstone' ? 'stone' : 'wood'
+    if (w.terrain.deep(x, z)) return levelAt(w, x, z) > w.tide() ? 'wood' : 'water'
     if (w.wet(x, z) > 0.06) return 'water'
     const b = w.terrain.biome(x, z)
     if (b === 'ice') return 'ice'
@@ -1307,6 +1413,11 @@ class Game {
     if (b === 'beach' || b === 'dune') return 'sand'
     if (b === 'rock' || b === 'ruins' || b === 'mesa' || b === 'quay') return 'stone'
     return b === 'canyon' || b === 'spring' || w.terrain.trailAt(x, z) < 1.6 ? 'dirt' : 'grass'
+  }
+  /** The colour of what is kicked up here. */
+  private soil(x: number, z: number): THREE.Color {
+    const l = this.w.terrain.at(x, z)?.id
+    return l === 'red' ? RED : l === 'snow' ? SNOW : EARTH
   }
   /** Dust, sand or water thrown up by feet. */
   private kick(x: number, z: number, n: number) {
@@ -1390,10 +1501,13 @@ class Game {
       const beat = ride ? this.beasts.at(ride.id)!.steps + 0.5 : man.steps
       if (beat !== this.steps) {
         this.steps = beat
-        const s = this.surface(spot.x, spot.z)
-        this.sound.step(s, spot.x, spot.z)
-        if (spot.speed > 3.5 || s === 'water') this.kick(spot.x, spot.z, 2)
-        if (s === 'sand' || s === 'snow') this.fx.footprint(spot.x, spot.z, spot.dir, beat % 2 < 1)
+        if (p?.swim) this.stroked(p)
+        else {
+          const s = this.surface(spot.x, spot.z)
+          this.sound.step(s, spot.x, spot.z)
+          if (spot.speed > 3.5 || s === 'water') this.kick(spot.x, spot.z, 2)
+          if (s === 'sand' || s === 'snow') this.fx.footprint(spot.x, spot.z, spot.dir, beat % 2 < 1)
+        }
       }
     }
 
@@ -1508,6 +1622,7 @@ class Game {
         x: me.x, z: me.z, yaw: st.yaw, sea: Math.max(0, w.terrain.coastal(me.x, me.z) - 5), high: smoothstep(3, 9, me.y),
         fall: Math.hypot(me.x - LAKE.x, me.z - (LAKE.z - LAKE.rz)), fire: Math.min(99, ...this.houses.lights.filter((l) => l.kind !== 'lamp').map((l) => Math.hypot(l.x - me.x, l.z - me.z))), dark: st.dark, indoors: this.houses.inside,
         fight: this.boss !== null ? 1.6 : me.dead > 0 ? 0 : me.heat > 0 && this.foe ? 0.8 : 0,
+        land: w.terrain.over(me.x, me.z)?.id ?? null, sky: w.sky(me.x, me.z), boat: me.helm === 'sail' || boatOf(w, me)?.kind === 'sail' ? 1 : me.aboard === null ? 0 : 0.5,
       })
       this.saveDue -= dt
       if (this.saveDue < 0) {
@@ -1524,7 +1639,7 @@ class Game {
     const me = this.me!
     pins.begin(st.camera, canvas.clientWidth, canvas.clientHeight)
     const lying = me.act.k === 'sleep' || me.act.k === 'wake' || me.dead > 0
-    const top = me.y + (me.ride ? 3.75 : 2.08)
+    const top = me.y + (me.ride ? (SADDLE[me.ride.sp] ?? 3.75) : 2.08)
     if (this.settings.names && !lying && st.dist < 32) pins.hold('me', 'tag', me.x, top, me.z, `${me.name}\n${titleOf(me.skills)}`)
     const a = me.act
     if (a.k === 'craft') pins.hold('making', 'life make', me.x, top + (this.settings.names ? 0.72 : 0.05), me.z, '', a.t / a.len)
@@ -1535,8 +1650,9 @@ class Game {
     }
     for (const q of w.animals) {
       const max = maxHp(q)
-      if (!SPECIES[q.sp].boss && ((q.hp < max - 0.5 && this.clock - (this.hurtOf.get(q.id) ?? -99) < 8) || q.foe === me.id)) pins.hold(`a${q.id}`, q.owner === me.id ? 'life own' : 'life', q.x, w.groundY(q.x, q.z) + SPECIES[q.sp].tall + 0.45, q.z, '', q.hp / max)
+      if (!SPECIES[q.sp].boss && ((q.hp < max - 0.5 && this.clock - (this.hurtOf.get(q.id) ?? -99) < 8) || q.foe === me.id)) pins.hold(`a${q.id}`, q.owner === me.id ? 'life own' : 'life', q.x, levelAt(w, q.x, q.z) + SPECIES[q.sp].tall + 0.45, q.z, '', q.hp / max)
     }
+    for (const b of w.boats.values()) if (b.id !== me.aboard && this.clock - (this.hurtOf.get(b.id) ?? -99) < 9) pins.hold(`b${b.id}`, b.own === me.id ? 'life own hull' : 'life hull', b.x, w.tide() + (b.kind === 'sail' ? 3.4 : 1.6), b.z, '', b.hp / HULLS[b.kind].hp)
     for (const q of w.players) {
       if (q === me || !this.crowd.view(q.id) || q.dead) continue
       const y = q.y + 2.06 + (this.crowd.view(q.id)?.high ?? 0) + (q.act.k === 'sleep' ? -1.25 : onChair(w, q) ? -0.45 : q.act.k === 'sit' ? -0.7 : 0)
@@ -1556,7 +1672,7 @@ class Game {
       if (this.near(q.x, q.z) && !this.houses.covered(q.x, q.z) && q.id !== this.ui!.meet.who?.id) pins.hold(`t${id}`, 'talk', q.x, (q === me ? top : q.y + 2.06) + (this.settings.names ? 0.62 : 0.15), q.z, t.text)
     }
     for (const s of w.propsNear(me.x, me.z, 11)) if (s.piece === 'sign' && s.text && Math.hypot(s.x - me.x, s.z - me.z) < 10) pins.hold(`s${s.id}`, 'post', s.x, s.y + 1.75, s.z, s.text)
-    for (const q of w.piles.values()) if (q.kind === 'grave' && q.owner === me.id && Math.hypot(q.x - me.x, q.z - me.z) < 24) pins.hold(`g${q.id}`, 'tag', q.x, w.groundY(q.x, q.z) + 1.5, q.z, '두고 온 가방')
+    for (const q of w.piles.values()) if (q.kind === 'grave' && q.owner === me.id && Math.hypot(q.x - me.x, q.z - me.z) < 24) pins.hold(`g${q.id}`, 'tag', q.x, levelAt(w, q.x, q.z) + 1.5, q.z, '두고 온 가방')
     pins.end(dt)
   }
 }

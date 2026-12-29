@@ -4,9 +4,9 @@
 import * as THREE from 'three'
 import type { ItemId } from '../sim/data.ts'
 import { mulberry, range as span } from '../sim/rng.ts'
-import { CREST } from './gear.ts'
+import { CREST, crest } from './gear.ts'
 import { C, Geo, curve, mix, ramp, type Paint, type V3 } from './geo.ts'
-import { Hewn, timber, worn } from './houses.ts'
+import { copy, Hewn, timber, worn } from './houses.ts'
 import { canvasTexture } from './style.ts'
 
 const { sin, cos, PI, max, abs, sign } = Math
@@ -414,6 +414,33 @@ export function clothGeo(nx = 10, ny = 8): THREE.BufferGeometry {
   g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 3).fill(1), 3))
   g.setAttribute('aSway', new THREE.Float32BufferAttribute(new Float32Array(n), 1))
   g.setAttribute('aMat', new THREE.Float32BufferAttribute(new Float32Array(n * 2), 2))
+  return g
+}
+/** A whole boat under sail in one piece, for its picture and for choosing where to put it. */
+export function boatGeo(kind: 'raft' | 'sail', mat: ItemId): Geo {
+  const ship = kind === 'sail'
+  const g = ship ? shipGeo(mat) : raftGeo(mat)
+  copy(g, mastGeo(kind, mat))
+  const [wide, H, mz, top] = ship ? [2.45, 4.15, 0.28, 7.05] : [0.98, 1.72, 0.6, 2.82]
+  g.move(0, top, mz, () => copy(g, yardGeo(mat, wide * 1.06)))
+  if (ship) {
+    g.move(0, 0.95, -2.94, () => copy(g, standGeo(mat)))
+    g.move(0, 1.94, -2.98, () => copy(g, wheelGeo(mat)), 0, -0.2)
+  } else g.move(1.12, 0.74, -0.72, () => copy(g, oarGeo(mat)))
+  // The wind has filled it.
+  const at = (u: number, v: number, out = 0): V3 => [u * wide * (1 - v * 0.06), top - v * H - 0.12 * u * u * (1 - v), mz + 0.2 + (sin(v * 3) * 0.82 + v * 0.3) * (1 - u * u * 0.72) * wide * 0.27 + out]
+  const base = ship ? CREAM : C(0xcfa766)
+  const red = C(0xc23c36)
+  const [nx, ny] = [7, ship ? 12 : 6]
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+    const [a, b, c, d] = [(i / nx) * 2 - 1, ((i + 1) / nx) * 2 - 1, j / ny, (j + 1) / ny]
+    const band = ship && (j === 1 || j === ny - 2)
+    const col = ramp(band ? red : base, ship ? 0.42 + (i % 2) * 0.09 + d * 0.12 : (i + j) % 2 ? 0.6 : 0.42)
+    const q = [at(a, c), at(b, c), at(b, d), at(a, d)]
+    g.leaf(q, [(a + b) * 0.2, 0.2, 1], col)
+    g.leaf(q.map(([x, y, z]) => [x, y, z - 0.02] as V3), [-(a + b) * 0.2, 0.1, -1], ramp(col, 0.4))
+  }
+  if (ship) crest(g, (x, y) => at(x * 0.6, 0.5 - y * 0.29, 0.05), () => ramp(red, 0.5), [0, 5, -3])
   return g
 }
 /** A long thin flag, tied at the origin and blown along x. */

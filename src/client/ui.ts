@@ -10,11 +10,14 @@ import { JOBS, personOf } from '../sim/people.ts'
 import { errand, mime, type Mime } from '../sim/talk.ts'
 import { buy, tagged, worth } from '../sim/trade.ts'
 import { startRaid } from '../sim/village.ts'
+import { hullName, type Boat } from '../sim/sea.ts'
 import type { Bag, Player, Struct, World } from '../sim/world.ts'
 import { Bars } from './bars.ts'
+import { Deck, draw } from './deck.ts'
 import { Portrait, type Icons } from './icons.ts'
 import { MapPainter } from './map.ts'
 import { Meet } from './meet.ts'
+import { turns } from './pick.ts'
 import type { Quality } from './stage.ts'
 import type { Sound } from './sound.ts'
 
@@ -62,6 +65,7 @@ export const KEYS: Record<Hands, Record<Slot, string>> = {
 }
 const caps = (m: Hands) => Object.fromEntries(SLOTS.map((s) => [s, KEYS[m][s].slice(3)])) as Record<Slot, string>
 
+const GROUPS = ['집', '살림', '마당', '바다'] as const
 export type Win = 'bag' | 'craft' | 'me' | 'set' | 'plot' | 'sign'
 export interface Settings {
   volume: number
@@ -109,6 +113,14 @@ export function statLine(st: Stats, than?: Stats): HTMLElement {
 /** What one can say without a word. */
 const MIMES: [Mime | 'sit', string][] = [['sit', '앉기'], ['wave', '손 흔들기'], ['bow', '절하기'], ['dance', '춤추기'], ['clap', '손뼉 치기'], ['cheer', '환호하기'], ['laugh', '웃기'], ['lie', '눕기'], ['yield', '항복하기']]
 
+/** Something with things inside: a chest, a stall, or what a boat carries. */
+interface Box {
+  id: number
+  bag: Bag
+  own?: string
+  s?: Struct
+  boat?: Boat
+}
 export interface BuildState {
   on: boolean
   piece: PieceId | null
@@ -124,7 +136,7 @@ export class UI {
   win: Win | null = null
   private panel: HTMLElement | null = null
   private portrait: Portrait | null = null
-  private box: Struct | null = null
+  private box: Box | null = null
   /** A field or a sign one is standing at. */
   private spot: Struct | null = null
   /** Whether one pays for what lies on somebody's stall. */
@@ -138,7 +150,7 @@ export class UI {
   private readonly picks = new Map<string, ItemId>()
   private tab: 'skills' | 'name' | 'notes' = 'skills'
   readonly build: BuildState = { on: false, piece: 'floor', mat: 'oak', r: 0, remove: false }
-  private buildGroup: '집' | '살림' | '마당' = '집'
+  private buildGroup: (typeof GROUPS)[number] = '집'
   private readonly mats = new Map<PieceId, ItemId>()
   private buildEl: HTMLElement | null = null
   private mapEl: HTMLElement | null = null
@@ -157,6 +169,7 @@ export class UI {
   onRoll: () => void = () => {}
   onArt: (s: Slot) => void = () => {}
   bars!: Bars
+  private deck!: Deck
   onSay: (t: string) => void = () => {}
 
   constructor(host: Host) {
@@ -202,7 +215,8 @@ export class UI {
     e.hint = h('div', { id: 'hint', role: 'status' })
     e.veil = h('div', { id: 'veil' })
     e.flash = h('div', { id: 'flash' })
-    this.hud.append(e.flash, e.log, e.base, e.menu, e.mini, this.bars.target, e.news, e.hint, e.veil)
+    this.deck = new Deck(this.host, (b) => this.openHold(b))
+    this.hud.append(e.flash, e.log, this.deck.el, e.base, e.menu, e.mini, this.bars.target, e.news, e.hint, e.veil)
   }
   show(on: boolean) {
     document.getElementById('app')!.classList.toggle('quiet', !on)
@@ -250,8 +264,10 @@ export class UI {
       this.hintTimer -= dt
       if (this.hintTimer <= 0) e.hint.classList.remove('on')
     }
-    const at = this.box ?? this.spot
-    if (at) {
+    this.deck.update(dt, !this.build.on && this.meet.page !== 'talk' && this.meet.page !== 'trade')
+    const at = this.box?.s ?? this.spot
+    if (this.box?.boat && me.aboard !== this.box.id) this.close()
+    else if (at) {
       const s = this.host.w.structs.get(at.id)
       if (!s || Math.hypot(s.x - me.x, s.z - me.z) > 3.4) this.close()
       else if (at.own && (this.eyesDue -= dt) < 0) {
@@ -269,7 +285,7 @@ export class UI {
     for (const q of Object.values(me.gear)) s += q ? q.id + (q.make?.parts.join('') ?? '') + (q.make?.dye ?? '') + (q.make?.q ?? '') : '-'
     if (this.win === 'craft') s += [...w.stations(me)].join()
     if (this.win === 'me') for (const k of SKILL_IDS) s += me.skills[k]
-    if (this.box) for (const q of this.box.box!) s += q ? q.id + q.n : '-'
+    if (this.box) for (const q of this.box.bag) s += q ? q.id + q.n : '-'
     if (this.box?.own) s += this.eyes.map((q) => q.id).join() + this.honest
     if (this.win === 'me' && this.tab === 'name') s += JSON.stringify(me.deeds) + w.tales.length
     return s
@@ -335,6 +351,20 @@ export class UI {
   }
   hurt(k: number) {
     this.el.flash.animate([{ opacity: Math.min(1, 0.35 + k) }, { opacity: 0 }], { duration: 480, easing: 'ease-out' })
+  }
+  /** Both throws of the dice, side by side. */
+  dice(mine: [number, number], his: [number, number], who: string) {
+    document.getElementById('dice')?.remove()
+    const spots: [number, number][][] = [[[0, 0]], [[-1, -1], [1, 1]], [[-1, -1], [0, 0], [1, 1]], [[-1, -1], [1, -1], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]]]
+    const cube = (n: number, i: number) => {
+      const e = draw('svg', { viewBox: '-20 -20 40 40', style: `animation-delay:${i * 0.09}s` }, draw('rect', { x: -17, y: -17, width: 34, height: 34, rx: 7 }), ...spots[n - 1].map(([x, y]) => draw('circle', { cx: x * 9, cy: y * 9, r: n === 1 ? 5.4 : 3.6 })))
+      return e
+    }
+    const side = (name: string, two: [number, number], k: number) => h('div', { class: two[0] + two[1] > (k ? mine : his)[0] + (k ? mine : his)[1] ? 'won' : '' }, h('span', null, cube(two[0], k * 2), cube(two[1], k * 2 + 1)), h('b', null, `${name} ${two[0] + two[1]}`))
+    const el = h('div', { id: 'dice', role: 'status' }, side('나', mine, 0), side(who, his, 1))
+    this.hud.append(el)
+    setTimeout(() => el.classList.add('off'), 3400)
+    setTimeout(() => el.remove(), 4000)
   }
   veil(on: boolean, title = '', text = '', sleep = false) {
     const v = this.el.veil
@@ -412,9 +442,16 @@ export class UI {
   }
   openBox(s: Struct) {
     this.openWin('bag')
-    this.box = s
+    this.box = { id: s.id, bag: s.box!, own: s.own, s }
     this.honest = true
     this.eyes = s.own ? watchers(this.host.w, this.host.me) : []
+    this.host.sound.open()
+  }
+  /** What lies below deck. */
+  openHold(b: Boat) {
+    if (this.box?.id === b.id) return this.hide()
+    this.openWin('bag')
+    this.box = { id: b.id, bag: b.hold, boat: b }
     this.host.sound.open()
   }
   /** What to sow in a bare field, or what to write on a sign. */
@@ -444,7 +481,7 @@ export class UI {
     document.getElementById('app')!.classList.toggle('meet', talk)
   }
   get openChest() {
-    return this.box?.id ?? -1
+    return this.box?.s?.id ?? -1
   }
   /** Shows what can be made at a place. */
   openCraft(group: string) {
@@ -546,29 +583,29 @@ export class UI {
   /** Into the open box or out of it. What is not one's own is bought or stolen. */
   private across(from: 'bag' | 'box', i: number, to?: number) {
     const { w, me, sound } = this.host
-    const s = this.box!
+    const { bag, own, s } = this.box!
     if (from === 'bag') {
-      if (to === undefined) w.shift(me, i, s.box!, 'in')
-      else w.move(me, i, to, s.box!, 'in')
-    } else if (!s.own) {
-      if (to === undefined) w.shift(me, i, s.box!, 'out')
-      else w.move(me, i, to, s.box!, 'out')
+      if (to === undefined) w.shift(me, i, bag, 'in')
+      else w.move(me, i, to, bag, 'in')
+    } else if (!own) {
+      if (to === undefined) w.shift(me, i, bag, 'out')
+      else w.move(me, i, to, bag, 'out')
     } else if (this.pays) {
-      const why = buy(w, me, s.box!, i)
+      const why = buy(w, me, bag, i)
       if (why) {
         this.hint(why)
         return sound.no()
       }
       sound.coins()
     } else {
-      loot(w, me, s, i)
+      loot(w, me, s!, i)
       sound.pilfer()
     }
     sound.pop()
     this.sig = ''
   }
   private get pays() {
-    return this.honest && this.box?.piece === 'stall' && !!this.box.own
+    return this.honest && this.box?.s?.piece === 'stall' && !!this.box.own
   }
   /** Uses, wears or takes off. */
   quick(from: 'bag' | 'box' | GearSlot, i: number) {
@@ -601,7 +638,7 @@ export class UI {
       else if (from === 'box' && tf === 'bag') return this.across('box', i, ti)
       else if (from === 'box' && tf === 'box') {
         if (this.box!.own) return
-        const b = this.box!.box! as Bag
+        const b = this.box!.bag
         ;[b[i], b[ti]] = [b[ti], b[i]]
       } else if (from === 'bag') w.useSlot(me, i)
       else if (tf === 'bag') w.takeOff(me, from as GearSlot)
@@ -675,17 +712,17 @@ export class UI {
       h('div', { class: 'grid' }, me.bag.map((q, i) => this.slot(q, 'bag', i))))
   }
 
-  private drawBox(b: Struct) {
+  private drawBox(b: Box) {
     const { me, sound } = this.host
-    const stall = b.piece === 'stall'
+    const stall = b.s?.piece === 'stall'
     const whose = b.own === 'village' ? '마을' : b.own === 'raider' ? '약탈자' : b.own ? (personOf(b.own)?.name ?? '남') : ''
     const eyes = this.eyes.filter((q) => (b.own === 'raider' ? q.band === 'raider' : q.band === 'settler'))
     const note = b.own
       ? h('p', { class: `eyes ${this.pays ? '' : eyes.length ? 'bad' : 'good'}` }, this.pays ? '값은 이 안에 두고 갑니다.' : `꺼내면 훔치는 것이 됩니다. ${eyes.length ? `보는 눈: ${eyes.map((q) => q.name).join(', ')}` : '보는 눈이 없습니다'}`)
       : h('p', { class: 'empty' }, stall ? '지나는 섬사람이 마음에 드는 것을 사 갑니다. 셈은 조개돈으로 여기 두고 갑니다.' : '누르면 반대쪽으로 옮겨집니다.')
-    this.shell(`${whose ? `${whose}의 ` : ''}${PIECES[b.piece].name}`,
+    this.shell(b.boat ? `${hullName(b.boat)}의 짐칸` : `${whose ? `${whose}의 ` : ''}${PIECES[b.s!.piece].name}`,
       stall && b.own ? h('div', { class: 'tabs' }, ([[true, '셈하고 가져가기'], [false, '그냥 가져가기']] as [boolean, string][]).map(([v, n]) => h('button', { 'aria-pressed': String(this.honest === v), onclick: () => { this.honest = v; sound.tick(); this.sig = '' } }, n))) : null,
-      h('div', { class: 'grid' }, b.box!.map((s, i) => this.slot(s, 'box', i, undefined, stall && s && s.id !== 'coin' ? (this.pays ? tagged(s, 1) : b.own ? undefined : Math.max(1, Math.round(worth(s)))) : undefined))),
+      h('div', { class: 'grid' }, b.bag.map((s, i) => this.slot(s, 'box', i, undefined, stall && s && s.id !== 'coin' ? (this.pays ? tagged(s, 1) : b.own ? undefined : Math.max(1, Math.round(worth(s)))) : undefined))),
       note, h('div', { class: 'grid' }, me.bag.map((s, i) => this.slot(s, 'bag', i))))
   }
 
@@ -951,7 +988,7 @@ export class UI {
   }
   private many(piece: PieceId, mat: ItemId) {
     const { w, me } = this.host
-    return Math.min(...w.bill(piece, mat).map((b) => Math.floor(w.count(me, b.id) / b.n)))
+    return Math.min(...w.bill(piece, mat, me).map((b) => Math.floor(w.count(me, b.id) / b.n)))
   }
   private pickPiece(p: PieceId) {
     this.build.piece = p
@@ -981,7 +1018,7 @@ export class UI {
     const b = this.build
     const p = b.piece!
     const def = PIECES[p]
-    const bill = w.bill(p, b.mat)
+    const bill = w.bill(p, b.mat, me)
     const own = w.matsFor(p).filter((m) => w.count(me, m) > 0)
     const scroll = this.buildEl?.querySelector('.pieces')?.scrollLeft ?? 0
     const cost = bill.map((c) => {
@@ -990,9 +1027,9 @@ export class UI {
     })
     const el = h('section', { id: 'build', 'aria-label': '짓기' },
       h('div', { class: 'head' },
-        h('div', { class: 'tabs' }, (['집', '살림', '마당'] as const).map((g) => h('button', { 'aria-pressed': String(this.buildGroup === g), onclick: () => { this.buildGroup = g; sound.tick(); this.pickPiece(PIECE_IDS.find((q) => PIECES[q].group === g)!) } }, g))),
+        h('div', { class: 'tabs' }, GROUPS.map((g) => h('button', { 'aria-pressed': String(this.buildGroup === g), onclick: () => { this.buildGroup = g; sound.tick(); this.pickPiece(PIECE_IDS.find((q) => PIECES[q].group === g)!) } }, g))),
         h('div', { class: 'text' }, b.remove ? [h('b', null, '허물기'), ' 누른 것을 허뭅니다. 재료는 모두 돌아옵니다.'] : [h('b', null, def.name), ` ${def.desc} `, ...cost.flatMap((c, i): Kid[] => (i ? [', ', c] : [c]))]),
-        PIECES[p].layer === 'prop' && !b.remove ? h('button', { class: 'chip', onclick: () => this.turnPiece() }, '돌리기 R') : null,
+        turns(p) && !b.remove ? h('button', { class: 'chip', onclick: () => this.turnPiece() }, '돌리기 R') : null,
         h('button', { class: 'chip', 'aria-pressed': String(b.remove), onclick: () => this.toggleRemove() }, '허물기 X'),
         h('button', { class: 'close', 'aria-label': '짓기 마치기', onclick: () => this.setBuild(false) }, svg(SVG.x))),
       h('div', { class: 'pieces' }, PIECE_IDS.filter((q) => PIECES[q].group === this.buildGroup).map((q) => {

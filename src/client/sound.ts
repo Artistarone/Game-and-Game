@@ -2,15 +2,28 @@
 
 import { clamp, lerp, smoothstep } from '../sim/rng.ts'
 import type { Element } from '../sim/fight.ts'
+import type { LandId } from '../sim/land.ts'
+import type { Sky } from '../sim/sky.ts'
 
 export type Surface = 'sand' | 'grass' | 'wood' | 'stone' | 'water' | 'dirt' | 'snow' | 'ice'
 /** Five notes, in the low, middle and high reach of the strings. */
 const SCALE = [0, 2, 5, 7, 9]
+/** Every land has its own five notes, its pace, and how high its tunes lie. */
+const TUNES: Record<LandId | 'sea', { scale: number[]; pace: number; up: number; lilt: number[] }> = {
+  home: { scale: SCALE, pace: 1, up: 0, lilt: [1, 1, 0.5, 1.5, 2] },
+  red: { scale: [0, 1, 5, 7, 8], pace: 0.8, up: -2, lilt: [0.5, 0.5, 1, 0.5, 2.5] },
+  snow: { scale: [0, 2, 3, 7, 8], pace: 1.5, up: 5, lilt: [1, 2, 1, 1.5, 2] },
+  port: { scale: [0, 2, 4, 7, 9], pace: 0.62, up: 2, lilt: [1, 0.5, 1, 0.5, 1.5] },
+  mist: { scale: [0, 3, 5, 6, 10], pace: 1.3, up: -4, lilt: [1, 1.5, 2, 1, 3] },
+  sea: { scale: [0, 2, 5, 7, 10], pace: 1.25, up: 0, lilt: [1, 1, 2, 1.5, 3] },
+}
 const hz = (n: number) => 146.83 * 2 ** (n / 12)
 /** How high each islander speaks. */
 const VOICES: Record<string, number> = {
   's-hangyeol': 112, 's-daon': 176, 's-bomi': 226, 's-mujin': 92, 's-saebyeok': 198, 's-ideun': 134, 's-garam': 122, 's-sol': 98, 's-onyu': 184, 's-noeul': 152,
   'r-mugyeom': 82, 'r-jopil': 116, 'r-dalgu': 76, 'r-yeondu': 208, 'r-sayul': 126, 'r-myoun': 190, 'r-gomchi': 130,
+  'p-seorin': 188, 'p-dambi': 218, 'p-oksim': 162, 'p-dogyeom': 96, 'p-hongi': 138, 'p-mireu': 124, 'p-chohui': 206, 'p-morae': 178, 'p-manseok': 80,
+  'n-sara': 170, 'n-nuri': 144, 'n-harang': 104, 'n-iseul': 212, 'n-maru': 88, 'w-mureu': 118, 'w-seha': 194,
 }
 /** Where the mouth resonates for five vowels. */
 const VOWELS = [[760, 1250], [420, 2100], [520, 920], [340, 820], [560, 1750]]
@@ -30,6 +43,10 @@ export class Sound {
   private fall!: GainNode
   private fire!: GainNode
   private crickets!: GainNode
+  private rain!: GainNode
+  private gale!: GainNode
+  private grit!: GainNode
+  private nextCreak = 3
   private nextBird = 2
   private nextTune = 6
   /** How serious things are, and the beat that goes with it. */
@@ -81,6 +98,9 @@ export class Sound {
     this.fall = this.bed(this.white, 'lowpass', 900, 0.2, 0.9, 0.08)
     this.fire = this.bed(this.brown, 'bandpass', 700, 0.5, 7, 0.4)
     this.crickets = this.chirpBed()
+    this.rain = this.bed(this.white, 'highpass', 2100, 0.3, 0.13, 0.18)
+    this.gale = this.bed(this.white, 'bandpass', 520, 3.4, 0.19, 0.7)
+    this.grit = this.bed(this.white, 'bandpass', 3100, 0.5, 0.31, 0.5)
   }
   setVolume(v: number) {
     this.volume = v
@@ -183,28 +203,42 @@ export class Sound {
   }
 
   /** Where the listener stands and what is around. */
-  ambience(dt: number, at: { x: number; z: number; yaw: number; sea: number; high: number; fall: number; fire: number; dark: number; indoors: boolean; fight: number }) {
+  ambience(dt: number, at: { x: number; z: number; yaw: number; sea: number; high: number; fall: number; fire: number; dark: number; indoors: boolean; fight: number; land: LandId | null; sky: Sky; boat: number }) {
     const c = this.ctx
     if (!c || c.state !== 'running') return
     this.ear = at
     const set = (g: GainNode, v: number) => g.gain.setTargetAtTime(v, c.currentTime, 0.6)
     const room = at.indoors ? 0.4 : 1
-    set(this.sea, smoothstep(34, 2, at.sea) * 0.58 * room)
-    set(this.wind, (0.035 + at.high * 0.06) * room)
+    const { sky } = at
+    const cold = at.land === 'snow'
+    const dry = at.land === 'red'
+    set(this.sea, smoothstep(34, 2, at.sea) * (0.58 + 0.5 * sky.storm) * room)
+    set(this.wind, (0.035 + at.high * 0.06 + (cold || dry ? 0.03 : 0) + 0.05 * Math.max(0, sky.wind - 0.9)) * room)
+    set(this.rain, sky.rain * 0.13 * (at.indoors ? 0.7 : 1))
+    set(this.gale, (0.03 * smoothstep(0.7, 1.1, sky.wind) + 0.26 * Math.max(sky.storm, sky.sand * 0.8) + (cold ? 0.045 : 0)) * room)
+    set(this.grit, sky.sand * 0.17 * room)
     set(this.fall, smoothstep(26, 4, at.fall) * 0.3 * room)
     set(this.fire, smoothstep(9, 1.5, at.fire) * 0.55)
-    set(this.crickets, smoothstep(0.4, 1, at.dark) * (0.35 + 0.65 * smoothstep(4, 20, at.sea)) * room)
+    set(this.crickets, cold || !at.land ? 0 : smoothstep(0.4, 1, at.dark) * (0.35 + 0.65 * smoothstep(4, 20, at.sea)) * room * (1 - sky.rain))
     this.nextBird -= dt
     if (this.nextBird < 0) {
       this.nextBird = 1.6 + Math.random() * 5
-      if (at.dark < 0.4 && at.sea > 9) this.bird()
-      else if (at.dark < 0.4 && at.sea < 6 && Math.random() < 0.4) this.gull()
+      const calm = sky.rain + sky.sand + sky.storm < 0.4 && at.dark < 0.4
+      if (calm && at.sea > 9 && (at.land === 'home' || (at.land === 'port' && Math.random() < 0.4))) this.bird()
+      else if (calm && at.land === 'red' && at.sea > 9 && Math.random() < 0.25) this.kite()
+      else if (calm && at.sea < 6 && Math.random() < (at.land === 'port' ? 0.8 : 0.4)) this.gull()
+    }
+    // Rigging and planks are never quite silent.
+    this.nextCreak -= dt * (1 + sky.storm * 2)
+    if (this.nextCreak < 0) {
+      this.nextCreak = 2.4 + Math.random() * 4.5
+      if (at.boat) this.creak(at.x + Math.random() * 4 - 2, at.z + Math.random() * 4 - 2, at.boat)
     }
     this.drums(dt, at.fight)
     this.nextTune -= dt * (this.heat > 0.3 ? 0 : 1)
     if (this.nextTune < 0) {
       this.nextTune = 22 + Math.random() * 26
-      this.phrase(at.dark)
+      this.phrase(at.dark, TUNES[at.land ?? 'sea'])
     }
   }
 
@@ -445,18 +479,18 @@ export class Sound {
     s.start(t)
   }
   /** A short phrase that never quite repeats. */
-  private phrase(dark: number) {
+  private phrase(dark: number, how: (typeof TUNES)['home']) {
     let i = 3 + Math.floor(Math.random() * 5)
     let at = 0
-    const n = 5 + Math.floor(Math.random() * 6)
-    const slow = lerp(0.42, 0.62, dark)
+    const n = Math.round((5 + Math.floor(Math.random() * 6)) / Math.sqrt(how.pace))
+    const slow = lerp(0.42, 0.62, dark) * how.pace
     for (let k = 0; k < n; k++) {
       const oct = Math.floor(i / 5)
-      const note = SCALE[((i % 5) + 5) % 5] + oct * 12 - (dark > 0.5 ? 5 : 0)
+      const note = how.scale[((i % 5) + 5) % 5] + oct * 12 - (dark > 0.5 ? 5 : 0) + how.up
       const end = k === n - 1
       this.pluck(this.tune, note, 0.2 + Math.random() * 0.09, at, Math.random() < 0.3 ? 2 : 0, end || Math.random() < 0.35 ? 0.012 : 0)
       if (Math.random() < 0.3 || end) this.pluck(this.tune, note - 12, 0.14, at + 0.02)
-      at += slow * [1, 1, 0.5, 1.5, 2][Math.floor(Math.random() * 5)]
+      at += slow * how.lilt[Math.floor(Math.random() * 5)]
       i = clamp(i + [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)], 0, 11)
     }
   }
@@ -689,6 +723,38 @@ export class Sound {
       case 'kick': this.whoosh(to, 0.8, 0.5, 0.05); break
       case 'stick': this.tone(to, { f: 260, f2: 130, d: 0.06, v: 0.4, type: 'triangle' }); this.hiss(to, { f: 1800, q: 2, d: 0.04, v: 0.3 }); break
       case 'rise': this.rubble(to, 0.6, 14, 0.7); this.boom(to, 0.5, 90, 0.5); break
+      case 'splash': this.gush(to, clamp(r / 1.6, 0.4, 1.3)); break
+      case 'burrow':
+        this.hiss(to, { f: 900, f2: 260, q: 0.5, d: 1.3, v: 0.9, a: 0.1, hold: 0.5 })
+        this.boom(to, 0.6, 60, 0.9)
+        break
+      case 'rumble':
+        this.tone(to, { f: 38, f2: 62, d: 1.15, v: 0.9, a: 0.6 })
+        this.hiss(to, { f: 190, f2: 460, q: 0.8, d: 1.1, v: 0.9, a: 0.8 })
+        this.rubble(to, 0.45, 16, 1)
+        break
+      case 'erupt':
+        this.boom(to, 1.1, 70, 0.9)
+        this.roarOf(to, 74, 1.1, 0.8)
+        this.hiss(to, { f: 1800, f2: 420, q: 0.4, d: 1.2, v: 0.8 })
+        this.rubble(to, 0.6, 22, 1.1, 0.1)
+        break
+      case 'lob':
+        this.whoosh(to, n ? 0.5 : 0.8, 0.5, 0.1)
+        if (!n) this.hiss(to, { f: 420, f2: 900, q: 0.8, d: 0.9, v: 0.2, a: 0.2 })
+        break
+      case 'snowball':
+        this.boom(to, 0.8, 62, 0.4)
+        for (let i = 0; i < 9; i++) {
+          this.tone(to, { f: 60 + i * 2, f2: 40, d: 0.14, v: 0.6 * (1 - i * 0.07), at: i * 0.115 })
+          this.hiss(to, { f: 900, f2: 500, q: 1.4, d: 0.1, v: 0.5 * (1 - i * 0.07), at: i * 0.115 })
+        }
+        break
+      case 'breath':
+        if (n === 0) this.roarOf(to, 62, 2, 0.6)
+        this.hiss(to, { f: 2600 + (n % 3) * 500, f2: 1700, q: 0.7, d: 0.4, v: 0.5, a: 0.08 })
+        if (n % 2 === 0) this.bells(to, [3520, 4186, 5274], 0.05, 0.4)
+        break
     }
   }
   /** The old stone wakes, or lies down again. */
@@ -719,6 +785,89 @@ export class Sound {
   splash(x: number, z: number) {
     const to = this.dest(x, z, 0.8, 24)
     if (to) this.hiss(to, { f: 700, f2: 2200, q: 0.7, d: 0.4, v: 0.4, a: 0.04 })
+  }
+
+  // --------------------------------------------------------------------- at sea
+
+  /** Much water thrown up at once. */
+  private gush(to: AudioNode, big: number, at = 0) {
+    this.tone(to, { f: 130, f2: 46, d: 0.3, v: 0.6 * big, at })
+    this.hiss(to, { f: 420, f2: 1900, q: 0.5, d: 0.5 + big * 0.35, v: 0.62 * big, a: 0.05, at })
+    this.hiss(to, { f: 2900, f2: 1300, q: 0.7, d: 0.6 + big * 0.5, v: 0.2 * big, a: 0.2, at: at + 0.06 })
+    for (let i = 0; i < 4 * big; i++) this.drop(to, 0.12, at + 0.35 + Math.random() * 0.7)
+  }
+  plunge(x: number, z: number, big = 1) {
+    const to = this.dest(x, z, 0.9, 40, 0.15)
+    if (to) this.gush(to, big)
+  }
+  /** Wood under strain. */
+  creak(x: number, z: number, v = 1) {
+    const to = this.dest(x, z, 0.34 * v, 24, 0.12)
+    if (!to) return
+    const f = 150 + Math.random() * 130
+    const d = 0.4 + Math.random() * 0.5
+    this.hiss(to, { f, f2: f * (1.2 + Math.random() * 0.5), q: 17, d, v: 1.7, a: d * 0.5 })
+    this.hiss(to, { f: f * 2.6, f2: f * 3.4, q: 19, d: d * 0.8, v: 0.8, a: d * 0.4, at: 0.08 })
+  }
+  /** Something hard against the hull. */
+  knock(x: number, z: number, hard: number) {
+    const to = this.dest(x, z, 1, 50, 0.25)
+    if (!to) return
+    this.boom(to, 0.45 + hard * 0.5, 84, 0.45)
+    this.tone(to, { f: 190, f2: 88, d: 0.2, v: 0.6, type: 'triangle' })
+    for (let i = 0; i < 3 + hard * 5; i++) this.hiss(to, { f: 420 + Math.random() * 700, q: 8, d: 0.06, v: 0.7 * hard, at: 0.03 + i * 0.05 * Math.random() })
+  }
+  /** Planks give way, water rushes in. */
+  sunk(x: number, z: number) {
+    const to = this.dest(x, z, 1, 70, 0.4)
+    if (!to) return
+    this.boom(to, 0.9, 66, 0.9)
+    for (let i = 0; i < 16; i++) this.hiss(to, { f: 340 + Math.random() * 800, q: 10, d: 0.08, v: 0.8, at: i * 0.09 + Math.random() * 0.06 })
+    this.hiss(to, { f: 900, f2: 240, type: 'lowpass', q: 0.4, d: 3.4, v: 0.7, a: 0.6 })
+    for (let i = 0; i < 12; i++) this.drop(to, 0.22, 0.9 + Math.random() * 2.2)
+  }
+  /** One pull of the arms. */
+  stroke(x: number, z: number) {
+    const to = this.dest(x, z, 0.5, 20)
+    if (!to) return
+    const j = 0.9 + Math.random() * 0.2
+    this.hiss(to, { f: 520 * j, f2: 1500, q: 0.7, d: 0.36, v: 0.34, a: 0.09 })
+    this.drop(to, 0.1, 0.2)
+  }
+  /** The great one breathes out, and says something nobody has understood yet. */
+  spout(x: number, z: number) {
+    const to = this.dest(x, z, 1, 130, 0.9)
+    if (!to) return
+    this.hiss(to, { f: 520, f2: 1500, q: 0.5, d: 2.6, v: 0.8, a: 0.12, hold: 0.7 })
+    this.hiss(to, { f: 2400, f2: 1100, q: 0.4, d: 3.4, v: 0.25, a: 0.5 })
+    for (const [k, v] of [[1, 0.4], [2.01, 0.2], [3.02, 0.08]]) {
+      this.tone(to, { f: 110 * k, f2: 196 * k, d: 2.6, v, a: 0.7, vib: 2.4 * k, vibRate: 4.4, at: 2 })
+      this.tone(to, { f: 208 * k, f2: 82 * k, d: 3.6, v, a: 0.5, vib: 2 * k, vibRate: 3.6, at: 4.2 })
+    }
+  }
+  /** Two dice in a wooden cup. */
+  dice(won: boolean) {
+    const to = this.dest(undefined, undefined, 0.7, 26, 0.08)
+    if (!to) return
+    for (let i = 0; i < 11; i++) this.tone(to, { f: 1500 + Math.random() * 900, f2: 1100, d: 0.03, v: 0.16, type: 'triangle', at: i * 0.05 + Math.random() * 0.02 })
+    for (const at of [0.66, 0.74, 0.86, 0.93]) this.tone(to, { f: 620 + Math.random() * 200, f2: 330, d: 0.05, v: 0.4, type: 'triangle', at })
+    ;(won ? [12, 17, 21] : [5, 1]).forEach((n, i) => this.pluck(to, n, 0.3, 1.05 + i * 0.1))
+  }
+  /** Lid and hinges of something that has lain long in the ground. */
+  hoard() {
+    this.open()
+    this.notes([5, 9, 12, 17, 21, 24, 29], 0.12, 0.36)
+    const to = this.dest(undefined, undefined, 0.6, 26, 0.4)
+    if (to) this.bells(to, [1568, 2093, 2637, 3136], 0.1, 1.2, 0.5, 0.09)
+  }
+  /** Far thunder after a flash. */
+  rolling(far: number) {
+    const to = this.dest(undefined, undefined, lerp(1, 0.4, far), 26, 0.7)
+    if (!to) return
+    const at = 0.2 + far * 2.4
+    if (far < 0.35) this.hiss(to, { f: 1500, type: 'highpass', q: 0.4, d: 0.12, v: 0.5, at })
+    this.hiss(to, { f: lerp(900, 260, far), f2: 80, type: 'lowpass', q: 0.4, d: 2.8 + far, v: 1, a: 0.06, at })
+    for (let i = 0; i < 4; i++) this.tone(to, { f: 58 + Math.random() * 24, f2: 32, d: 0.9, v: 0.5, a: 0.05, at: at + i * 0.4 * Math.random() })
   }
   eat() {
     const to = this.dest(undefined, undefined, 0.7)
@@ -929,9 +1078,14 @@ export class Sound {
     if (!to) return
     for (let i = 0; i < 3; i++) this.tone(to, { f: 1250, f2: 820, d: 0.28, v: 0.2, at: i * 0.34, type: 'sawtooth', low: 2400, a: 0.05 })
   }
+  /** A bird of prey, high above the canyon. */
+  private kite() {
+    const to = this.dest(this.ear.x - 7, this.ear.z - 9, 0.26, 30, 0.9)
+    if (to) this.tone(to, { f: 2500, f2: 1650, d: 0.95, v: 0.16, a: 0.06, vib: 60, vibRate: 11, type: 'triangle' })
+  }
   cry(sp: string, mood: string, x: number, z: number) {
     if (this.often(sp + mood, 0.12)) return
-    const far = sp === 'wolf' && mood === 'call' ? 90 : sp === 'keeper' ? 60 : 30
+    const far = (sp === 'wolf' || sp === 'frostwolf') && mood === 'call' ? 90 : ['keeper', 'worm', 'giant', 'mammoth'].includes(sp) ? 60 : 30
     const to = this.dest(x, z, 0.8, far, sp === 'keeper' || mood === 'call' ? 0.7 : 0.2)
     if (!to) return
     if (sp === 'keeper') {
@@ -967,7 +1121,43 @@ export class Sound {
     } else if (sp === 'sprite') {
       this.bells(to, mood === 'hurt' ? [880, 660] : [523, 784, 659], 0.16, 0.16, 0, 0.06)
       this.rubble(to, 0.35, 4, 0.15)
-    } else if (sp === 'deer') this.tone(to, { f: 720, f2: 420, d: 0.22, v: 0.32, type: 'triangle', vib: 25, vibRate: 30 })
+    } else if (sp === 'frostwolf') {
+      // Higher than the grey ones, with something in it that rings.
+      if (mood === 'call') {
+        for (const k of [1, 1.335]) this.tone(to, { f: 440 * k, f2: 587 * k, d: 0.9, v: 0.24 / k, a: 0.35, low: 2000, type: 'triangle' })
+        this.tone(to, { f: 587, f2: 392, d: 2.2, v: 0.28, a: 0.2, at: 0.8, vib: 8, vibRate: 5, low: 1700, type: 'triangle' })
+      } else if (mood === 'attack') {
+        this.roarOf(to, 230, 0.26, 0.45)
+        this.bells(to, [2637, 3520], 0.05, 0.3)
+      } else this.tone(to, { f: mood === 'hurt' ? 760 : 150, f2: mood === 'hurt' ? 410 : 100, d: mood === 'hurt' ? 0.2 : 0.5, v: 0.45, type: 'sawtooth', low: mood === 'hurt' ? 2100 : 800, vib: mood === 'hurt' ? 0 : 18, vibRate: 36 })
+    } else if (sp === 'runner') {
+      // A great bird: two hollow hoots, or a scream.
+      if (mood === 'hurt' || mood === 'attack') this.tone(to, { f: mood === 'hurt' ? 1150 : 860, f2: 480, d: 0.3, v: 0.4, type: 'sawtooth', low: 2600, a: 0.02, vib: 70, vibRate: 31 })
+      else for (const at of [0, 0.24]) this.tone(to, { f: 300, f2: 226, d: 0.2, v: 0.4, type: 'triangle', a: 0.03, at, vib: 12, vibRate: 22 })
+    } else if (sp === 'scorpion') {
+      const n = mood === 'hurt' ? 4 : 11
+      for (let i = 0; i < n; i++) this.hiss(to, { f: 3000 + Math.random() * 1300, q: 7, d: 0.028, v: 0.8, at: i * (mood === 'attack' || mood === 'wind' ? 0.026 : 0.05) })
+      if (mood === 'hurt' || mood === 'attack') this.tone(to, { f: 1500, f2: 900, d: 0.16, v: 0.16, type: 'sawtooth', low: 3000, vib: 200, vibRate: 60 })
+    } else if (sp === 'worm') {
+      this.roarOf(to, mood === 'hurt' ? 72 : 48, mood === 'hurt' ? 0.5 : 1.5, mood === 'hurt' ? 0.6 : 1)
+      if (mood !== 'hurt') this.hiss(to, { f: 700, f2: 260, q: 0.5, d: 1.4, v: 0.5, a: 0.3 })
+    } else if (sp === 'mammoth') {
+      // It trumpets. Between times it only grumbles.
+      if (mood === 'attack' || mood === 'call' || mood === 'hurt') {
+        const d = mood === 'hurt' ? 0.5 : 1.25
+        for (const [k, v] of [[1, 0.5], [2, 0.34], [3, 0.2]]) this.tone(to, { f: 250 * k, f2: 340 * k, d, v: v * 0.7, type: 'sawtooth', a: 0.09, hold: d * 0.5, low: 2300, vib: 16 * k, vibRate: 24 })
+        this.hiss(to, { f: 1500, q: 1.4, d, v: 0.22, a: 0.1, hold: d * 0.4 })
+      } else this.roarOf(to, 58, 0.9, 0.45)
+    } else if (sp === 'seal') {
+      for (const at of mood === 'hurt' ? [0] : [0, 0.26]) this.tone(to, { f: 330, f2: 215, d: 0.17, v: 0.5, type: 'sawtooth', low: 1100, a: 0.02, at, vib: 20, vibRate: 40 })
+    } else if (sp === 'giant') {
+      if (mood === 'hurt') this.roarOf(to, 78, 0.5, 0.7)
+      else {
+        this.roarOf(to, 50, mood === 'call' ? 2.4 : 1.4, 1)
+        this.bells(to, [1975, 2637, 3136], 0.05, 0.9, 0.2, 0.08)
+      }
+    } else if (sp === 'shark') this.gush(to, mood === 'hurt' ? 0.8 : 0.5)
+    else if (sp === 'deer') this.tone(to, { f: 720, f2: 420, d: 0.22, v: 0.32, type: 'triangle', vib: 25, vibRate: 30 })
     else this.tone(to, { f: 1900, f2: 2600, d: 0.12, v: 0.2 })
   }
   stomp(x: number, z: number) {

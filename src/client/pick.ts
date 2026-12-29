@@ -4,12 +4,17 @@ import * as THREE from 'three'
 import { NODES, PIECES, SPECIES, type PieceId } from '../sim/data.ts'
 import { HULLS } from '../sim/sea.ts'
 import type { Player, Struct, Target, World } from '../sim/world.ts'
+import { levelAt } from './level.ts'
 
-/** Where a line of sight meets the ground, floors included. */
+/** Pieces that stand free and can face four ways. */
+export const turns = (p: PieceId) => PIECES[p].layer === 'prop' || PIECES[p].layer === 'boat'
+
+/** Where a line of sight meets the ground, a floor, or the water above it. */
 export function groundHit(w: World, ray: THREE.Ray): THREE.Vector3 | null {
   const { origin: o, direction: d } = ray
-  const at = (t: number) => o.y + d.y * t - w.groundY(o.x + d.x * t, o.z + d.z * t)
-  let t0 = Math.max(0, d.y < 0 ? (12 - o.y) / d.y : 0)
+  const level = w.tide()
+  const at = (t: number) => o.y + d.y * t - Math.max(level, w.groundY(o.x + d.x * t, o.z + d.z * t))
+  let t0 = Math.max(0, d.y < 0 ? (18 - o.y) / d.y : 0)
   if (d.y > -0.02) return null
   let last = at(t0)
   for (let t = t0 + 0.4; t < 260; t += 0.4) {
@@ -75,10 +80,10 @@ export function targetHit(w: World, ray: THREE.Ray, hit: THREE.Vector3, me?: Pla
   for (const n of w.nodesNear(hit.x, hit.z, 9)) {
     if (n.gone) continue
     const d = NODES[n.kind]
-    see({ t: 'node', id: n.id }, n.x, n.z, w.groundY(n.x, n.z), d.pick * Math.max(0.8, n.s), d.tall * n.s, d.solid > 0.5 ? 1 : 0.8)
+    see({ t: 'node', id: n.id }, n.x, n.z, d.afloat ? w.tide() : w.groundY(n.x, n.z), d.pick * Math.max(0.8, n.s), d.tall * n.s, d.solid > 0.5 ? 1 : 0.8)
   }
-  for (const a of w.animals) if (Math.hypot(a.x - hit.x, a.z - hit.z) < 8) see({ t: 'animal', id: a.id }, a.x, a.z, w.groundY(a.x, a.z), SPECIES[a.sp].radius + 0.5, SPECIES[a.sp].tall, 0.6)
-  for (const p of w.players) if (p !== me && !p.dead && Math.hypot(p.x - hit.x, p.z - hit.z) < 8 && !p.auras.some((a) => a.k === 'hidden') && !covered(p.x, p.z)) see({ t: 'person', id: p.id }, p.x, p.z, w.groundY(p.x, p.z), 0.75, 1.8, 0.6)
+  for (const a of w.animals) if (Math.hypot(a.x - hit.x, a.z - hit.z) < 8) see({ t: 'animal', id: a.id }, a.x, a.z, levelAt(w, a.x, a.z), SPECIES[a.sp].radius + 0.5, SPECIES[a.sp].tall, 0.6)
+  for (const p of w.players) if (p !== me && !p.dead && Math.hypot(p.x - hit.x, p.z - hit.z) < 8 && !p.auras.some((a) => a.k === 'hidden') && !covered(p.x, p.z)) see({ t: 'person', id: p.id }, p.x, p.z, p.y, 0.75, 1.8, 0.6)
   for (const s of w.propsNear(hit.x, hit.z, 4)) {
     if (!USEFUL.includes(s.piece) || covered(s.x, s.z)) continue
     const [r, tall] = SIZES[s.piece] ?? [0.75, 0.7]
@@ -100,7 +105,7 @@ export function targetHit(w: World, ray: THREE.Ray, hit: THREE.Vector3, me?: Pla
       break
     }
   }
-  for (const p of w.piles.values()) if (Math.hypot(p.x - hit.x, p.z - hit.z) < 6) see({ t: 'pile', id: p.id }, p.x, p.z, w.groundY(p.x, p.z), 0.75, 0.7, 0.6)
+  for (const p of w.piles.values()) if (Math.hypot(p.x - hit.x, p.z - hit.z) < 6) see({ t: 'pile', id: p.id }, p.x, p.z, levelAt(w, p.x, p.z), 0.75, 0.7, 0.6)
   const k = w.keeper
   if (Math.hypot(k.x - hit.x, k.z - hit.z) < 12) see({ t: 'keeper', id: 0 }, k.x, k.z, w.groundY(k.x, k.z), 1.7, 2.2)
   return best
@@ -114,6 +119,7 @@ export function buildHit(w: World, ray: THREE.Ray, piece: PieceId, hit: THREE.Ve
     const t = (y - o.y) / d.y
     return t > 0 ? new THREE.Vector3(o.x + d.x * t, y, o.z + d.z * t) : null
   }
+  if (layer === 'boat') return plane(w.tide())
   if (layer !== 'floor' || !hit) {
     // Floors in reach, highest first, so that the one on top wins.
     const ys = new Set<number>()

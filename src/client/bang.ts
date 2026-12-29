@@ -5,10 +5,12 @@ import { clamp, lerp, mulberry, smoothstep } from '../sim/rng.ts'
 import { ARTS } from '../sim/arts.ts'
 import { girth, isPerson, type Body, type Cast, type Element, type Mark, type Ref, type Shot, type Zone } from '../sim/fight.ts'
 import { SPECIES } from '../sim/data.ts'
+import type { LandId } from '../sim/land.ts'
 import type { Ev, World } from '../sim/world.ts'
 import { boulder, stonePaint, stonePoints } from './flora.ts'
 import { SHAPE, type Fx } from './fx.ts'
-import { C, Geo, mix, ramp, type V3 } from './geo.ts'
+import { brushed, C, Geo, mix, ramp, type V3 } from './geo.ts'
+import { afloat, levelAt } from './level.ts'
 import { glowTexture, lambert, stylize, U } from './style.ts'
 import { arrowGeo, toolGeo } from './tools.ts'
 
@@ -193,7 +195,10 @@ class Arc {
 
 // ------------------------------------------------------------------ stone and ice out of the ground
 
-interface Shard { x: number; y: number; z: number; q: THREE.Quaternion; s: THREE.Vector3; t: number; up: number; hold: number; vx?: number; vy?: number; vz?: number; spin?: THREE.Vector3; e?: THREE.Euler; floor?: number }
+/** What flies up from the ground, and what the stones in it look like, by land. */
+const SOIL: Partial<Record<LandId, [number, THREE.Color]>> = { red: [0xf0a274, new THREE.Color(1.42, 0.8, 0.66)], snow: [0xf4f0ff, new THREE.Color(1.55, 1.52, 1.95)], port: [0xd8b098, new THREE.Color(1.15, 0.96, 0.9)] }
+const PLAIN = new THREE.Color(1, 1, 1)
+interface Shard { c?: THREE.Color; x: number; y: number; z: number; q: THREE.Quaternion; s: THREE.Vector3; t: number; up: number; hold: number; vx?: number; vy?: number; vz?: number; spin?: THREE.Vector3; e?: THREE.Euler; floor?: number }
 class Shards {
   readonly mesh: THREE.InstancedMesh
   private readonly list: Shard[] = []
@@ -202,6 +207,8 @@ class Shards {
   private readonly v = new THREE.Vector3()
   constructor(geo: THREE.BufferGeometry, mat: THREE.Material, max: number) {
     this.mesh = new THREE.InstancedMesh(geo, mat, max)
+    // Made at once, so that the shader does not change later on.
+    this.mesh.setColorAt(0, PLAIN)
     this.mesh.count = 0
     this.mesh.frustumCulled = false
     this.mesh.castShadow = true
@@ -244,12 +251,13 @@ class Shards {
         this.p.set(s.x, s.y, s.z)
         this.v.copy(s.s).multiplyScalar(1 - smoothstep(end, end + 0.4, s.t))
       }
+      this.mesh.setColorAt(n, s.c ?? PLAIN)
       this.mesh.setMatrixAt(n++, this.m.compose(this.p, s.q, this.v))
     }
     this.list.length = n
     this.mesh.count = n
     this.mesh.visible = n > 0
-    if (n) this.mesh.instanceMatrix.needsUpdate = true
+    if (n) this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor!.needsUpdate = true
   }
 }
 
@@ -315,7 +323,21 @@ export class Bang {
 
   // --------------------------------------------------------------------- small helpers
 
+  /** Height of whatever carries one here. */
+  private foot(x: number, z: number) {
+    return levelAt(this.w, x, z)
+  }
+  private soil(x: number, z: number): [number, THREE.Color] {
+    return SOIL[this.w.terrain.over(x, z)?.id ?? 'home'] ?? [0xcdb596, PLAIN]
+  }
+  /** Something that goes on for a while. `f` is called again and again, from 0 to 1. */
+  private readonly spells: { t: number; time: number; f: (q: number) => void; end?: () => void }[] = []
+  private during(time: number, f: (q: number) => void, end?: () => void) {
+    this.spells.push({ t: 0, time, f, end })
+  }
   private sheet(k: Shape, paint: Paint, x: number, z: number, dir: number, r: number, wide: number, c: [number, number], life: number, o: ConstructorParameters<typeof Sheet>[5] = {}) {
+    // Water does not crack.
+    if (paint === 'crack' && afloat(this.w, x, z)) [paint, c, life, o] = ['ring', [0xbfe6ff, 0xffffff], 0.8, { r, fade: 0.4 }]
     const s = new Sheet(sheetGeo(this.w, k, x, z, dir, r, wide), paint, c[0], c[1], life, o)
     this.sheets.push(s)
     this.group.add(s.mesh)
@@ -337,16 +359,19 @@ export class Bang {
     this.shake = Math.max(this.shake, k * clamp(1.25 - Math.hypot(x - this.focus.x, z - this.focus.z) / 18))
   }
   private debris(x: number, z: number, n: number, force: number, size = 0.24) {
-    const y = this.w.groundY(x, z)
+    if (afloat(this.w, x, z)) return this.fx.fountain(x, z, force * 0.34)
+    const y = this.foot(x, z)
+    const c = this.soil(x, z)[1]
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.283
       const v = rnd(0.35, 1) * force
       const s = size * rnd(0.5, 1.3)
-      this.chunks.add({ x: x + Math.sin(a) * 0.4, y: y + 0.2, z: z + Math.cos(a) * 0.4, q: new THREE.Quaternion(), s: new THREE.Vector3(s, s, s), t: 0, up: 0.1, hold: rnd(0.6, 1.1), vx: Math.sin(a) * v, vy: rnd(3, 6.5), vz: Math.cos(a) * v, spin: new THREE.Vector3(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9)), e: new THREE.Euler(), floor: y + s * 0.3 })
+      this.chunks.add({ c, x: x + Math.sin(a) * 0.4, y: y + 0.2, z: z + Math.cos(a) * 0.4, q: new THREE.Quaternion(), s: new THREE.Vector3(s, s, s), t: 0, up: 0.1, hold: rnd(0.6, 1.1), vx: Math.sin(a) * v, vy: rnd(3, 6.5), vz: Math.cos(a) * v, spin: new THREE.Vector3(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9)), e: new THREE.Euler(), floor: y + s * 0.3 })
     }
   }
   private slab(x: number, z: number, dir: number, h: number, wide: number, lean: number, wait = 0, hold = 0.7) {
-    this.slabs.add({ x, y: this.w.groundY(x, z), z, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(lean, dir, rnd(-0.25, 0.25), 'YXZ')), s: new THREE.Vector3(wide, h, wide * rnd(0.7, 1)), t: -wait, up: 0.13, hold: hold * rnd(0.8, 1.2) })
+    if (afloat(this.w, x, z)) return
+    this.slabs.add({ c: this.soil(x, z)[1], x, y: this.foot(x, z), z, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(lean, dir, rnd(-0.25, 0.25), 'YXZ')), s: new THREE.Vector3(wide, h, wide * rnd(0.7, 1)), t: -wait, up: 0.13, hold: hold * rnd(0.8, 1.2) })
   }
   private flash(x: number, y: number, z: number, color: number, k = 30, life = 0.2) {
     this.fx.flashes.push({ x, y, z, c: color, k, life, t: 0 })
@@ -383,13 +408,13 @@ export class Bang {
   play(e: FxEv) {
     const { x, z } = e
     const who = e.who === undefined ? undefined : this.w.body(e.who)
-    const g = this.w.groundY(x, z)
+    const g = this.foot(x, z)
     const dir = e.dir ?? who?.dir ?? 0
     const r = e.r ?? 1
     const n = e.n ?? 0
     const c = tone(e.el)
     const mid = g + (who ? (isPerson(who) ? 1.05 : SPECIES[who.sp].tall * 0.55) : 1)
-    const dust = C(0xcdb596)
+    const dust = C(this.soil(x, z)[0])
     switch (e.k) {
       case 'slash': {
         const beast = n >= 7
@@ -498,7 +523,7 @@ export class Bang {
           const d = Math.sqrt((i + 0.5) / 34) * r * 0.95
           const [px, pz] = [x + Math.sin(a) * d, z + Math.cos(a) * d]
           const h = lerp(1.9, 0.7, d / r) * rnd(0.75, 1.2)
-          this.spikes.add({ x: px, y: this.w.groundY(px, pz), z: pz, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.42 * (d / r), a, 0, 'YXZ')), s: new THREE.Vector3(h * 0.75, h, h * 0.75), t: -d * 0.045, up: 0.12, hold: rnd(0.9, 1.4) })
+          this.spikes.add({ x: px, y: this.foot(px, pz), z: pz, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0.42 * (d / r), a, 0, 'YXZ')), s: new THREE.Vector3(h * 0.75, h, h * 0.75), t: -d * 0.045, up: 0.12, hold: rnd(0.9, 1.4) })
         }
         this.flash(x, g + 1, z, 0x6a7cff, 26, 0.3)
         this.sheet('disc', 'ring', x, z, 0, r * 1.2, 0, FORCE.frost, 0.3, { r: r * 1.2, fade: 0.2, order: 4 })
@@ -557,7 +582,7 @@ export class Bang {
       case 'bolt': return this.bolt(x, z, r)
       case 'arc': {
         const y = g + 1
-        this.zap(x, y, z, e.tx!, this.w.groundY(e.tx!, e.tz!) + 1, e.tz!, 0.4, 1)
+        this.zap(x, y, z, e.tx!, this.foot(e.tx!, e.tz!) + 1, e.tz!, 0.4, 1)
         return
       }
       case 'burst': {
@@ -582,17 +607,124 @@ export class Bang {
         for (let i = 0; i < 5; i++) this.slab(x + Math.sin(i * 1.26) * 0.6, z + Math.cos(i * 1.26) * 0.6, i * 1.26, 0.5, 0.5, 0.6, 0, 0.3)
         return
       }
+      case 'splash': return this.fx.fountain(x, z, r)
+      case 'burrow': {
+        this.sheet('disc', 'crack', x, z, 0, r, 0, FORCE.none, 1.6, { fade: 0.8 })
+        this.spout(x, z, 24, 5, dust)
+        this.debris(x, z, 9, 4.5)
+        this.fx.dust(x, z, 22, dust, 1.2, r * 1.3)
+        this.during(0.7, (q) => { this.spout(x, z, 4, 4 * (1 - q), dust); this.quake(x, z, 0.4 * (1 - q)) })
+        return
+      }
+      case 'rumble': return this.during(e.time ?? 1, (q) => {
+        // The ground trembles more and more, and sand jumps up in a circle that closes.
+        const d = r * (1 - q * 0.75)
+        for (let i = 0; i < 4; i++) {
+          const a = Math.random() * 6.283
+          const [px, pz] = [x + Math.sin(a) * d, z + Math.cos(a) * d]
+          this.fx.add({ x: px, y: this.foot(px, pz) + 0.05, z: pz, vy: rnd(1, 2.4 + q * 2), vx: rnd(-0.5, 0.5), vz: rnd(-0.5, 0.5), life: rnd(0.3, 0.6), size: rnd(0.3, 0.8), grow: 1.7, color: dust, a: 0.75, shape: SHAPE.puff, grav: 6 })
+        }
+        if (Math.random() < 0.4) this.debris(x + rnd(-d, d) * 0.6, z + rnd(-d, d) * 0.6, 1, 1.4, 0.18)
+        this.quake(x, z, 0.2 + 0.45 * q)
+      })
+      case 'erupt': {
+        this.sheet('disc', 'crack', x, z, 0, r * 1.1, 0, FORCE.none, 2.4, { fade: 0.9 })
+        this.sheet('disc', 'ring', x, z, 0, r * 1.7, 0, [this.soil(x, z)[0], 0xffffff], 0.45, { r: r * 1.7, fade: 0.15, order: 4 })
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * 6.283 + rnd(-0.2, 0.2)
+          this.slab(x + Math.sin(a) * r * rnd(0.6, 0.85), z + Math.cos(a) * r * rnd(0.6, 0.85), a, rnd(0.8, 1.5), rnd(0.7, 1.1), 0.75, 0, 0.7)
+        }
+        this.spout(x, z, 60, 12, dust)
+        this.debris(x, z, 24, r * 2, 0.36)
+        this.fx.dust(x, z, 30, dust, 1.6, r * 1.7)
+        this.quake(x, z, 1.25)
+        return
+      }
+      case 'lob': {
+        const time = e.time ?? 1
+        const [tx, tz] = [e.tx!, e.tz!]
+        const from = e.y ?? g + (who && !isPerson(who) ? SPECIES[who.sp].tall * 0.8 : 1.6)
+        const to = this.foot(tx, tz) + 0.2
+        const high = 2.2 + Math.hypot(tx - x, tz - z) * 0.17
+        const m = n === 1 ? new THREE.Mesh(this.chunks.mesh.geometry, CLOD) : new THREE.Mesh(potGeo(), POT)
+        if (n === 1) m.scale.setScalar(1.7)
+        m.castShadow = true
+        this.once(m, time, (q) => {
+          m.position.set(lerp(x, tx, q), lerp(from, to, q) + 4 * high * q * (1 - q), lerp(z, tz, q))
+          m.rotation.set(q * 9, q * 4, 0)
+          const p = m.position
+          if (n === 1) this.fx.add({ x: p.x, y: p.y, z: p.z, life: 0.5, size: 0.7, grow: 1.6, color: dust, a: 0.4, shape: SHAPE.puff })
+          else {
+            this.fx.add({ x: p.x, y: p.y + 0.2, z: p.z, vy: 0.4, life: 0.32, size: rnd(0.4, 0.62), grow: 0.3, color: C(Math.random() < 0.4 ? 0xffd257 : 0xff7a2a), a: 0.9, shape: SHAPE.flame, add: true, lit: true })
+            if (Math.random() < 0.4) this.fx.flashes.push({ x: p.x, y: p.y, z: p.z, c: 0xff8a3a, k: 9, life: 0.12, t: 0 })
+          }
+        }, true)
+        return
+      }
+      case 'snowball': {
+        const time = e.time ?? 1
+        const m = new THREE.Mesh(this.chunks.mesh.geometry, SNOWM)
+        m.castShadow = true
+        const at = (q: number): [number, number] => [x + Math.sin(dir) * (1 + q * r), z + Math.cos(dir) * (1 + q * r)]
+        this.once(m, time, (q) => {
+          // It gathers snow as it rolls.
+          const s = 0.75 + q * 0.75
+          const [px, pz] = at(q)
+          m.scale.setScalar(s * 2.3)
+          m.position.set(px, this.foot(px, pz) + s * 0.92, pz)
+          m.rotation.set((q * r) / s, dir, 0, 'YXZ')
+          this.motes(2, () => ({ x: px + rnd(-s, s), y: this.foot(px, pz) + 0.2, z: pz + rnd(-s, s), vx: rnd(-1, 1), vy: rnd(0.6, 2.4), vz: rnd(-1, 1), life: rnd(0.35, 0.7), size: rnd(0.5, 1.1), grow: 1.7, color: C(0xf6f2ff), a: 0.6, shape: SHAPE.puff, drag: 2 }))
+          this.quake(px, pz, 0.4)
+        }, true, () => {
+          const [px, pz] = at(1)
+          const y = this.foot(px, pz)
+          for (let i = 0; i < 16; i++) {
+            const [a, v, s] = [Math.random() * 6.283, rnd(1.5, 6), rnd(0.25, 0.7)]
+            this.chunks.add({ c: WHITE, x: px, y: y + 0.8, z: pz, q: new THREE.Quaternion(), s: new THREE.Vector3(s, s, s), t: 0, up: 0.1, hold: rnd(0.5, 1), vx: Math.sin(a) * v + Math.sin(dir) * 3, vy: rnd(2.5, 6), vz: Math.cos(a) * v + Math.cos(dir) * 3, spin: new THREE.Vector3(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9)), e: new THREE.Euler(), floor: y + s * 0.3 })
+          }
+          this.fx.dust(px, pz, 26, C(0xf6f2ff), 1.4, 4.5)
+          this.quake(px, pz, 0.8)
+        })
+        return
+      }
+      case 'breath': {
+        if (n === 0) this.sheet('cone', 'frost', x, z, dir, r, 0.55, FORCE.frost, 2, { fade: 1.1 })
+        const h = who && !isPerson(who) ? SPECIES[who.sp].tall * 0.78 : 1.5
+        const [mx, mz] = [x + Math.sin(dir) * 1.1, z + Math.cos(dir) * 1.1]
+        this.motes(22, () => {
+          const a = dir + rnd(-0.5, 0.5)
+          const v = rnd(8, 14)
+          const life = (r / v) * rnd(0.7, 1.05)
+          return { x: mx, y: g + h, z: mz, vx: Math.sin(a) * v, vy: (-h / life) * rnd(0.6, 1), vz: Math.cos(a) * v, life, size: rnd(0.5, 1), grow: 3, color: C(Math.random() < 0.6 ? 0xeaf6ff : 0x9fd8ff), a: 0.5, shape: SHAPE.puff, lit: true }
+        })
+        this.motes(9, () => {
+          const a = dir + rnd(-0.5, 0.5)
+          const v = rnd(10, 17)
+          return { x: mx, y: g + h, z: mz, vx: Math.sin(a) * v, vy: rnd(-5, 0), vz: Math.cos(a) * v, life: rnd(0.35, 0.7), size: rnd(0.12, 0.3), rot: rnd(0, 3), color: C(0xdff8ff), shape: SHAPE.star, add: true, lit: true }
+        })
+        return
+      }
     }
   }
 
   // ----------------------------------------------------------------- shapes that live for a moment
 
-  private readonly brief: { obj: THREE.Mesh; t: number; life: number; step: (q: number) => void }[] = []
-  private once(obj: THREE.Mesh, life: number, step: (q: number) => void) {
+  /** Earth, sand or snow shooting up. */
+  private spout(x: number, z: number, n: number, v: number, c: THREE.Color) {
+    const y = this.foot(x, z)
+    this.motes(n, (i) => {
+      const a = Math.random() * 6.283
+      const s = rnd(0.2, 1) * v * 0.28
+      return { x: x + Math.sin(a) * 0.5, y: y + 0.1, z: z + Math.cos(a) * 0.5, vx: Math.sin(a) * s, vy: rnd(0.35, 1) * v, vz: Math.cos(a) * s, life: rnd(0.5, 1.2), size: i % 3 ? rnd(0.5, 1.3) : rnd(0.1, 0.22), grow: i % 3 ? 1.8 : 1, color: c, a: i % 3 ? 0.6 : 1, shape: i % 3 ? SHAPE.puff : SHAPE.chip, grav: 11, drag: 0.5 }
+    })
+  }
+  private readonly brief: { obj: THREE.Mesh; t: number; life: number; step: (q: number) => void; keep?: boolean; end?: () => void }[] = []
+  /** `keep` is for shapes and paints that others use too. */
+  private once(obj: THREE.Mesh, life: number, step: (q: number) => void, keep = false, end?: () => void) {
     obj.frustumCulled = false
     this.group.add(obj)
     step(0)
-    this.brief.push({ obj, t: 0, life, step })
+    this.brief.push({ obj, t: 0, life, step, keep, end })
   }
   /** A blade of light between two points, always turned to whoever looks. */
   private lance(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, wide: number, a: number, b: number, life: number) {
@@ -617,7 +749,7 @@ export class Bang {
   }
   private pillar(x: number, z: number, r: number, h: number, c: [number, number], life: number) {
     const m = new THREE.Mesh(TUBE, pillarMat(c[0], c[1]))
-    const y = this.w.groundY(x, z) - 0.1
+    const y = this.foot(x, z) - 0.1
     m.position.set(x, y, z)
     m.renderOrder = 6
     this.once(m, life, (q) => {
@@ -646,7 +778,7 @@ export class Bang {
     this.once(m, 0.22, (q) => { mat.uniforms.uA1.value = q < 0.35 ? 1 : q < 0.5 ? 0.3 : 1.2 - q })
   }
   private bolt(x: number, z: number, r: number) {
-    const g = this.w.groundY(x, z)
+    const g = this.foot(x, z)
     this.zap(x + rnd(-2.4, 2.4), g + 12, z + rnd(-2.4, 2.4), x, g, z, 0.62, 3)
     this.flash(x, g + 1.2, z, 0xb49cff, 55, 0.22)
     this.sheet('disc', 'ring', x, z, 0, r * 1.2, 0, FORCE.storm, 0.22, { r: r * 1.2, fade: 0.12, add: true, order: 4 })
@@ -692,7 +824,7 @@ export class Bang {
       g.t -= dt
       g.now += dt
       const b = this.w.body(g.who)
-      if (b && g.t > 0) g.was.push({ t: g.now, x: b.x, y: this.lifts.get(b.id) ?? this.w.groundY(b.x, b.z), z: b.z })
+      if (b && g.t > 0) g.was.push({ t: g.now, x: b.x, y: this.lifts.get(b.id) ?? this.foot(b.x, b.z), z: b.z })
       if (g.t < -0.34 || !b || !g.was.length) {
         this.group.remove(g.mesh)
         g.mesh.geometry.dispose()
@@ -754,7 +886,7 @@ export class Bang {
       if (!beat) continue
       const q = c.t / bar
       const at = isPerson(b) && b.gear.hand?.id === 'staff' ? tip(b) : null
-      const g = this.w.groundY(b.x, b.z)
+      const g = this.foot(b.x, b.z)
       if (at) {
         const el = c.el
         this.fx.add({ x: at.x, y: at.y, z: at.z, life: 0.13, size: 0.7 + q * 1.3, grow: 0.8, color: C(col[0]), a: 0.55 + q * 0.4, shape: SHAPE.puff, add: true, lit: true })
@@ -830,9 +962,19 @@ export class Bang {
         continue
       }
       this.group.remove(b.obj)
-      if (b.obj.geometry !== LANCE && b.obj.geometry !== BALL && b.obj.geometry !== TUBE) b.obj.geometry.dispose()
-      ;(b.obj.material as THREE.Material).dispose()
+      if (!b.keep) {
+        if (b.obj.geometry !== LANCE && b.obj.geometry !== BALL && b.obj.geometry !== TUBE) b.obj.geometry.dispose()
+        ;(b.obj.material as THREE.Material).dispose()
+      }
       this.brief.splice(this.brief.indexOf(b), 1)
+      b.end?.()
+    }
+    for (const s of [...this.spells]) {
+      s.t += dt
+      if (beat) s.f(clamp(s.t / s.time))
+      if (s.t < s.time) continue
+      this.spells.splice(this.spells.indexOf(s), 1)
+      s.end?.()
     }
     this.tickTrails(dt)
     this.tickCalls(beat, near, mine, tip)
@@ -918,7 +1060,15 @@ export class Bang {
         return m
       })
     }
-    if (z.k === 'fall') {
+    const by = z.k === 'fall' ? this.w.body(z.by) : undefined
+    // What was thrown is on its way already.
+    const thrown = z.el === 'fire' || (!!by && !isPerson(by) && by.sp === 'worm')
+    if (z.k === 'fall' && z.el === 'frost') {
+      own.stone = new THREE.Mesh(this.spikes.mesh.geometry, this.spikes.mesh.material)
+      own.stone.scale.set(1.1, -2.6, 1.1)
+      own.stone.castShadow = true
+      g.add(own.stone)
+    } else if (z.k === 'fall' && !thrown) {
       const mat = z.el ? stylize(lambert({ side: THREE.DoubleSide, emissive: 0xffa83a, emissiveIntensity: 1.05 }), { rim: 1.2, key: 'ice' }) : (this.slabs.mesh.material as THREE.Material)
       own.stone = new THREE.Mesh(this.chunks.mesh.geometry, mat)
       own.stone.scale.setScalar(z.el ? 1.9 : 2)
@@ -937,9 +1087,10 @@ export class Bang {
   private runZone(z: Zone, v: View, beat: boolean) {
     const own = v.data as { front: number; ribbon?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; rays?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]; stone?: THREE.Mesh }
     const t = z.t
-    const g = this.w.groundY(z.x, z.z)
-    const dust = C(0xcdb596)
+    const g = this.foot(z.x, z.z)
+    const dust = C(this.soil(z.x, z.z)[0])
     if (z.k === 'quake') {
+      if (z.el === 'frost') return
       const to = Math.min(z.r, z.v * t)
       while (own.front < to) {
         const d = own.front
@@ -967,7 +1118,7 @@ export class Bang {
         for (let i = 0; i < n; i++) {
           const a = Math.random() * 6.283
           const [px, pz] = [z.x + Math.sin(a) * d, z.z + Math.cos(a) * d]
-          this.fx.add({ x: px, y: this.w.groundY(px, pz) + 0.15, z: pz, vx: Math.sin(a) * 2, vy: rnd(1, 2.4), vz: Math.cos(a) * 2, life: rnd(0.3, 0.55), size: rnd(0.5, 0.9), grow: 1.8, color: dust, a: 0.55, shape: SHAPE.puff, drag: 2.4 })
+          this.fx.add({ x: px, y: this.foot(px, pz) + 0.15, z: pz, vx: Math.sin(a) * 2, vy: rnd(1, 2.4), vz: Math.cos(a) * 2, life: rnd(0.3, 0.55), size: rnd(0.5, 0.9), grow: 1.8, color: dust, a: 0.55, shape: SHAPE.puff, drag: 2.4 })
           if (i % 3 === 0) this.slab(px, pz, a, rnd(0.35, 0.6), rnd(0.4, 0.7), 0.5, 0, 0.12)
         }
       }
@@ -975,8 +1126,16 @@ export class Bang {
     }
     if (z.k === 'fall') {
       const q = clamp(t / z.life)
-      const s = own.stone!
-      const h = (1 - q * q) * (z.el ? 22 : 14)
+      const s = own.stone
+      if (!s) return
+      const ice = z.el === 'frost'
+      const h = (1 - q * q) * (z.el && !ice ? 22 : 14)
+      if (ice) {
+        s.position.set(z.x, g + 2.5 + h, z.z)
+        s.rotation.y = t
+        if (beat && h > 0.4) this.fx.add({ x: z.x + rnd(-0.2, 0.2), y: s.position.y, z: z.z + rnd(-0.2, 0.2), life: 0.4, size: 0.3, color: C(0xdff6ff), a: 0.8, shape: SHAPE.star, add: true, lit: true })
+        return
+      }
       const [ox, oz] = z.el ? [-h * 0.42, -h * 0.3] : [h * 0.08, 0]
       s.position.set(z.x + ox, g + 0.6 + h, z.z + oz)
       s.rotation.set(t * 5, t * 3, 0)
@@ -998,7 +1157,7 @@ export class Bang {
       return
     }
     if (z.k === 'fire' && beat) {
-      this.motes(4, () => { const a = Math.random() * 6.283; const d = Math.sqrt(Math.random()) * z.r * 0.85; const [px, pz] = [z.x + Math.sin(a) * d, z.z + Math.cos(a) * d]; return { x: px, y: this.w.groundY(px, pz) + 0.15, z: pz, vy: rnd(0.8, 2.2), life: rnd(0.4, 0.8), size: rnd(0.5, 1.15), grow: 0.3, color: C(Math.random() < 0.4 ? 0xffd257 : 0xff7a2a), a: 0.85, shape: SHAPE.flame, add: true, lit: true, rise: 0.15 } })
+      this.motes(4, () => { const a = Math.random() * 6.283; const d = Math.sqrt(Math.random()) * z.r * 0.85; const [px, pz] = [z.x + Math.sin(a) * d, z.z + Math.cos(a) * d]; return { x: px, y: this.foot(px, pz) + 0.15, z: pz, vy: rnd(0.8, 2.2), life: rnd(0.4, 0.8), size: rnd(0.5, 1.15), grow: 0.3, color: C(Math.random() < 0.4 ? 0xffd257 : 0xff7a2a), a: 0.85, shape: SHAPE.flame, add: true, lit: true, rise: 0.15 } })
       return
     }
     if (z.k === 'rain' && beat && t > 0) {
@@ -1006,7 +1165,7 @@ export class Bang {
         const a = Math.random() * 6.283
         const d = Math.sqrt(Math.random()) * z.r * 0.95
         const [px, pz] = [z.x + Math.sin(a) * d, z.z + Math.cos(a) * d]
-        this.rain.push({ x: px, y: this.w.groundY(px, pz) + 0.32, z: pz, t: 0, floor: 0 })
+        this.rain.push({ x: px, y: this.foot(px, pz) + 0.32, z: pz, t: 0, floor: 0 })
       }
       return
     }
@@ -1028,14 +1187,14 @@ export class Bang {
         const u = m.material.uniforms
         u.uFrom.value.set(z.x + Math.sin(a) * 1, y + 0.9, z.z + Math.cos(a) * 1)
         const [ex, ez] = [z.x + Math.sin(a) * z.r, z.z + Math.cos(a) * z.r]
-        u.uTo.value.set(ex, this.w.groundY(ex, ez) + 0.5, ez)
+        u.uTo.value.set(ex, this.foot(ex, ez) + 0.5, ez)
         u.uW.value = 0.72 * k * (1 + Math.sin(this.clock * 40 + i) * 0.1)
         u.uT.value = 0.15
         if (beat) {
           const d = rnd(1.5, z.r)
           const [px, pz] = [z.x + Math.sin(a) * d, z.z + Math.cos(a) * d]
-          this.fx.add({ x: px, y: this.w.groundY(px, pz) + 0.1, z: pz, vy: rnd(1, 3), life: 0.4, size: rnd(0.2, 0.45), grow: 0.3, color: C(0x9fe8ff), shape: SHAPE.star, add: true, lit: true })
-          if (i === 0) this.fx.flashes.push({ x: px, y: this.w.groundY(px, pz) + 1, z: pz, c: 0x5fd0ff, k: 22, life: 0.15, t: 0 })
+          this.fx.add({ x: px, y: this.foot(px, pz) + 0.1, z: pz, vy: rnd(1, 3), life: 0.4, size: rnd(0.2, 0.45), grow: 0.3, color: C(0x9fe8ff), shape: SHAPE.star, add: true, lit: true })
+          if (i === 0) this.fx.flashes.push({ x: px, y: this.foot(px, pz) + 1, z: pz, c: 0x5fd0ff, k: 22, life: 0.15, t: 0 })
         }
       })
     }
@@ -1064,7 +1223,7 @@ export class Bang {
         const by = this.w.body(s.by)
         const u = ((v.data as THREE.Mesh).material as THREE.ShaderMaterial).uniforms
         if (by) {
-          u.uFrom.value.set(by.x, this.w.groundY(by.x, by.z) + 1.1, by.z)
+          u.uFrom.value.set(by.x, this.foot(by.x, by.z) + 1.1, by.z)
           u.uTo.value.set(x, s.y, z)
           u.uW.value = 0.07
           u.uT.value = 0
@@ -1134,7 +1293,7 @@ export class Bang {
       if (!b.auras.length || b.hp <= 0 || Math.hypot(b.x - focus.x, b.z - focus.z) > radius || hidden(b)) continue
       const tall = isPerson(b) ? 1.8 : SPECIES[b.sp].tall * (0.5 + 0.5 * b.age)
       const r = girth(b)
-      const y = this.lifts.get(b.id) ?? this.w.groundY(b.x, b.z)
+      const y = this.lifts.get(b.id) ?? this.foot(b.x, b.z)
       for (const a of b.auras) {
         const key = `${b.id}:${a.k}`
         const make = (): View | null => {
@@ -1240,6 +1399,26 @@ function iceGeo() {
   const rng = mulberry(3)
   g.hull(boulder(rng, 0.95, 1.05, 0.95, 7), (_x, y, _z, nx, ny, nz) => ramp(mix(C(0x5fbcf2), C(0xe2fbff), clamp(y)), 0.52 + ny * 0.2 + nx * 0.14 + nz * 0.08))
   return (ICE = g.build())
+}
+/** A clod of sand, a ball of snow, a pot with a burning rag. They share the shape of a stone. */
+const CLOD = stylize(lambert({ side: THREE.DoubleSide, color: new THREE.Color(1.9, 1.25, 0.95) }), { rim: 0.4, key: 'bang' })
+const WHITE = new THREE.Color(1.75, 1.78, 2.05)
+const SNOWM = stylize(lambert({ side: THREE.DoubleSide, color: WHITE }), { rim: 0.5, key: 'bang' })
+const POT = stylize(lambert({ side: THREE.DoubleSide }), { rim: 0.4, gloss: true, key: 'tool' })
+let POTG: THREE.BufferGeometry | null = null
+function potGeo() {
+  return (POTG ??= firepot().build())
+}
+/** The burning pot people throw. */
+export function firepot(): Geo {
+  const g = new Geo()
+  const clay = C(0x9c4f34)
+  const ring = (r: number, y: number): V3[] => Array.from({ length: 10 }, (_, i) => [Math.sin((i / 10) * 6.283) * r, y, Math.cos((i / 10) * 6.283) * r])
+  g.grid([ring(0.09, -0.17), ring(0.17, -0.1), ring(0.2, 0.02), ring(0.16, 0.12), ring(0.09, 0.17), ring(0.11, 0.21)], brushed(clay, { from: -0.17, to: 0.21, k: 0.3 }), { loop: true, cap: [true, true] })
+  g.grid([ring(0.185, 0.045), ring(0.205, 0.05), ring(0.2, 0.085), ring(0.18, 0.09)], C(0xf0c26a), { loop: true })
+  // The rag that burns.
+  g.hull([[-0.06, 0.18, -0.05], [0.06, 0.18, -0.05], [0, 0.18, 0.07], [-0.03, 0.31, 0], [0.05, 0.28, 0.02], [0.01, 0.35, -0.02]], C(0xf3dfb4))
+  return g
 }
 const VINEM = stylize(lambert({ side: THREE.DoubleSide }), { rim: 0.4, key: 'bang' })
 let VINE: THREE.BufferGeometry | null = null

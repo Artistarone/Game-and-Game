@@ -401,6 +401,8 @@ export class Water {
           vec3 c = mix( shallow, mid, smoothstep( 0.08, 0.9, depth ) );
           c = mix( c, deep, smoothstep( 0.9, 3.4, depth ) );
           float a = max( mix( 0.38, 0.95, smoothstep( 0.0, 1.0, depth ) ), smoothstep( 2.2, 3.2, depth ) );
+          // Nothing lies below the open sea that could show through.
+          a = max( a, smoothstep( 112.0, 122.0, max( abs( p.x ), abs( p.y ) ) ) );
           // Warm water, milky with what it has brought up from below.
           float hot = smoothstep( uSpring.z, uSpring.z * 0.8, length( p - uSpring.xy ) );
           c = mix( c, mix( vec3( 0.38, 0.72, 0.78 ), vec3( 0.16, 0.50, 0.66 ), smoothstep( 0.1, 0.55, depth ) ), hot * 0.9 );

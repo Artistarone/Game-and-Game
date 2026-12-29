@@ -107,7 +107,7 @@ export class Icons {
     return url
   }
   piece(p: PieceId, m: ItemId): string {
-    const turn: [number, number, number] = p === 'floor' || p === 'rug' ? [0.75, 0.7, 0] : [0.4, 0.62, 0]
+    const turn: [number, number, number] = p === 'floor' || p === 'dock' || p === 'rug' ? [0.75, 0.7, 0] : p === 'sail' || p === 'raft' ? [0.24, 0.9, 0] : [0.4, 0.62, 0]
     return this.take(`:${p}${m}`, () => {
       const g = pieceGeo(p, m)
       // A field without anything in it is only mud.

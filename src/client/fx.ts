@@ -6,6 +6,7 @@ import type { World } from '../sim/world.ts'
 import { Batch } from './batch.ts'
 import { C, Geo, brushed, lum, ramp, type V3 } from './geo.ts'
 import type { Light } from './houses.ts'
+import { afloat, levelAt } from './level.ts'
 import { canvasTexture, glowTexture, lambert, stylize, U } from './style.ts'
 
 /** Pictures on the particle sheet. */
@@ -303,15 +304,50 @@ export class Fx {
   // ------------------------------------------------------------- one-off effects
 
   dust(x: number, z: number, n: number, color: THREE.Color, size = 0.5, speed = 1.2) {
-    const y = this.world.groundY(x, z)
+    if (afloat(this.world, x, z)) return this.spray(x, z, n, size, speed)
+    const y = levelAt(this.world, x, z)
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.283
       const v = rnd(0.3, 1) * speed
       this.add({ x: x + Math.sin(a) * 0.15, y: y + 0.1, z: z + Math.cos(a) * 0.15, vx: Math.sin(a) * v, vy: rnd(0.2, 0.8), vz: Math.cos(a) * v, life: rnd(0.45, 0.85), size: size * rnd(0.6, 1.1), grow: 2, color, a: 0.5, shape: SHAPE.puff, drag: 2.6 })
     }
   }
+  /** What dust is on land. */
+  private spray(x: number, z: number, n: number, size: number, speed: number) {
+    const y = this.world.tide() + 0.08
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.283
+      const v = rnd(0.3, 1) * speed
+      const drop = i % 2 > 0
+      this.add({ x: x + Math.sin(a) * 0.2, y, z: z + Math.cos(a) * 0.2, vx: Math.sin(a) * v, vy: drop ? rnd(1.2, 3) * (0.6 + speed * 0.3) : rnd(0.2, 0.7), vz: Math.cos(a) * v, life: rnd(0.4, 0.8), size: drop ? rnd(0.07, 0.17) : size * rnd(0.5, 1), grow: drop ? 0.7 : 1.8, color: C(0xecf6ff), a: drop ? 0.85 : 0.4, shape: drop ? SHAPE.dot : SHAPE.puff, drag: drop ? 0.4 : 2.6, grav: drop ? 9 : 0 })
+    }
+  }
+  /** A column of water thrown up. `r` is how wide. */
+  fountain(x: number, z: number, r: number) {
+    const y = this.world.tide() + 0.05
+    const c = C(0xeef8ff)
+    const up = Math.sqrt(r)
+    for (const [d, k] of [[0.9, 1], [1.4, 0.6]]) this.add({ x, y, z, life: d, size: r * 0.7, grow: 3.4 * k + 0.6, color: c, a: 0.5 * k, shape: SHAPE.ring, flat: true })
+    for (let i = 0; i < 12 + r * 12; i++) {
+      const a = Math.random() * 6.283
+      const v = rnd(0.2, 1.6) * up
+      this.add({ x: x + Math.sin(a) * r * 0.25, y, z: z + Math.cos(a) * r * 0.25, vx: Math.sin(a) * v, vy: rnd(2.2, 6) * up, vz: Math.cos(a) * v, life: rnd(0.5, 1.05), size: rnd(0.08, 0.24) * up, grow: 0.7, color: c, a: 0.9, shape: i % 3 ? SHAPE.dot : SHAPE.drop, grav: 10, drag: 0.3 })
+    }
+    for (let i = 0; i < 4 + r * 4; i++) this.add({ x: x + rnd(-r, r) * 0.4, y: y + 0.1, z: z + rnd(-r, r) * 0.4, vx: rnd(-1, 1), vy: rnd(0.6, 2.4) * up, vz: rnd(-1, 1), life: rnd(0.5, 0.9), size: rnd(0.5, 1) * up, grow: 1.9, color: c, a: 0.42, shape: SHAPE.puff, drag: 2.2, grav: 2 })
+  }
+  /** The breath of something enormous: a tall column of mist that the air takes away. */
+  blow(x: number, z: number) {
+    const y = this.world.tide() + 0.4
+    this.fountain(x, z, 2.4)
+    for (let i = 0; i < 46; i++) {
+      const late = i / 46
+      const up = lerp(13, 6, late)
+      this.add({ x: x + rnd(-0.4, 0.4), y: y + late * 1.5, z: z + rnd(-0.4, 0.4), vx: rnd(-1.1, 1.1), vy: up * rnd(0.75, 1.1), vz: rnd(-1.1, 1.1), life: rnd(1.4, 2.8), size: rnd(0.7, 1.3), grow: 3.2, color: C(0xf4f8ff), a: 0.5, shape: SHAPE.puff, drag: 1.5, grav: 1.6 })
+    }
+    for (let i = 0; i < 40; i++) this.add({ x: x + rnd(-0.5, 0.5), y: y + 3 + rnd(0, 4), z: z + rnd(-0.5, 0.5), vx: rnd(-2.4, 2.4), vy: rnd(1, 6), vz: rnd(-2.4, 2.4), life: rnd(0.9, 1.7), size: rnd(0.08, 0.2), grow: 0.8, color: C(0xffffff), a: 0.85, shape: SHAPE.dot, grav: 8 })
+  }
   chips(x: number, y: number, z: number, n: number, color: THREE.Color, dir = 0, force = 2.6, shape: number = SHAPE.chip) {
-    const floor = this.world.groundY(x, z) + 0.03
+    const floor = levelAt(this.world, x, z) + 0.03
     for (let i = 0; i < n; i++) {
       const a = dir + rnd(-1.1, 1.1)
       const v = rnd(0.4, 1) * force
@@ -428,7 +464,8 @@ export class Fx {
     const white = new THREE.Color(1, 1, 1)
     for (const p of this.world.piles.values()) {
       if (Math.hypot(p.x - focus.x, p.z - focus.z) > radius + 8) continue
-      const y = this.world.groundY(p.x, p.z)
+      // What lies on open water bobs up and down.
+      const y = levelAt(this.world, p.x, p.z) + (afloat(this.world, p.x, p.z) ? Math.sin(U.uTime.value * 1.3 + p.id) * 0.07 - 0.08 : 0)
       M.compose(new THREE.Vector3(p.x, y, p.z), Q.setFromAxisAngle(up, (p.id * 1.7) % 6.28), new THREE.Vector3(1, 1, 1))
       // What others drop is a sack with a glint on it. One's own is marked from afar.
       const own = p.kind === 'grave' && !!p.owner
