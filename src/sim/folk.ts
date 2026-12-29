@@ -1,11 +1,14 @@
 // The other people of the island. They are made of the same stuff as you: the same bodies, bags, tools and arts.
 // Only where a click would come from you, theirs comes from a mind.
 
-import { SKILL_IDS, SPECIES, type GearSlot, type ItemId, type PieceId, type SkillId, type Stack } from './data.ts'
-import { range } from './rng.ts'
+import { SKILL_IDS, SPECIES, type GearSlot, type ItemId, type PieceId, type SkillId, type Species, type Stack } from './data.ts'
+import { range, turn } from './rng.ts'
 import { ARTS, SIGNS, artAt, wounded } from './arts.ts'
 import { aura, bound, far, foesOf, girth, hostile, inMark, isPerson, maxHp, put, SLOTS, type Body, type Ref, type Slot } from './fight.ts'
-import { LINES, RAIDERS, type Job, type Person } from './people.ts'
+import { personOf, RAIDERS, SETTLERS, type Job, type Person } from './people.ts'
+import { accord, betray, call, slain, speak as say, struck } from './law.ts'
+import { SPAWN } from './terrain.ts'
+import { along, daily, foundVillage, lookout, scare, stock, wish, type Plan } from './village.ts'
 import { aimAt, BAG_SLOTS, tileOf, type Player, type Struct, type World } from './world.ts'
 
 export type { Band, Job } from './people.ts'
@@ -35,30 +38,85 @@ export interface Mind {
   called?: boolean
   /** Day on which they get up again after falling. */
   back: number
+
+  /** What they think of each player, -100 to 100. */
+  feel: Record<string, number>
+  /** Day they last spoke with someone, and how many of their stories that one has heard. */
+  met: Record<string, number>
+  told: Record<string, number>
+  chat: number
+  waved: number
+  /** What they need a hand with. */
+  ask: Errand | null
+  /** Whom they walk along with, and until which day. */
+  with: string | null
+  until: number
+  /** What they are busy with, and how far they have got. */
+  plan: Plan | null
+  at: number
+  tries: number
+  /** The stall they are on their way to, and the day they last bought something. */
+  visit: number | null
+  shopped: number
+  /** Beasts brought home today. */
+  day: number
+  kills: number
+  /** Running from a spot. */
+  flee: { x: number; z: number; t: number } | null
+  /** A guard's business: whom to have a word with, and how long that one has to make up their mind. */
+  hunt: string | null
+  held: { until: number } | null
+  /** Second until which another blow is still the same wrong. */
+  wrong: number
+  /** Where they really live while they are out raiding. */
+  base?: [number, number]
 }
+/** Something an islander would pay to have done. */
+export interface Errand {
+  t: 'bring' | 'hunt'
+  id?: ItemId
+  sp?: Species | 'raider'
+  n: number
+  got: number
+  pay: number
+  by: string | null
+  until: number
+}
+/** A mind with nothing on it yet. */
+export const MIND = (): Mind => ({
+  job: 'bandit', home: [0, 0], foe: null, angry: 0, nerve: 0.4, st: 'idle', wait: 0, look: 0, hush: 0, seen: 0, step: null, spent: false, turn: 0, back: 0,
+  feel: {}, met: {}, told: {}, chat: -1, waved: -1, ask: null, with: null, until: 0, plan: null, at: 0, tries: 0, visit: null, shopped: -1, day: -1, kills: 0, flee: null, hunt: null, held: null, wrong: 0,
+})
 
 /** Whether these two are on the same side, so that nothing one swings about strikes the other. */
-export function friends(_w: World, a: Player, b: Player): boolean {
-  if (a.mind?.foe === b.id || b.mind?.foe === a.id) return false
+export function friends(w: World, a: Player, b: Player): boolean {
+  if (a.mind?.foe === b.id || b.mind?.foe === a.id || a.duel === b.id) return false
   for (const [p, q] of [[a, b], [b, a]]) if (p.goal?.t === 'person' && p.goal.hit && p.goal.id === q.id) return false
-  if (a.band === 'raider' || b.band === 'raider') return a.band === b.band
-  return true
-}
-
-const say = (w: World, p: Player, mood: keyof (typeof LINES)['raider'], chance = 1) => {
-  const m = p.mind!
-  const list = LINES[p.band][mood]
-  if (!list || m.hush > 0 || w.rng() > chance) return
-  m.hush = mood === 'idle' ? 14 : 5
-  // One at a time.
-  for (const q of w.players) if (q.mind && q !== p && Math.hypot(q.x - p.x, q.z - p.z) < 16) q.mind.hush = Math.max(q.mind.hush, 2.4)
-  w.emit({ t: 'speak', who: p.id, text: list[Math.floor(w.rng() * list.length)] })
+  // Those who walk together do not fall out on the way.
+  if (a.mind?.with && a.mind.with === (b.mind ? b.mind.with : b.id)) return true
+  if (b.mind?.with === a.id) return true
+  if (a.band !== 'raider' && b.band !== 'raider') return true
+  return a.band === b.band || accord(w, a.band === 'raider' ? b : a)
 }
 
 /** What a person makes of being struck. */
 export function attacked(w: World, p: Player, by: Body) {
   const m = p.mind
   if (!m || by === p) return
+  if (p.duel && p.duel === by.id) {
+    m.foe = by.id
+    m.angry = 30
+    return
+  }
+  if (p.band === 'settler') {
+    struck(w, p, by)
+    if (!personOf(p.id)?.brave) {
+      call(w, by, p.x, p.z, true)
+      say(w, p, 'hurt', 0.5)
+      return scare(w, p, by)
+    }
+    call(w, by, p.x, p.z, true)
+  } else if (isPerson(by) && !by.mind && accord(w, by)) betray(w, by, 30)
   const now = m.foe === null ? undefined : w.body(m.foe)
   if (!now || w.rng() < 0.2 || Math.hypot(now.x - p.x, now.z - p.z) > 7) m.foe = by.id
   m.angry = 18
@@ -83,10 +141,13 @@ export function fellPerson(w: World, p: Player, by: Body | null) {
     by.mind.foe = null
     by.mind.hush = 0
     say(w, by, 'win')
+    // Falling to the guards pays for part of it.
+    if (!m && by.band === 'settler') p.deeds.bounty = Math.floor(p.deeds.bounty * 0.4)
   }
   if (!m) return w.die(p)
   m.hush = 0
   say(w, p, 'fall', 0.7)
+  slain(w, p, by)
   // What they carry stays with them, and now and then something they wore.
   for (const k of ['hand', 'body', 'head', 'back'] as GearSlot[]) {
     const g = p.gear[k]
@@ -94,8 +155,8 @@ export function fellPerson(w: World, p: Player, by: Body | null) {
   }
   w.die(p)
   p.dead = 9
-  m.foe = null
-  m.back = w.days + (m.job === 'chief' ? 1.8 : range(w.rng, 0.7, 1.1))
+  Object.assign(m, { foe: null, with: null, flee: null, hunt: null, held: null, base: undefined, home: m.base ?? m.home })
+  m.back = w.days + (m.job === 'chief' ? 1.8 : p.band === 'settler' ? range(w.rng, 0.5, 0.9) : range(w.rng, 0.7, 1.1))
 }
 
 // ------------------------------------------------------------------------- minds
@@ -116,11 +177,19 @@ export function tickFolk(w: World, dt: number) {
   }
   for (const p of [...w.resting]) {
     const m = p.mind!
+    // Those from the village wake on the beach, as everybody does, and walk home. The others come back to their camp.
+    const ashore = p.band === 'settler'
+    const [x, z] = ashore ? [SPAWN.x + 9, SPAWN.z - 2] : m.home
     // Nobody appears out of thin air while someone is watching.
-    if (w.days < m.back || w.players.some((q) => !q.mind && Math.hypot(q.x - m.home[0], q.z - m.home[1]) < 30)) continue
+    if (w.days < m.back || w.players.some((q) => !q.mind && Math.hypot(q.x - x, q.z - z) < 30)) continue
     w.resting.splice(w.resting.indexOf(p), 1)
-    const t = RAIDERS.find((q) => q.id === p.id)
-    if (t) w.players.push(makePerson(w, t, [m.home[0] - t.post[0], m.home[1] - t.post[1]]))
+    const t = personOf(p.id)
+    if (!t) continue
+    const q = makePerson(w, t, [m.home[0] - t.post[0], m.home[1] - t.post[1]])
+    // What was done to them is not forgotten.
+    Object.assign(q.mind!, { feel: m.feel, met: m.met, told: m.told, ask: m.ask })
+    if (ashore) Object.assign(q, { x, z, y: w.groundY(x, z), hp: maxHp(q) * 0.7 })
+    w.players.push(q)
   }
 }
 
@@ -139,7 +208,7 @@ function think(w: World, p: Player, dt: number) {
   }
   if (m.look <= 0) {
     m.look = range(w.rng, 0.25, 0.4)
-    if (m.foe === null) notice(w, p)
+    if (m.foe === null) (p.band === 'settler' ? lookout : notice)(w, p)
   }
   const foe = m.foe === null ? undefined : w.body(m.foe)
   if (foe && !lost(w, p, foe)) return brawl(w, p, foe, dt)
@@ -156,7 +225,9 @@ function think(w: World, p: Player, dt: number) {
     notice(w, p)
     return
   }
-  camp(w, p)
+  if (m.with) along(w, p, dt)
+  else if (p.band === 'settler') daily(w, p, dt)
+  else camp(w, p, dt)
 }
 
 const away = (p: Player, x: number, z: number) => Math.hypot(p.x - x, p.z - z)
@@ -189,7 +260,9 @@ function lost(w: World, p: Player, foe: Body): boolean {
   const m = p.mind!
   if (foe.hp <= 0 || (isPerson(foe) && (foe.dead > 0 || !!aura(foe, 'hidden')))) return true
   const d = Math.hypot(foe.x - p.x, foe.z - p.z)
-  return d > 24 || away(p, ...m.home) > 36 || (m.angry <= 0 && d > 15) || !hostile(w, p, foe)
+  // A hunter goes far for a deer, and a guard for a thief.
+  const leash = m.with ? 999 : m.job === 'hunter' ? 80 : m.job === 'guard' ? 52 : 36
+  return d > 24 || away(p, ...m.home) > leash || (m.angry <= 0 && d > 15) || !hostile(w, p, foe)
 }
 
 /** One moment of a fight. */
@@ -332,8 +405,14 @@ function pickArt(w: World, p: Player, foe: Body, d: number): Slot | null {
 }
 
 /** Life by the fire, when there is nobody to rob. */
-function camp(w: World, p: Player) {
+function camp(w: World, p: Player, dt: number) {
   const m = p.mind!
+  const by = w.players.find((q) => q.talking === p.id)
+  if (by) {
+    if (p.goal || p.path) w.halt(p)
+    if (p.act.k === 'idle') p.dir += turn(p.dir, Math.atan2(by.x - p.x, by.z - p.z)) * Math.min(1, dt * 8)
+    return
+  }
   if (p.act.k === 'sit') p.speed = 0
   if (p.path || m.wait > 0) return
   const [hx, hz] = m.home
@@ -375,8 +454,10 @@ export function makePerson(w: World, t: Person, at: [number, number]): Player {
   Object.assign(p, { x: home[0], z: home[1], y: w.groundY(...home), dir: w.rng() * 6.28, band: t.band, max: t.max, food: 100 })
   for (const [k, g] of Object.entries(t.gear)) p.gear[k as GearSlot] = piece(g, t.name)
   p.hp = maxHp(p)
-  p.mind = { job: t.job, home, foe: null, angry: 0, nerve: t.nerve, st: 'idle', wait: range(w.rng, 0, 4), look: w.rng(), hush: range(w.rng, 0, 8), seen: 0, step: null, spent: false, turn: 0, back: 0 }
-  stockUp(w, p)
+  p.mind = { ...MIND(), job: t.job, home, nerve: t.nerve, wait: range(w.rng, 0, 4), look: w.rng(), hush: range(w.rng, 0, 8) }
+  if (t.band === 'raider') stockUp(w, p)
+  stock(w, p)
+  wish(w, p)
   return p
 }
 /** What someone has on them. */
@@ -395,14 +476,18 @@ function stockUp(w: World, p: Player) {
 /** Sites for a camp, the best first. The first one nobody lives on is taken. */
 const CAMPS: [number, number][] = [[75, 12], [84, 8], [62, -4]]
 export function settleFolk(w: World) {
-  let at = w.camp
-  if (!at) {
-    at = CAMPS.find(([x, z]) => w.free(x, z, 15)) ?? null
-    if (!at) return
-    w.camp = at
-    pitch(w, at)
+  if (!w.camp) {
+    const at = CAMPS.find(([x, z]) => w.free(x, z, 15)) ?? null
+    if (at) {
+      w.camp = at
+      pitch(w, at)
+    }
   }
-  for (const t of RAIDERS) if (!w.players.some((p) => p.id === t.id) && !w.resting.some((p) => p.id === t.id)) w.players.push(makePerson(w, t, at))
+  const come = (list: Person[], at: [number, number]) => {
+    for (const t of list) if (!w.players.some((p) => p.id === t.id) && !w.resting.some((p) => p.id === t.id)) w.players.push(makePerson(w, t, at))
+  }
+  if (w.camp) come(RAIDERS, w.camp)
+  if (foundVillage(w)) come(SETTLERS, w.village!)
 }
 /** The raiders' camp: a fire, tents turned towards it, chests full of what was other people's. */
 function pitch(w: World, [cx, cz]: [number, number]) {

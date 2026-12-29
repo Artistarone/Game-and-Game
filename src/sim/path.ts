@@ -75,7 +75,7 @@ export function clear(g: Ground, ax: number, az: number, bx: number, bz: number)
 }
 
 /** Waypoints from a to within `near` metres of b, or as close as one can get. */
-export function findPath(g: Ground, ax: number, az: number, bx: number, bz: number, near = 0.6): [number, number][] {
+export function findPath(g: Ground, ax: number, az: number, bx: number, bz: number, near = 0.6, left = 45000): [number, number][] {
   if (clear(g, ax, az, bx, bz)) return [[bx, bz]]
   run++
   heapK.length = 0
@@ -90,8 +90,14 @@ export function findPath(g: Ground, ax: number, az: number, bx: number, bz: numb
   push(start, cost(start))
   let best = start
   let bestD = cost(start)
-  let left = 45000
-  const done = Math.max(near, 0.75)
+  let done = Math.max(near, 0.75)
+  // Nobody can stand inside a tree: beside it will do, without looking all over the island first.
+  const [ti, tj] = [Math.floor(bx + HALF), Math.floor(bz + HALF)]
+  if (!g.open(ti, tj)) {
+    let beside = Infinity
+    for (let i = ti - 3; i <= ti + 3; i++) for (let j = tj - 3; j <= tj + 3; j++) if (g.open(i, j)) beside = Math.min(beside, Math.hypot(i + 0.5 - HALF - bx, j + 0.5 - HALF - bz))
+    if (beside < 9) done = Math.max(done, beside + 0.05)
+  }
   while (heapK.length && left > 0) {
     const k = pop()
     if (DONE[k] === run) continue

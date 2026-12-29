@@ -6,7 +6,8 @@ import { KEEPER_ROUTE, RUINS, SPAWN } from './terrain.ts'
 import { makeNode } from './populate.ts'
 import { ARTS, type ArtId } from './arts.ts'
 import { aura, begin, bound, girth, heal, hostile, isPerson, maxHp, pace, tickAuras, tickCast, type Aura, type Body, type Cast, type Ref } from './fight.ts'
-import type { Player, World } from './world.ts'
+import { felled, master, stir } from './law.ts'
+import { josa, type Player, type World } from './world.ts'
 
 export type AnimalState = 'idle' | 'graze' | 'walk' | 'flee' | 'hunt' | 'eat' | 'chase' | 'cast' | 'recover' | 'rest'
 
@@ -263,8 +264,15 @@ export function fellAnimal(w: World, a: Animal, by: Body | null) {
     else if (to || w.rng() < 0.5) left.push({ id: y.id, n })
   }
   if (left.length) w.leave(a.x, a.z, left, '')
+  const p = master(w, by)
+  if (p) {
+    felled(w, p, a.sp)
+    stir(p, { fame: a.sp === 'golem' ? 20 : a.sp === 'bear' ? 4 : 0.1 })
+    if (a.sp === 'golem') w.tell(`${p.name}${josa(p.name, '이', '가')} 돌지기를 쓰러뜨렸다.`)
+  }
   if (to) {
     w.gain(to, 'fight', 2)
+    if (to.mind) to.mind.kills++
     if (to.goal?.t === 'animal' && to.goal.id === a.id) to.goal = null
   }
   if (a.sp === 'golem') {

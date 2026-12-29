@@ -87,9 +87,9 @@ test('a house can be built, walls stop bodies, doors let people in, and all of i
   calm(w)
   p.bag[0] = { id: 'birch', n: 99 }
   p.bag[1] = { id: 'fiber', n: 40 }
-  ;[p.x, p.z] = [10, 40]
+  ;[p.x, p.z] = [30, 50]
   let spot: [number, number] | null = null
-  for (let tx = 0; tx < 12 && !spot; tx++) for (let tz = 14; tz < 26 && !spot; tz++) {
+  for (let tx = 9; tx < 21 && !spot; tx++) for (let tz = 19; tz < 31 && !spot; tz++) {
     if ([0, 1].every((i) => [0, 1].every((j) => w.canPlace('floor', (tx + i) * 2 + 1, (tz + j) * 2 + 1, 0).ok))) spot = [tx, tz]
   }
   assert.ok(spot, 'there is open ground')
@@ -152,8 +152,9 @@ test('a wolf warns before it leaps, and rolling aside saves you', () => {
   for (const dodge of [false, true]) {
     const { w, p } = start()
     calm(w)
-    ;[p.x, p.z] = [8, 40]
-    w.animals.push({ ...makeAnimal(w, 'wolf', 8, 36), dir: 0, st: 'chase', t: 12, foe: 'me', angry: 14 })
+    ;[p.x, p.z] = [24, 46]
+    w.clearGround(24, 44, 7)
+    w.animals.push({ ...makeAnimal(w, 'wolf', 24, 42), dir: 0, st: 'chase', t: 12, foe: 'me', angry: 14 })
     let warned = false
     run(w, 1.7, () => {
       if (w.marks.length && !warned) {

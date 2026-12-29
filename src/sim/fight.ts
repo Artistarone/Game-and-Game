@@ -5,6 +5,7 @@ import { SPECIES, item, statsOf, type ItemId, type Stack } from './data.ts'
 import { ARTS, SIGNS, type ArtId } from './arts.ts'
 import { fellAnimal, provoke } from './animals.ts'
 import { attacked, fellPerson, friends } from './folk.ts'
+import { endDuel } from './law.ts'
 import { HALF } from './terrain.ts'
 import type { Animal, Player, World } from './world.ts'
 
@@ -244,7 +245,7 @@ export function hit(w: World, src: Body | null, dst: Body, amount: number, o: Bl
     const arm = isPerson(dst) ? w.armor(dst) : (SPECIES[dst.sp].armor ?? 0)
     n *= 1 - arm / (arm + 34)
     // The people of the island hold back against a player: a fight should last long enough to be one.
-    if (src && isPerson(src) && src.mind) n *= isPerson(dst) ? (dst.mind ? 1 : HOLD) : dst.owner ? 0.6 : 1
+    if (src && isPerson(src) && src.mind) n *= isPerson(dst) ? (dst.mind ? (src.mind.with ? 0.75 : src.band === 'raider' ? 0.62 : 0.3) : src.duel === dst.id ? 0.6 : HOLD) : dst.owner ? 0.6 : 1
   }
   const s = aura(dst, 'shield')
   if (s && !o.dot) {
@@ -258,6 +259,14 @@ export function hit(w: World, src: Body | null, dst: Body, amount: number, o: Bl
     }
   }
   n = Math.max(1, Math.round(n))
+  // A friendly fight is over before anyone comes to harm.
+  const fair = isPerson(dst) && !!src && isPerson(src) && src.duel === dst.id
+  if (fair && dst.hp - n < maxHp(dst) * 0.18) {
+    dst.hp = Math.max(1, Math.round(maxHp(dst) * 0.18))
+    w.emit({ t: 'hurt', who: dst.id, by: src.id, n, x: dst.x, z: dst.z, kind: o.kind ?? 'hit', dot: o.dot })
+    endDuel(w, src, dst)
+    return n
+  }
   dst.hp -= n
   w.emit({ t: 'hurt', who: dst.id, by: src?.id, n, x: dst.x, z: dst.z, kind: o.kind ?? 'hit', dot: o.dot })
   if (isPerson(dst)) {
@@ -266,7 +275,8 @@ export function hit(w: World, src: Body | null, dst: Body, amount: number, o: Bl
     if (!o.dot) {
       off(dst, 'hidden')
       w.dismount(dst)
-      if (dst.act.k === 'craft' || dst.act.k === 'work' || dst.act.k === 'eat' || dst.act.k === 'sit' || dst.act.k === 'sleep') dst.act = { k: 'idle' }
+      dst.talking = null
+      if (['craft', 'work', 'eat', 'sit', 'sleep', 'toil', 'fish', 'mime'].includes(dst.act.k)) dst.act = { k: 'idle' }
     }
   } else dst.hurt = 1
   if (src && src.hp > 0) {

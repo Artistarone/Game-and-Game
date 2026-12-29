@@ -1,7 +1,7 @@
 // Everything the world is made of: materials, recipes, buildings, creatures, writings.
 // All text the player reads about things lives here, so it can be edited or translated in one place.
 
-export type SkillId = 'wood' | 'mine' | 'forage' | 'craft' | 'build' | 'cook' | 'fight' | 'bow' | 'spell' | 'tame'
+export type SkillId = 'wood' | 'mine' | 'forage' | 'craft' | 'build' | 'cook' | 'fight' | 'bow' | 'spell' | 'tame' | 'farm' | 'fish' | 'trade' | 'sneak'
 
 export const SKILLS: Record<SkillId, { name: string; job: string; how: string }> = {
   wood: { name: '벌목', job: '나무꾼', how: '나무를 벨수록 늘어납니다' },
@@ -14,6 +14,10 @@ export const SKILLS: Record<SkillId, { name: string; job: string; how: string }>
   bow: { name: '활', job: '궁수', how: '화살이 맞을수록 늘어납니다' },
   spell: { name: '주술', job: '주술사', how: '지팡이의 힘을 부릴수록 늘어납니다' },
   tame: { name: '길들이기', job: '조련사', how: '짐승을 먹이고 함께 지낼수록 늘어납니다' },
+  farm: { name: '농사', job: '농부', how: '심고 거둘수록 늘어납니다' },
+  fish: { name: '낚시', job: '낚시꾼', how: '물고기를 낚을수록 늘어납니다' },
+  trade: { name: '흥정', job: '장사꾼', how: '사고팔수록 늘어납니다' },
+  sneak: { name: '밤손', job: '밤손님', how: '남몰래 집어 올수록 늘어납니다' },
 }
 export const SKILL_IDS = Object.keys(SKILLS) as SkillId[]
 
@@ -27,7 +31,7 @@ export function titleOf(skills: Record<SkillId, number>): string {
   return `${rank} ${SKILLS[best].job}`
 }
 
-export type Tag = 'wood' | 'handle' | 'head' | 'blade' | 'metal' | 'bind' | 'hide' | 'flower' | 'food' | 'fuel' | 'wall' | 'roof' | 'rug' | 'gem'
+export type Tag = 'wood' | 'handle' | 'head' | 'blade' | 'metal' | 'bind' | 'hide' | 'flower' | 'food' | 'fuel' | 'wall' | 'roof' | 'rug' | 'gem' | 'fish'
 
 export interface ItemDef {
   name: string
@@ -77,6 +81,17 @@ export const ITEMS = {
   coconut: { name: '야자열매', kind: 'food', color: 0x8a5f3c, tags: ['food'], fill: 12, heal: 5, adj: '야자', desc: '시원한 물이 들어 있습니다.' },
   meat: { name: '생고기', kind: 'food', color: 0xd4626a, tags: ['food'], fill: 6, heal: 0, adj: '고기', desc: '불에 구우면 훨씬 낫습니다.' },
   skewer: { name: '꼬치', kind: 'food', color: 0xb5713c, desc: '무엇을 꽂느냐에 따라 달라집니다.' },
+  barley: { name: '보리', kind: 'mat', color: 0xe8c057, adj: '보리', desc: '한 줌 심으면 한 아름이 됩니다. 불 곁에서 빵이 됩니다.' },
+  pumpkin: { name: '호박', kind: 'food', color: 0xea8430, tags: ['food'], fill: 14, heal: 4, adj: '호박', desc: '묵직하고 답니다. 하나를 심으면 덩굴이 뻗습니다.' },
+  carp: { name: '붕어', kind: 'food', color: 0xb58d4c, tags: ['food', 'fish'], fill: 7, heal: 3, adj: '붕어', desc: '호수 바닥을 뒤지고 다니는 고기.' },
+  sweetfish: { name: '은어', kind: 'food', color: 0xa9cbb8, tags: ['food', 'fish'], fill: 8, heal: 6, adj: '은어', desc: '맑은 물에만 삽니다. 동틀 녘과 해 질 녘에 잘 뭅니다.' },
+  bream: { name: '도미', kind: 'food', color: 0xe4746a, tags: ['food', 'fish'], fill: 12, heal: 7, adj: '도미', desc: '물이 차오를 때 바닷가로 오는 붉은 고기.' },
+  squid: { name: '오징어', kind: 'food', color: 0xe6c3c6, tags: ['food', 'fish'], fill: 9, heal: 5, adj: '오징어', desc: '밤바다에서 올라옵니다.' },
+  moonfish: { name: '달고기', kind: 'food', color: 0xbfe0ff, tags: ['food', 'fish'], fill: 16, heal: 22, adj: '달고기', desc: '달빛이 밴 듯 빛나는 고기. 본 사람이 드뭅니다.' },
+  bread: { name: '보리빵', kind: 'food', color: 0xc98a45, fill: 30, heal: 12, desc: '갓 구우면 집 밖까지 냄새가 납니다.' },
+  stew: { name: '스튜', kind: 'food', color: 0xb8622f, desc: '세 가지가 한 솥에서 어우러집니다. 오래 든든합니다.' },
+  pearl: { name: '진주', kind: 'mat', color: 0xf7efe9, desc: '조개가 오래 품은 빛. 누구나 값을 쳐줍니다.' },
+  coin: { name: '조개돈', kind: 'mat', color: 0xf2d3a0, desc: '섬사람들이 돈으로 쓰는 반들반들한 조개.' },
   flowerRed: { name: '붉은 꽃', kind: 'mat', color: 0xe2483d, tags: ['flower'], dye: 0xd64a3c, adj: '붉은', desc: '붉은 물이 듭니다.' },
   flowerBlue: { name: '푸른 꽃', kind: 'mat', color: 0x4d7fe0, tags: ['flower'], dye: 0x3f6fc4, adj: '푸른', desc: '푸른 물이 듭니다.' },
   flowerYellow: { name: '노란 꽃', kind: 'mat', color: 0xf3c12f, tags: ['flower'], dye: 0xe9b22e, adj: '노란', desc: '노란 물이 듭니다.' },
@@ -96,6 +111,7 @@ export const ITEMS = {
   bow: { name: '활', kind: 'gear', color: 0xb0753f, slot: 'hand', desc: '닿지 않는 곳에서 싸웁니다.' },
   staff: { name: '지팡이', kind: 'gear', color: 0x35c3ea, slot: 'hand', desc: '무엇을 물렸느냐에 따라 부르는 힘이 다릅니다.' },
   torch: { name: '횃불', kind: 'gear', color: 0xffa03c, slot: 'hand', desc: '들고 있으면 밝고, 늑대가 꺼립니다.' },
+  rod: { name: '낚싯대', kind: 'gear', color: 0x9a7350, slot: 'hand', desc: '들고 물을 누르면 줄을 던집니다. 찌가 잠기면 바로 당기세요.' },
   grass: { name: '풀옷', kind: 'gear', color: 0xb7c069, slot: 'body', desc: '없는 것보다는 낫습니다.' },
   leather: { name: '옷', kind: 'gear', color: 0xbd8450, slot: 'body', desc: '가죽에 따라 단단함이 달라집니다.' },
   fur: { name: '털가죽 갑옷', kind: 'gear', color: 0x6a5a5c, slot: 'body', desc: '털과 뼈를 두른 산사람의 차림.' },
@@ -109,6 +125,9 @@ export const ITEMS = {
 } satisfies Record<string, ItemDef>
 export type ItemId = keyof typeof ITEMS
 export const item = (id: ItemId): ItemDef => ITEMS[id]
+export const STACK_MAX = 99
+/** How many lie in one slot. Shells take no room. */
+export const stackMax = (id: ItemId) => (id === 'coin' ? 999 : STACK_MAX)
 
 export const QUALITY = ['거친', '', '뛰어난', '걸작'] as const
 const Q_MUL = [0.88, 1, 1.18, 1.45]
@@ -154,6 +173,7 @@ export const RECIPES: Recipe[] = [
   { id: 'bow', out: 'bow', group: '무기', skill: 'craft', time: 1.8, slots: [{ label: '활대', tag: 'wood', n: 3 }, { label: '촉', tag: 'head', n: 2 }, { label: '시위', tag: 'bind', n: 5 }] },
   { id: 'staff', out: 'staff', group: '무기', skill: 'craft', station: 'bench', time: 2.4, slots: [{ label: '돌', tag: 'gem', n: 2 }, { label: '자루', tag: 'handle', n: 2 }, { label: '끈', tag: 'bind', n: 4 }] },
   { id: 'torch', out: 'torch', group: '도구', skill: 'craft', time: 1, slots: [{ label: '자루', tag: 'handle', n: 1 }, { label: '심지', tag: 'bind', n: 3 }] },
+  { id: 'rod', out: 'rod', group: '도구', skill: 'craft', time: 1.6, slots: [{ label: '대', tag: 'handle', n: 2 }, { label: '줄', tag: 'bind', n: 5 }] },
   { id: 'bandage', out: 'bandage', group: '도구', skill: 'craft', time: 1, slots: [{ label: '천', tag: 'bind', n: 4 }] },
   { id: 'grass', out: 'grass', group: '옷', skill: 'craft', time: 1.8, slots: [{ label: '엮을 풀', tag: 'bind', n: 8 }] },
   { id: 'hat', out: 'hat', group: '옷', skill: 'craft', time: 1.6, slots: [{ label: '엮을 풀', tag: 'bind', n: 6 }] },
@@ -167,9 +187,19 @@ export const RECIPES: Recipe[] = [
   { id: 'pack', out: 'pack', group: '옷', skill: 'craft', time: 2, slots: [{ label: '가죽', tag: 'hide', n: 2 }, { label: '끈', tag: 'bind', n: 4 }] },
   { id: 'dye', out: 'dyeRed', group: '염료', skill: 'craft', time: 1.2, slots: [{ label: '꽃', tag: 'flower', n: 3 }] },
   { id: 'skewer', out: 'skewer', group: '요리', skill: 'cook', station: 'fire', time: 1.8, slots: [{ label: '첫 재료', tag: 'food', n: 1 }, { label: '둘째 재료', tag: 'food', n: 1 }] },
+  { id: 'bread', out: 'bread', n: 2, group: '요리', skill: 'cook', station: 'fire', time: 2, slots: [{ label: '보리', id: 'barley', n: 3 }] },
+  { id: 'stew', out: 'stew', group: '요리', skill: 'cook', station: 'fire', time: 2.6, slots: [{ label: '첫 재료', tag: 'food', n: 1 }, { label: '둘째 재료', tag: 'food', n: 1 }, { label: '셋째 재료', tag: 'food', n: 1 }] },
   { id: 'copper', out: 'copper', group: '제련', skill: 'craft', station: 'furnace', time: 2.4, slots: [{ label: '광석', id: 'ore', n: 2 }, { label: '땔감', tag: 'fuel', n: 1 }] },
   { id: 'iron', out: 'iron', group: '제련', skill: 'craft', station: 'furnace', time: 2.8, slots: [{ label: '광석', id: 'ironOre', n: 2 }, { label: '땔감', tag: 'fuel', n: 2 }] },
 ]
+
+/** Food that keeps the taste of what went into it. */
+export const DISHES: ItemId[] = ['skewer', 'stew']
+/** What can be put in the ground: days until it is ripe, and how much comes back. */
+export const CROPS: Partial<Record<ItemId, { days: number; n: [number, number] }>> = {
+  barley: { days: 1, n: [3, 5] }, pumpkin: { days: 1.5, n: [2, 3] }, berry: { days: 0.9, n: [4, 6] }, mushroom: { days: 0.8, n: [3, 4] }, fiber: { days: 0.7, n: [4, 6] },
+  flowerRed: { days: 0.9, n: [2, 4] }, flowerYellow: { days: 0.9, n: [2, 4] }, flowerBlue: { days: 0.9, n: [2, 4] },
+}
 
 /** Name shown for a stack, built from what it was made of. */
 export function nameOf(s: Pick<Stack, 'id' | 'make'>): string {
@@ -181,6 +211,7 @@ export function nameOf(s: Pick<Stack, 'id' | 'make'>): string {
     const b = item(p[1]).adj
     return a === b ? `${a} 꼬치` : `${a} ${b} 꼬치`
   }
+  if (s.id === 'stew') return `${[...new Set(p.map((q) => item(q).adj))].slice(0, 2).join(' ')} 스튜`
   const adj = ['axe', 'pick', 'spear', 'sword', 'twin', 'hammer', 'bow', 'staff', 'leather', 'fur', 'plate', 'helm', 'hood', 'cape', 'pack'].includes(s.id) ? item(p[0]).adj + ' ' : ''
   const q = QUALITY[s.make.q]
   return `${q ? q + ' ' : ''}${adj}${base.name}`
@@ -207,7 +238,7 @@ export function statsOf(s: Pick<Stack, 'id' | 'make'>): Stats {
   const d = item(s.id)
   if (!s.make) return d.kind === 'food' || d.heal ? { fill: d.fill, heal: d.heal } : {}
   const q = Q_MUL[s.make.q]
-  const [a, b] = s.make.parts.map(item)
+  const [a, b, c] = s.make.parts.map(item)
   const force = b?.hard ? 0.55 + b.hard * 0.45 : 0.92
   const speed = b?.light ?? 1
   switch (s.id) {
@@ -220,6 +251,7 @@ export function statsOf(s: Pick<Stack, 'id' | 'make'>): Stats {
     case 'bow': return { dmg: 13 * s.make.parts.map(item)[1].sharp! ** 0.8 * (0.55 + a.hard! * 0.45) * q, speed: 0.92 * (a.light ?? 1), reach: 10.5 }
     case 'staff': return { dmg: 13 * a.sharp! ** 0.85 * q, speed: speed * 0.9, reach: 9 }
     case 'torch': return { dmg: 6, speed: 1, reach: 1.5, glow: true }
+    case 'rod': return { dmg: 4, speed: 1, reach: 1.9 }
     case 'grass': return { armor: 2 * q }
     case 'leather': return { armor: 7 * a.hard! * q, life: 10 }
     case 'fur': return { armor: 9 * a.hard! * q, life: 25 }
@@ -233,6 +265,10 @@ export function statsOf(s: Pick<Stack, 'id' | 'make'>): Stats {
       const m = 1.9 * q
       return { fill: (a.fill! + b.fill!) * m, heal: (a.heal! + b.heal! + 6) * m }
     }
+    case 'stew': {
+      const m = 2.1 * q
+      return { fill: (a.fill! + b.fill! + (c?.fill ?? 0)) * m, heal: (a.heal! + b.heal! + (c?.heal ?? 0) + 10) * m }
+    }
     default: return {}
   }
 }
@@ -240,10 +276,11 @@ export function statsOf(s: Pick<Stack, 'id' | 'make'>): Stats {
 export type PieceId =
   | 'floor' | 'wall' | 'window' | 'door' | 'roof' | 'fence'
   | 'campfire' | 'bench' | 'furnace' | 'chest' | 'bed' | 'lamp' | 'table' | 'chair' | 'rug' | 'pot' | 'banner' | 'tent'
+  | 'plot' | 'stall' | 'sign'
 export interface PieceDef {
   name: string
   desc: string
-  group: '집' | '살림'
+  group: '집' | '살림' | '마당'
   layer: 'floor' | 'edge' | 'roof' | 'prop'
   /** First cost entry is the material that decides the colour. */
   cost: { tag?: Tag; id?: ItemId; n: number }[]
@@ -268,7 +305,10 @@ export const PIECES: Record<PieceId, PieceDef> = {
   chair: { name: '의자', desc: '집을 집답게 만듭니다.', group: '살림', layer: 'prop', cost: [{ tag: 'wood', n: 2 }] },
   rug: { name: '깔개', desc: '가죽이나 짚으로 짭니다.', group: '살림', layer: 'prop', cost: [{ tag: 'rug', n: 3 }] },
   pot: { name: '화분', desc: '꽃 빛깔을 집에 들입니다.', group: '살림', layer: 'prop', cost: [{ tag: 'flower', n: 1 }, { id: 'stone', n: 1 }], solid: 0.2 },
-  banner: { name: '깃발', desc: '꽃 빛깔대로 물든 천에 섬의 뿔을 새깁니다.', group: '살림', layer: 'prop', cost: [{ tag: 'flower', n: 2 }, { id: 'fiber', n: 4 }, { id: 'branch', n: 2 }], solid: 0.2 },
+  banner: { name: '깃발', desc: '꽃 빛깔대로 물든 천에 섬의 뿔을 새깁니다.', group: '마당', layer: 'prop', cost: [{ tag: 'flower', n: 2 }, { id: 'fiber', n: 4 }, { id: 'branch', n: 2 }], solid: 0.2 },
+  plot: { name: '밭', desc: '풀을 걷고 이랑을 냅니다. 보리, 열매, 버섯, 꽃, 풀까지 심을 수 있습니다.', group: '마당', layer: 'prop', cost: [{ id: 'branch', n: 2 }, { id: 'stone', n: 1 }] },
+  stall: { name: '좌판', desc: '물건을 올려 두면 지나는 섬사람이 사 갑니다. 셈은 상자 안에 두고 갑니다.', group: '마당', layer: 'prop', cost: [{ tag: 'flower', n: 2 }, { tag: 'wood', n: 5 }, { id: 'fiber', n: 4 }], solid: 0.95 },
+  sign: { name: '팻말', desc: '하고 싶은 말을 적어 세웁니다.', group: '마당', layer: 'prop', cost: [{ tag: 'wood', n: 2 }], solid: 0.15 },
 }
 export const PIECE_IDS = Object.keys(PIECES) as PieceId[]
 
