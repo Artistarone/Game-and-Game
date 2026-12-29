@@ -19,6 +19,8 @@ export interface Soil {
   /** Grass hue: golden birch land or cool highland. */
   gold: number
   cool: number
+  /** By fresh water, away from the beach. */
+  bank: number
 }
 export function soilAt(t: Terrain, x: number, z: number): Soil {
   const c = t.coastal(x, z)
@@ -42,7 +44,39 @@ export function soilAt(t: Terrain, x: number, z: number): Soil {
     rock: clamp(smoothstep(0.75, 1.3, slope) + hill * smoothstep(-0.5, 0.3, patch) * 0.9),
     gold,
     cool: clamp(high * 0.95),
+    bank: smoothstep(bw + 0.5, bw + 4.5, c),
   }
+}
+
+/** Where leaves creep over the ground: place, size and soil (0 open, 1 birch, 2 high). Thickest in the middle of a patch. */
+export interface Creeper {
+  x: number
+  z: number
+  s: number
+  soil: 0 | 1 | 2
+}
+const crept = new WeakMap<Terrain, Creeper[]>()
+export function creepers(t: Terrain): Creeper[] {
+  const had = crept.get(t)
+  if (had) return had
+  const rng = mulberry(909)
+  const out: Creeper[] = []
+  const step = 0.74
+  for (let gx = -106; gx < 106; gx += step) for (let gz = -106; gz < 106; gz += step) {
+    const x = gx + (rng() - 0.5) * step
+    const z = gz + (rng() - 0.5) * step
+    const keep = rng()
+    const size = rng()
+    const patch = noise2(x * 0.17, z * 0.17, 141) * 0.75 + noise2(x * 0.6, z * 0.6, 142) * 0.32
+    if (patch < 0.24 || keep > 0.35 + (patch - 0.24) * 3) continue
+    const h = t.h(x, z)
+    if (h < 0.6 || t.slope(x, z) > 0.7 || t.trailAt(x, z) < 1.9) continue
+    const q = soilAt(t, x, z)
+    if (q.sand > 0.15 || q.rock > 0.35 || q.dirt > 0.2) continue
+    out.push({ x, z, s: (0.86 + size * 0.5) * (0.76 + Math.min(0.42, (patch - 0.24) * 1.4)), soil: q.gold > 0.5 ? 1 : q.cool > 0.5 ? 2 : 0 })
+  }
+  crept.set(t, out)
+  return out
 }
 
 const NOISE = `
@@ -69,7 +103,7 @@ export class Ground {
       hh[k] = THREE.DataUtils.toHalfFloat(terrain.heights[k])
       const q = soilAt(terrain, i - HALF, j - HALF)
       a.set([q.sand * 255, q.forest * 255, q.dirt * 255, q.rock * 255], k * 4)
-      b.set([q.gold * 255, q.cool * 255, clamp((terrain.heights[k] + 1) / 4) * 255, 255], k * 4)
+      b.set([q.gold * 255, q.cool * 255, clamp((terrain.heights[k] + 1) / 4) * 255, q.bank * 255], k * 4)
     }
     this.heightTex = new THREE.DataTexture(hh, N, N, THREE.RedFormat, THREE.HalfFloatType)
     this.heightTex.magFilter = this.heightTex.minFilter = THREE.LinearFilter
@@ -106,36 +140,50 @@ export class Ground {
           vec4 a = texture2D( uA, uv ), b = texture2D( uB, uv );
           float n1 = fb( w * 0.11 ), n2 = fb( w * 0.55 + 20.0 ), n3 = fb( w * 2.2 + 40.0 );
           float h = b.b * 4.0 - 1.0;
-          float tone = smoothstep( 0.35, 0.65, n1 * 0.6 + n2 * 0.4 );
-          vec3 grass = mix( hex( 0x74a04a ), hex( 0x93b856 ), tone );
-          grass = mix( grass, hex( 0xaac464 ), smoothstep( 0.6, 0.78, n2 ) * 0.65 );
-          vec3 gold = mix( hex( 0xa0a34e ), hex( 0xbdb65c ), tone );
-          gold = mix( gold, hex( 0xd0c273 ), smoothstep( 0.6, 0.78, n2 ) * 0.6 );
-          vec3 cool = mix( hex( 0x5f8d60 ), hex( 0x7aa471 ), tone );
-          cool = mix( cool, hex( 0x90b582 ), smoothstep( 0.6, 0.78, n2 ) * 0.5 );
+          float tone = smoothstep( 0.35, 0.65, n1 * 0.45 + n2 * 0.55 );
+          // Moss green grass with warm bare patches showing through.
+          float warm = smoothstep( 0.52, 0.64, fb( w * 0.24 + 60.0 ) * 0.62 + n2 * 0.26 + n3 * 0.12 );
+          vec3 grass = mix( hex( 0x5c6f34 ), hex( 0x7d9040 ), tone );
+          grass = mix( grass, hex( 0x9cab50 ), smoothstep( 0.55, 0.74, n2 * 0.7 + n3 * 0.3 ) * 0.7 );
+          grass = mix( grass, mix( hex( 0x7f6c40 ), hex( 0x9c8450 ), n3 ), warm * 0.72 );
+          vec3 gold = mix( hex( 0x7c7238 ), hex( 0x9f8c46 ), tone );
+          gold = mix( gold, hex( 0xc3a657 ), smoothstep( 0.55, 0.74, n2 * 0.7 + n3 * 0.3 ) * 0.65 );
+          gold = mix( gold, mix( hex( 0x7e5e3f ), hex( 0x9a744c ), n3 ), warm * 0.62 );
+          vec3 cool = mix( hex( 0x4c6044 ), hex( 0x6a7b54 ), tone );
+          cool = mix( cool, hex( 0x86935f ), smoothstep( 0.55, 0.74, n2 * 0.7 + n3 * 0.3 ) * 0.55 );
+          cool = mix( cool, mix( hex( 0x61555a ), hex( 0x7a6865 ), n3 ), warm * 0.62 );
           vec3 c = mix( grass, gold, cut( b.r, n2, 0.22 ) );
           c = mix( c, cool, cut( b.g, n2, 0.22 ) );
-          vec3 floorC = mix( hex( 0x5c7a3d ), hex( 0x6f7f45 ), n3 );
-          floorC = mix( floorC, hex( 0x8a7a4a ), smoothstep( 0.55, 0.75, n2 ) * 0.55 );
-          floorC = mix( floorC, hex( 0x4f7355 ), b.g * 0.6 );
-          c = mix( c, floorC, cut( a.g, n2, 0.16 ) * 0.85 );
-          vec3 rock = mix( hex( 0x9a978c ), hex( 0xb5b1a3 ), n2 );
-          rock = mix( rock, hex( 0x86857f ), smoothstep( 0.55, 0.7, n3 ) * 0.5 );
+          vec3 floorC = mix( hex( 0x4a5a30 ), hex( 0x646a38 ), n3 );
+          floorC = mix( floorC, hex( 0x755a40 ), smoothstep( 0.5, 0.72, n2 ) * 0.7 );
+          floorC = mix( floorC, hex( 0x485242 ), b.g * 0.5 );
+          c = mix( c, floorC, cut( a.g, n2, 0.16 ) * 0.88 );
+          vec3 rock = mix( hex( 0x837678 ), hex( 0xa3938a ), n2 );
+          rock = mix( rock, hex( 0x6c6474 ), smoothstep( 0.52, 0.7, n3 ) * 0.6 );
+          rock = mix( rock, hex( 0xc0ab98 ), smoothstep( 0.62, 0.8, n1 * 0.4 + n3 * 0.6 ) * 0.5 );
           c = mix( c, rock, cut( a.a, n2, 0.12 ) );
-          vec3 dirt = mix( hex( 0xa8926c ), hex( 0xc3ad84 ), n2 );
-          dirt = mix( dirt, hex( 0xd6c59c ), smoothstep( 0.6, 0.78, n3 ) * 0.65 );
-          dirt = mix( dirt, hex( 0x94805c ), smoothstep( 0.42, 0.3, n3 ) * 0.45 );
+          vec3 dirt = mix( hex( 0x8c6d50 ), hex( 0xad8962 ), n2 );
+          dirt = mix( dirt, hex( 0xc7a57a ), smoothstep( 0.58, 0.76, n3 ) * 0.65 );
+          dirt = mix( dirt, hex( 0x735848 ), smoothstep( 0.44, 0.3, n3 ) * 0.55 );
+          dirt = mix( dirt, mix( hex( 0x7d6d6c ), hex( 0x9c8a80 ), n3 ), b.g * 0.62 );
           float dm = cut( a.b, n3 * 0.6 + n2 * 0.4, 0.1 );
-          c = mix( c, c * vec3( 0.8, 0.82, 0.72 ), cut( a.b + 0.16, n3 * 0.6 + n2 * 0.4, 0.12 ) );
+          c = mix( c, c * vec3( 0.86, 0.76, 0.72 ), cut( a.b + 0.16, n3 * 0.6 + n2 * 0.4, 0.12 ) );
           c = mix( c, dirt, dm );
-          vec3 sand = mix( hex( 0xe9d3a0 ), hex( 0xf5e4bb ), tone );
-          sand = mix( sand, hex( 0xdcc08c ), smoothstep( 0.6, 0.74, n3 ) * 0.45 );
-          // Wet near the water, pale and rippled below it.
+          vec3 sand = mix( hex( 0xd8a070 ), hex( 0xeaba88 ), tone );
+          sand = mix( sand, hex( 0xc48a62 ), smoothstep( 0.56, 0.74, n3 * 0.6 + n1 * 0.4 ) * 0.6 );
+          sand = mix( sand, hex( 0xfad3a2 ), smoothstep( 0.62, 0.8, n2 ) * 0.5 );
+          // Wet near the water, dusky and rippled below it.
           float ripple = sin( ( w.y + w.x * 0.35 + n2 * 3.0 ) * 5.0 ) * 0.5 + 0.5;
-          sand = mix( sand, hex( 0xc9a878 ), smoothstep( 0.4, 0.05, h ) * 0.75 );
-          sand = mix( sand, mix( hex( 0xcfc094 ), hex( 0xe6dbb0 ), ripple * 0.6 ), smoothstep( 0.0, -0.3, h ) );
-          sand = mix( sand, hex( 0x7fa58c ), smoothstep( -0.5, -1.0, h ) * 0.6 );
-          c = mix( c, sand, cut( a.r, n3 * 0.5 + n2 * 0.5, 0.09 ) );
+          sand = mix( sand, hex( 0xa86e5c ), smoothstep( 0.4, 0.05, h ) * 0.75 );
+          sand = mix( sand, mix( hex( 0xa9809a ), hex( 0xc79aa2 ), ripple * 0.6 ), smoothstep( 0.0, -0.3, h ) );
+          sand = mix( sand, hex( 0x6a5a92 ), smoothstep( -0.5, -1.0, h ) * 0.7 );
+          // Around fresh water the bank is dark earth.
+          float inland = b.a;
+          vec3 bank = mix( hex( 0x6e5a48 ), hex( 0x8f7a5e ), n3 );
+          bank = mix( bank, hex( 0x5a4a4a ), smoothstep( 0.42, 0.05, h ) * 0.7 );
+          bank = mix( bank, hex( 0x57507a ), smoothstep( 0.0, -0.6, h ) * 0.8 );
+          sand = mix( sand, bank, inland * 0.92 );
+          c = mix( c, sand, cut( a.r - inland * 0.16, n3 * 0.5 + n2 * 0.5, 0.09 ) );
           gl_FragColor = vec4( c, 1.0 );
         }`,
     })
@@ -161,8 +209,8 @@ export class Ground {
       const x = Math.cos(g) * r
       const z = Math.sin(g) * r
       const dir = fbm(x * 0.03, z * 0.03, 9, 2) * 2.4 + (rng() - 0.5) * 0.9
-      inst.set([x, z, dir, 0.7 + rng() * 1.5], i * 4)
-      look.set([(rng() - 0.5) * 0.17, Math.floor(rng() * 4), 0.3 + rng() * 0.45, (rng() - 0.5) * 0.07], i * 4)
+      inst.set([x, z, dir, 0.8 + rng() * 1.9], i * 4)
+      look.set([(rng() - 0.5) * 0.26, Math.floor(rng() * 4), 0.35 + rng() * 0.5, (rng() - 0.5) * 0.09], i * 4)
     }
     geo.setAttribute('aAt', new THREE.InstancedBufferAttribute(inst, 4))
     geo.setAttribute('aLook', new THREE.InstancedBufferAttribute(look, 4))
@@ -193,6 +241,7 @@ export class Ground {
       else if (s) spots.push(n.x, n.z, (s + 0.85) * n.s, 0.4)
       else if (n.kind === 'bush' || n.kind === 'fiber') spots.push(n.x, n.z, 0.8, 0.26)
     }
+    for (const c of creepers(this.terrain)) spots.push(c.x, c.z, 0.95 * c.s, 0.2)
     // Feet of the cliffs.
     const t = this.terrain
     for (let j = 6; j < SIZE - 6; j += 1) for (let i = 6; i < SIZE - 6; i += 1) {
@@ -213,7 +262,7 @@ export class Ground {
       transparent: true, depthTest: false, depthWrite: false, blending: THREE.MultiplyBlending, premultipliedAlpha: true,
       vertexShader: `attribute vec4 aAt; varying vec2 vP; varying float vK;
         void main() { vP = position.xy * 2.0; vK = aAt.w; gl_Position = projectionMatrix * viewMatrix * vec4( position.xy * 2.0 * aAt.z + vec2( aAt.x, - aAt.y ), 0.0, 1.0 ); }`,
-      fragmentShader: 'varying vec2 vP; varying float vK; void main() { float k = vK * pow( smoothstep( 1.0, 0.0, length( vP ) ), 1.3 ); gl_FragColor = vec4( mix( vec3( 1.0 ), vec3( 0.32, 0.36, 0.42 ), k ), 1.0 ); }',
+      fragmentShader: 'varying vec2 vP; varying float vK; void main() { float k = vK * pow( smoothstep( 1.0, 0.0, length( vP ) ), 1.3 ); gl_FragColor = vec4( mix( vec3( 1.0 ), vec3( 0.36, 0.28, 0.44 ), k ), 1.0 ); }',
     }))
     shade.frustumCulled = false
 
@@ -269,8 +318,10 @@ export class Ground {
             float g3 = texture2D( uGrain, gw * 0.31 + 0.17 ).r;
             paint *= 1.0 + ( g1 - 0.5 ) * 0.2 + ( g3 - 0.5 ) * 0.14;
             float steep = smoothstep( 0.8, 0.55, normalize( cross( dFdx( vWorld ), dFdy( vWorld ) ) ).y );
-            paint = mix( paint, vec3( 0.52, 0.5, 0.46 ) * ( 0.8 + g3 * 0.4 ), steep * 0.85 );
+            paint = mix( paint, vec3( 0.55, 0.52, 0.55 ) * ( 0.8 + g3 * 0.4 ), steep * 0.9 );
             diffuseColor.rgb = pow( paint, vec3( 2.2 ) );`)
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            normal = normalize( mix( normal, normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) ), steep ) );`)
       },
     })
     const m = new THREE.Mesh(g, mat)
@@ -307,19 +358,20 @@ export class Water {
           float depth = uLevel - ground( p + warp * 0.35 );
           if ( depth < -0.02 ) discard;
           float inland = smoothstep( 80.0, 62.0, length( p ) );
-          vec3 shallow = vec3( 0.34, 0.80, 0.74 ), mid = vec3( 0.09, 0.56, 0.62 ), deep = vec3( 0.035, 0.30, 0.45 );
-          vec3 c = mix( shallow, mid, smoothstep( 0.1, 0.95, depth ) );
+          vec3 shallow = vec3( 0.36, 0.43, 0.76 ), mid = vec3( 0.085, 0.125, 0.39 ), deep = vec3( 0.030, 0.032, 0.125 );
+          vec3 c = mix( shallow, mid, smoothstep( 0.08, 0.9, depth ) );
           c = mix( c, deep, smoothstep( 0.9, 3.4, depth ) );
-          float a = mix( 0.36, 0.92, smoothstep( 0.0, 1.1, depth ) );
+          float a = mix( 0.38, 0.95, smoothstep( 0.0, 1.0, depth ) );
           // Broad patches of lighter water.
           float broad = texture2D( uCloud, p * 0.011 + t * vec2( 0.004, 0.002 ) ).r;
-          c *= 0.9 + broad * 0.24;
+          c = mix( c, vec3( 0.19, 0.17, 0.46 ), smoothstep( 0.5, 0.85, broad ) * 0.45 * smoothstep( 0.6, 1.6, depth ) );
+          c *= 0.86 + broad * 0.3;
           // Net of light: soft cells that open and close.
           vec2 q = p * 0.85 + warp * 1.3;
           float n1 = vn( q + t * 0.17 ), n2 = vn( q * 1.13 + 9.0 - t * 0.14 ), n3 = vn( q * 0.45 + 40.0 + t * 0.05 );
           float line = smoothstep( 0.10, 0.0, abs( n1 - n2 ) ) * smoothstep( 0.42, 0.72, n3 );
           line *= smoothstep( 0.1, 0.5, depth ) * mix( 1.0, 0.5, smoothstep( 1.0, 3.0, depth ) );
-          c += vec3( 0.40, 0.56, 0.52 ) * line * 0.2;
+          c += vec3( 0.50, 0.48, 0.78 ) * line * 0.2;
           a += line * 0.1;
           // Long strokes of darker water.
           c *= 1.0 - 0.13 * smoothstep( 0.52, 0.7, vn( p * vec2( 0.22, 0.6 ) + warp + t * 0.05 ) ) * smoothstep( 0.4, 1.2, depth );
@@ -329,15 +381,15 @@ export class Water {
           // Lace behind the lip.
           float lace = smoothstep( 0.4, 0.06, depth ) * smoothstep( 0.075, 0.02, abs( vn( p * 2.6 + warp * 2.0 + vec2( t * 0.16, 0.0 ) ) - 0.5 ) );
           float swell = mix( 1.0, 0.0, inland );
-          float ph = depth * 5.2 + t * 0.55 + ( fb( p * 0.13 ) - 0.5 ) * 5.0;
+          float ph = depth * 3.1 + t * 0.4 + ( fb( p * 0.13 ) - 0.5 ) * 4.0;
           float wave = fract( ph );
-          float roll = smoothstep( 0.7, 0.96, wave ) * smoothstep( 1.0, 0.985, wave ) * smoothstep( 1.25, 0.2, depth ) * smoothstep( 0.3, 0.52, n + 0.08 );
+          float roll = smoothstep( 0.8, 0.97, wave ) * smoothstep( 1.0, 0.985, wave ) * smoothstep( 1.2, 0.2, depth ) * smoothstep( 0.36, 0.56, n + 0.08 );
           float foam = max( max( lip * mix( 0.98, 0.5, inland ), lace * swell * 0.62 ), roll * swell );
-          c = mix( c, vec3( 0.97, 0.995, 0.98 ), foam );
+          c = mix( c, vec3( 0.93, 0.92, 1.0 ), foam );
           a = max( a, foam * 0.94 );
           // Glints.
           float g = vn( p * 3.1 + warp * 6.0 + t * 0.6 ) * vn( p * 5.7 - t * 0.45 );
-          c += vec3( 1.0, 0.95, 0.8 ) * smoothstep( 0.80, 0.93, g ) * 0.55 * smoothstep( 0.3, 1.0, depth );
+          c += vec3( 1.0, 0.84, 0.72 ) * smoothstep( 0.78, 0.93, g ) * 0.5 * smoothstep( 0.3, 1.0, depth );
           float cloud = 1.0 - 0.22 * smoothstep( 0.42, 0.66, texture2D( uCloud, p * 0.0062 + t * vec2( 0.0021, 0.0009 ) ).r );
           gl_FragColor = vec4( c * uLight * cloud, min( a, 1.0 ) );
           #include <tonemapping_fragment>

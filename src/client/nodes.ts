@@ -39,8 +39,8 @@ export class NodeView {
 
   /** Builds the models. Slow, so it reports how far along it is. */
   *build(): Generator<number> {
-    const tall = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, fx: true, hole: true, rim: 0.55 })
-    const small = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, fx: true, rim: 0.4 })
+    const tall = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, fx: true, hole: true, gloss: true, rim: 0.4 })
+    const small = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, fx: true, rim: 0.3 })
     const kinds = Object.keys(NODES) as NodeKind[]
     let done = 0
     for (const kind of kinds) {

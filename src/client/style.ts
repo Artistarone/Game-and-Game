@@ -33,23 +33,28 @@ export function markFloors(tiles: Iterable<string>) {
   t.needsUpdate = true
 }
 
-THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
-  'vec3 CustomToneMapping( vec3 color ) { return color; }',
-  `vec3 CustomToneMapping( vec3 color ) {
-    color *= toneMappingExposure;
+/** Colour grade: warm lights, violet darks, a firm middle and a soft shoulder. */
+export const TONE = `vec3 styleTone( vec3 color ) {
     float g = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
-    color = max( vec3( 0.0 ), mix( vec3( g ), color, 1.02 ) );
+    color = max( vec3( 0.0 ), mix( vec3( g ), color, 1.07 ) );
+    float low = 1.0 - smoothstep( 0.0, 0.16, g );
+    color = mix( color, color * vec3( 0.98, 0.86, 1.16 ) + vec3( 0.0030, 0.0012, 0.0064 ), low * 0.75 );
+    color *= mix( vec3( 1.0 ), vec3( 1.045, 1.0, 0.94 ), smoothstep( 0.12, 0.7, g ) );
     // Straight in the middle, a soft shoulder at the top.
     float p = max( color.r, max( color.g, color.b ) );
-    const float k = 0.72;
+    const float k = 0.7;
     if ( p > k ) {
       float d = 1.0 - k;
       float q = 1.0 - d * d / ( p + d - k );
       color *= q / p;
-      color = mix( color, vec3( q ), 1.0 - 1.0 / ( 0.12 * ( p - q ) + 1.0 ) );
+      color = mix( color, vec3( q ), 1.0 - 1.0 / ( 0.14 * ( p - q ) + 1.0 ) );
     }
     return color;
-  }`,
+  }`
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+  'vec3 CustomToneMapping( vec3 color ) { return color; }',
+  `${TONE}
+  vec3 CustomToneMapping( vec3 color ) { return styleTone( color * toneMappingExposure ); }`,
 )
 
 /** A tiling cloud of soft noise. */
@@ -88,6 +93,8 @@ export interface StyleOptions {
   clear?: boolean
   /** Opens up where it would hide the player. */
   hole?: boolean
+  /** Has polished and glowing parts where the model says so. */
+  gloss?: boolean
   rim?: number
   /** Extra uniforms and shader edits. */
   uniforms?: Record<string, THREE.IUniform>
@@ -108,7 +115,7 @@ float bayer4( vec2 p ) {
 }`
 
 export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}): T {
-  const flags = [o.sway && 'STYLE_SWAY', o.fx && 'STYLE_FX', o.hole && 'STYLE_HOLE', o.clear && 'STYLE_CLEAR'].filter(Boolean) as string[]
+  const flags = [o.sway && 'STYLE_SWAY', o.fx && 'STYLE_FX', o.hole && 'STYLE_HOLE', o.clear && 'STYLE_CLEAR', o.gloss && 'STYLE_GLOSS'].filter(Boolean) as string[]
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U, o.uniforms ?? {})
     const defs = flags.map((f) => `#define ${f}\n`).join('')
@@ -127,8 +134,15 @@ export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}):
         #ifdef STYLE_FX
           attribute vec3 aFx;
           varying vec3 vFx;
+        #endif
+        #ifdef STYLE_GLOSS
+          attribute vec2 aMat;
+          varying vec2 vMat;
         #endif`)
       .replace('#include <project_vertex>', `
+        #ifdef STYLE_GLOSS
+          vMat = aMat;
+        #endif
         vec4 styled = vec4( transformed, 1.0 );
         #ifdef USE_BATCHING
           styled = batchingMatrix * styled;
@@ -169,6 +183,9 @@ export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}):
         #ifdef STYLE_FX
           varying vec3 vFx;
         #endif
+        #ifdef STYLE_GLOSS
+          varying vec2 vMat;
+        #endif
         ${BAYER}`)
       .replace('void main() {', `void main() {
         float styleFade = 1.0;
@@ -185,13 +202,30 @@ export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}):
       .replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;', ''))
       .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin
         .replace('getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight );
-          directLight.color *= 1.0 - uCloudy * smoothstep( 0.42, 0.66, texture2D( uCloud, vWorld.xz * 0.0062 + uTime * vec2( 0.0021, 0.0009 ) ).r );`)
+          directLight.color *= 1.0 - uCloudy * smoothstep( 0.42, 0.66, texture2D( uCloud, vWorld.xz * 0.0062 + uTime * vec2( 0.0021, 0.0009 ) ).r );
+          // Light and shade part cleanly, which also hides the grain of the shadow map where light only grazes.
+          directLight.color *= mix( smoothstep( 0.03, 0.26, dot( geometryNormal, directLight.direction ) ), 1.0, vLeaf );`)
         .replace(SHADOW, `styleShadow( ${SHADOW} )`))
       .replace('void main() {', `float styleShadow( float v ) { return mix( v, 1.0, vLeaf * 0.62 ); }
       void main() {`)
       .replace('#include <opaque_fragment>', `
         float rimK = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 );
         outgoingLight += uRim * rimK * ${(o.rim ?? 0.5).toFixed(3)} * ( 0.35 + diffuseColor.rgb );
+        #ifdef STYLE_GLOSS
+          if ( vMat.x > 0.01 ) {
+            // Metal the way it is painted: pale sky above, a dark band, warm ground below, one clean highlight.
+            vec3 gV = normalize( vViewPosition );
+            float gUp = dot( reflect( - gV, normal ), normalize( ( viewMatrix * vec4( 0.0, 1.0, 0.0, 0.0 ) ).xyz ) );
+            vec3 gEnv = mix( uRim * 0.18, uRim * 2.3 + 0.16, smoothstep( 0.02, 0.62, gUp ) );
+            gEnv = mix( gEnv, directionalLights[ 0 ].color * vec3( 0.20, 0.15, 0.11 ), smoothstep( 0.0, -0.7, gUp ) );
+            vec3 gW = vec3( 0.33 );
+            float gLit = clamp( dot( reflectedLight.directDiffuse, gW ) / max( 1e-4, dot( directionalLights[ 0 ].color * diffuseColor.rgb * RECIPROCAL_PI, gW ) ), 0.0, 1.0 );
+            float gSpot = pow( max( dot( normal, normalize( directionalLights[ 0 ].direction + gV ) ), 0.0 ), mix( 9.0, 46.0, vMat.x ) );
+            outgoingLight = outgoingLight * ( 1.0 - 0.45 * vMat.x ) + diffuseColor.rgb * gEnv * vMat.x * 0.95;
+            outgoingLight += directionalLights[ 0 ].color * smoothstep( 0.22, 0.62, gSpot ) * smoothstep( 0.0, 0.3, gLit ) * vMat.x * 0.27 * ( 0.3 + 0.7 * diffuseColor.rgb );
+          }
+          outgoingLight += diffuseColor.rgb * vMat.y;
+        #endif
         #ifdef STYLE_FX
           outgoingLight = mix( outgoingLight, uGlowColor, vFx.y * ( 0.16 + 0.5 * rimK ) );
         #endif

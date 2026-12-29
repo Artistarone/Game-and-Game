@@ -4,11 +4,11 @@ import * as THREE from 'three'
 import { clamp, mulberry, noise2, polyDist, smoothstep, type Rng } from '../sim/rng.ts'
 import { HALF, LAKE, RIVER, RUINS, SIZE, STREAM, type Terrain } from '../sim/terrain.ts'
 import { RUIN_STONES } from '../sim/terrain.ts'
-import { C, Geo, lum, mix, type V3 } from './geo.ts'
-import { stonePaint, stonePoints } from './flora.ts'
+import { C, Geo, lum, mix, ramp, type V3 } from './geo.ts'
+import { boulder, fan, ivy, stonePaint, stonePoints } from './flora.ts'
 import { lambert, stylize, U } from './style.ts'
-import { soilAt, type Ground } from './ground.ts'
-import { bindweed, litter, rosette, seaweed, twigs, wreck } from './beach.ts'
+import { creepers, soilAt, type Ground } from './ground.ts'
+import { bindweed, litter, seaweed, twigs, wreck } from './beach.ts'
 
 const span = (r: Rng, a: number, b: number) => a + (b - a) * r()
 const _m = new THREE.Matrix4()
@@ -128,8 +128,8 @@ export class Decor {
           .replace('#include <color_vertex>', `#include <color_vertex>
             vec4 root = instanceMatrix[ 3 ];
             vec3 under = pow( textureLod( uPaint, vec2( root.x, - root.z ) / ${SIZE.toFixed(1)} + 0.5, 1.6 ).rgb, vec3( 2.2 ) );
-            vec3 tip = under * ( 1.24 + color.g * 0.24 ) + vec3( 0.045, 0.05, 0.004 );
-            vColor.rgb = mix( under * 0.86, tip, color.r );`)
+            vec3 tip = under * ( 1.3 + color.g * 0.5 ) + vec3( 0.095, 0.082, 0.01 );
+            vColor.rgb = mix( under * vec3( 0.7, 0.72, 0.74 ), tip, color.r * color.r * 0.6 + color.r * 0.4 );`)
           .replace('styled = modelMatrix * styled;', `styled = modelMatrix * styled;
             vec2 off = styled.xz - uFeet.xy;
             float near = smoothstep( 0.75, 0.0, length( off ) );
@@ -137,14 +137,14 @@ export class Decor {
             styled.y -= near * aSway * 0.45;`)
       },
     })
-    const short = this.bunch(tuft(8, 0.1, 0.23, 0.031, 0.2, 0.7), mat, false)
-    const tall = this.bunch(tuft(10, 0.2, 0.42, 0.036, 0.17, 0.6), mat, false)
-    const daisies = [[C(0xffffff), C(0xf6c945)], [C(0xffe9a8), C(0xe08a3c)], [C(0xf3c6e0), C(0xf6dc7a)]].map(([petal, eye]) => this.bunch(this.daisy(petal, eye), stylize(lambert({ side: THREE.DoubleSide }), { sway: true, clear: true, rim: 0 }), false))
+    const short = this.bunch(tuft(7, 0.12, 0.27, 0.042, 0.22, 0.75), mat, false)
+    const tall = this.bunch(tuft(9, 0.26, 0.54, 0.05, 0.19, 0.7), mat, false)
+    const daisies = [[C(0xfff2ea), C(0xe8a83a)], [C(0xffd98a), C(0xb8622e)], [C(0xd9a8dc), C(0xf6d07a)]].map(([petal, eye]) => this.bunch(this.daisy(petal, eye), stylize(lambert({ side: THREE.DoubleSide }), { sway: true, clear: true, rim: 0 }), false))
     const gravel = [0, 1].map((v) => {
       const g = new Geo()
       for (let i = 0; i < 4; i++) {
         const s = span(rng, 0.04, 0.095)
-        g.hull(stonePoints(rng, [s, s * 0.6, s * 0.9], 9, 0.85).map((p) => [p[0] + Math.cos(i * 1.7 + v) * 0.22 * (i ? 1 : 0), p[1] + s * 0.3, p[2] + Math.sin(i * 1.7 + v) * 0.2 * (i ? 1 : 0)]), stonePaint(i % 2 ? 0xb9ae98 : 0xa39c8e))
+        g.hull(stonePoints(rng, [s, s * 0.6, s * 0.9], 9, 0.85).map((p) => [p[0] + Math.cos(i * 1.7 + v) * 0.22 * (i ? 1 : 0), p[1] + s * 0.3, p[2] + Math.sin(i * 1.7 + v) * 0.2 * (i ? 1 : 0)]), stonePaint(i % 2 ? 0xa89a90 : 0x8c8290))
       }
       return this.bunch(g, stylize(lambert(), { clear: true, rim: 0.2 }))
     })
@@ -192,20 +192,36 @@ export class Decor {
 
   private cliffs(t: Terrain) {
     const rng = this.rng
-    const mat = stylize(lambert(), { hole: true, rim: 0.25 })
+    const mat = stylize(lambert(), { hole: true, rim: 0.2 })
     const blocks: Bunch[] = []
-    for (let v = 0; v < 5; v++) {
+    for (let v = 0; v < 6; v++) {
       const g = new Geo()
-      const paint = stonePaint(v % 2 ? 0xa79f90 : 0x9c988e, 0.24, v)
-      const strata = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => {
-        const c = paint(x, y, z, nx, ny, nz)
-        const band = noise2(1.5, y * 5 + x * 0.5, v) * 0.1
-        return lum(c, 0.74 + clamp(y) * 0.32 + band)
+      const base = C([0x939096, 0x878699, 0x9f9894][v % 3])
+      const lit = mix(base, C(0xffe2be), 0.46)
+      const deep = C(0x46394e)
+      const rockface = (_x: number, y: number, _z: number, nx: number, ny: number, nz: number) => {
+        // Light spills over the edge, dusk gathers at the foot.
+        const side = mix(deep, base, 0.34 + clamp(y) * 0.5 + nx * 0.14 + nz * 0.1)
+        return ny > 0.35 ? mix(side, lit, (ny - 0.35) * 1.9) : ny < -0.1 ? mix(side, deep, 0.5) : side
       }
-      // A big slab with ledges, one unit high.
-      g.hull(stonePoints(rng, [1.02, 0.62, 0.72], 22, 0.7).map((p) => [p[0], p[1] + 0.45, p[2] - 0.12]), strata)
-      g.hull(stonePoints(rng, [0.55, 0.42, 0.42], 14, 0.74).map((p) => [p[0] - 0.55 + v * 0.24, p[1] + 0.24, p[2] + 0.42]), strata)
-      g.hull(stonePoints(rng, [0.4, 0.22, 0.36], 12, 0.78).map((p) => [p[0] + 0.5 - v * 0.2, p[1] + 0.08, p[2] + 0.62]), strata)
+      // Upright buttresses with sharp ribs, one unit high, the tallest in the middle.
+      const rib = (cx: number, cz: number, w: number, d: number, h: number, n: number) => {
+        const pts: V3[] = []
+        const turn = rng() * 6
+        const lean = (rng() - 0.5) * 0.16
+        for (let i = 0; i < n; i++) {
+          const a = turn + ((i + (rng() - 0.5) * 0.55) / n) * 6.283
+          const k = span(rng, 0.84, 1.16)
+          const [x, z] = [Math.cos(a) * w * k, Math.sin(a) * d * k]
+          const top = h * span(rng, 0.9, 1.02)
+          pts.push([cx + x * 1.12, -0.1, cz + z * 1.12], [cx + x * 0.98, h * span(rng, 0.42, 0.6), cz + z * 0.98], [cx + x * 0.82 + lean, top * 0.93, cz + z * 0.82], [cx + x * 0.6 + lean, top, cz + z * 0.6])
+        }
+        g.hull(pts, rockface)
+      }
+      rib(0, -0.1, span(rng, 0.88, 1.1), 0.72, 1, 7)
+      rib(-0.62 + (v % 3) * 0.12, 0.24, span(rng, 0.42, 0.6), 0.46, span(rng, 0.56, 0.8), 6)
+      rib(0.64 - (v % 2) * 0.16, 0.3, span(rng, 0.36, 0.52), 0.42, span(rng, 0.34, 0.62), 6)
+      if (v % 2) rib(0.1, 0.62, 0.34, 0.3, span(rng, 0.16, 0.3), 5)
       blocks.push(this.bunch(g, mat))
     }
     const taken: V3[] = []
@@ -217,7 +233,7 @@ export class Decor {
     }
     cells.sort(() => rng() - 0.5)
     for (const [x, , z] of cells) {
-      if (taken.some((p) => Math.hypot(p[0] - x, p[2] - z) < 1.28)) continue
+      if (taken.some((p) => Math.hypot(p[0] - x, p[2] - z) < 1.5)) continue
       // Water comes down here.
       if (Math.abs(x - LAKE.x) < 1.3 && Math.abs(z + 17.5) < 2.4) continue
       const gx = t.h(x + 0.8, z) - t.h(x - 0.8, z)
@@ -232,12 +248,12 @@ export class Decor {
       taken.push([x, 0, z])
       const b = blocks[Math.floor(rng() * blocks.length)]
       const y0 = Math.min(lo, t.h(x + ox * 2, z + oz * 2)) - 0.25
-      this.put(b, x, z, place(x + ox * 0.12, y0, z + oz * 0.12, Math.atan2(ox, oz) + (rng() - 0.5) * 0.5, span(rng, 1.05, 1.35), (H + 0.25) * span(rng, 0.94, 1.03), span(rng, 0.95, 1.15)))
+      this.put(b, x, z, place(x + ox * 0.12, y0, z + oz * 0.12, Math.atan2(ox, oz) + (rng() - 0.5) * 0.6, span(rng, 1.2, 1.7), (H + 0.25) * span(rng, 0.95, 1.12), span(rng, 1.05, 1.35)))
     }
     // Loose stones at the feet.
     const small = [0, 1, 2].map((v) => {
       const g = new Geo()
-      g.hull(stonePoints(rng, [0.5, 0.36, 0.44], 14, 0.78).map((p) => [p[0], p[1] + 0.14, p[2]]), stonePaint(0xa7a196, 0.3, v + 9))
+      g.hull(boulder(rng, 0.52, 0.62, 0.46, 5 + v), stonePaint([0x9c8f8c, 0x8d8492, 0xa79a8e][v], 0.26, v + 9))
       return this.bunch(g, mat)
     })
     for (const [x, , z] of taken) for (let k = 0; k < 2; k++) {
@@ -278,13 +294,13 @@ export class Decor {
         const w = 0.026
         const x = Math.cos(a) * d
         const z = Math.sin(a) * d
-        const c = mix(C(0x6f9a4a), C(0xb4cc6c), rng())
+        const c = mix(C(0x6b8040), C(0xc2bd62), rng())
         const n: V3 = [Math.cos(a) * 0.3, 0.9, Math.sin(a) * 0.3]
         g.leaf([[x - w, -0.3, z], [x + w, -0.3, z], [x + Math.cos(a) * l * 0.4 + w * 0.8, h * 0.6, z + Math.sin(a) * l * 0.4], [x + Math.cos(a) * l * 0.4 - w * 0.8, h * 0.6, z + Math.sin(a) * l * 0.4]], n, lum(c, 0.72))
         g.leaf([[x + Math.cos(a) * l * 0.4 - w * 0.8, h * 0.6, z + Math.sin(a) * l * 0.4], [x + Math.cos(a) * l * 0.4 + w * 0.8, h * 0.6, z + Math.sin(a) * l * 0.4], [x + Math.cos(a) * l, h, z + Math.sin(a) * l]], n, c)
         if (i % 4 === 0) {
-          g.loft([{ p: [x, -0.2, z], r: 0.013 }, { p: [x * 1.2, h * 1.12, z * 1.2], r: 0.011 }], 3, C(0x9aa85a), { along: true })
-          g.blob([x * 1.2, h * 1.16, z * 1.2], [0.045, 0.14, 0.045], C(0x8a5a38), { detail: 1 })
+          g.loft([{ p: [x, -0.2, z], r: 0.013 }, { p: [x * 1.2, h * 1.12, z * 1.2], r: 0.011 }], 3, C(0x9a9850), { along: true })
+          g.blob([x * 1.2, h * 1.16, z * 1.2], [0.05, 0.15, 0.05], C(0x7a4a38), { detail: 1 })
         }
       }
       return this.bunch(g, sway)
@@ -292,7 +308,7 @@ export class Decor {
     // Lily pads.
     const lily = new Geo()
     for (const [x, z, s] of [[0, 0, 1], [0.62, 0.2, 0.7], [-0.3, 0.58, 0.55]] as V3[]) {
-      const c = C(0x5f9d58)
+      const c = C(0x6f8f4a)
       const pts: V3[] = []
       for (let i = 0; i <= 11; i++) {
         const a = 0.35 + (i / 11) * 5.6
@@ -336,30 +352,16 @@ export class Decor {
     const shells = this.bunch(shell, hard)
     const stars = this.bunch(star, hard)
     // Ferns and fallen leaves under the trees.
-    const fern = new Geo()
-    fern.bend = (_x, y) => y * 0.12
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * 6.28 + rng() * 0.4
-      const L = span(rng, 0.4, 0.62)
-      const ca = Math.cos(a)
-      const sa = Math.sin(a)
-      const sp = (u: number): V3 => [ca * L * u, 0.34 * Math.sin(u * 2.3) + 0.02, sa * L * u]
-      for (let k = 0; k < 5; k++) {
-        const p0 = sp(k / 5)
-        const p1 = sp((k + 1) / 5)
-        const w = 0.13 * (1 - k / 5.6)
-        const c = mix(C(0x4c8a45), C(0x9cc765), k / 5)
-        for (const s of [1, -1]) fern.leaf([p0, [p1[0] - sa * w * s, p1[1] - 0.035, p1[2] + ca * w * s], p1], [0, 1, 0], s > 0 ? c : lum(c, 0.85))
-      }
-    }
-    const ferns = this.bunch(fern, sway)
+    const ferns = [21, 22].map((v) => this.bunch(fan(v), sway))
     for (let i = 0; i < 9000; i++) {
       const x = span(rng, -106, 106)
       const z = span(rng, -106, 106)
       const h = t.h(x, z)
       const b = t.biome(x, z)
       if (b === 'beach' && h > 0.05 && h < 0.7 && rng() < 0.09) this.put(rng() < 0.7 ? shells : stars, x, z, place(x, h, z, rng() * 6.28, span(rng, 0.7, 1.3)))
-      if ((b === 'oak' || b === 'pine') && t.trailAt(x, z) > 2 && noise2(x * 0.12, z * 0.12, 81) > 0.05 && rng() < 0.42 && t.slope(x, z) < 0.6) this.put(ferns, x, z, place(x, h, z, rng() * 6.28, span(rng, 0.8, 1.5)))
+      if ((b === 'oak' || b === 'pine') && t.trailAt(x, z) > 2 && noise2(x * 0.12, z * 0.12, 81) > 0.05 && rng() < 0.36 && t.slope(x, z) < 0.6) this.put(ferns[i % 2], x, z, place(x, h, z, rng() * 6.28, span(rng, 0.6, 1.05)))
+      // Broad fronds where the sand gives way to grass.
+      if (b === 'beach' && h > 0.75 && noise2(x * 0.15, z * 0.15, 82) > 0.12 && rng() < 0.3 && t.trailAt(x, z) > 1.6) this.put(ferns[i % 2], x, z, place(x, h, z, rng() * 6.28, span(rng, 0.8, 1.3)))
     }
   }
 
@@ -368,13 +370,18 @@ export class Decor {
     const rng = mulberry(808)
     const leaf = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, clear: true, rim: 0.1 })
     const flat = stylize(lambert({ side: THREE.DoubleSide }), { clear: true, rim: 0.1 })
-    const weeds = [rosette(1, 0x5f9444, 0x8db855), rosette(2, 0x4f8a4c, 0x7fae5e), rosette(3, 0x86a34a, 0xb0c264)].map((g) => this.bunch(g, leaf, false))
+    // Broad lobed leaves in thick patches: green in the open, rust under the birches, dusky up high.
+    const cover = [[ivy(31), ivy(32)], [ivy(33, 0xd6a552, 0xa67c42, 0x644f3a), ivy(34, 0xc6b558, 0x928d44, 0x565b38)], [ivy(35, 0x8fa468, 0x5a7850, 0x364f44), ivy(36, 0x96a35c, 0x647c48, 0x3a523c)]].map((l) => l.map((g) => this.bunch(g, leaf, false)))
     const vines = [bindweed(4), bindweed(5)].map((g) => this.bunch(g, leaf, false))
     const wrack = [seaweed(6), seaweed(7)].map((g) => this.bunch(g, flat, false))
     const sticks = [twigs(8), twigs(9)].map((g) => this.bunch(g, stylize(lambert(), { clear: true, rim: 0.2 })))
     const gold = this.bunch(litter(10, [0xe3b83f, 0xd19a35, 0xb8bf4e]), flat, false)
     const brown = this.bunch(litter(11, [0x9a7440, 0xb58a4a, 0x7f8a45]), flat, false)
     const needles = this.bunch(litter(12, [0x8a6a44, 0x6f7f4c, 0xa07c50]), flat, false)
+    for (const [i, c] of creepers(t).entries()) {
+      if (amount < 1 && (i * 0.618) % 1 > amount) continue
+      this.put(cover[c.soil][i % 2], c.x, c.z, place(c.x, t.h(c.x, c.z), c.z, rng() * 6.283, c.s))
+    }
     for (let i = 0; i < 30000 * amount; i++) {
       const x = span(rng, -106, 106)
       const z = span(rng, -106, 106)
@@ -392,9 +399,6 @@ export class Decor {
         continue
       }
       if (t.trailAt(x, z) < 1.7) continue
-      if (b === 'meadow' || b === 'birch') {
-        if (noise2(x * 0.1, z * 0.1, 123) > 0 && roll < 0.36) this.put(weeds[i % 3], x, z, place(x, h, z, turn, span(rng, 0.8, 1.5)))
-      }
       if (b === 'birch' && roll > 0.6) this.put(gold, x, z, place(x, h, z, turn, span(rng, 0.8, 1.3)))
       if (b === 'oak' && roll > 0.55) this.put(brown, x, z, place(x, h, z, turn, span(rng, 0.8, 1.3)))
       if (b === 'pine' && roll > 0.7) this.put(needles, x, z, place(x, h, z, turn, span(rng, 0.8, 1.3)))
@@ -448,12 +452,12 @@ export class Decor {
           vec2 q = vec2( vUv.x * mix( 0.16, 0.42, fall ), vUv.y * mix( 0.09, 0.05, fall ) - uTime * sp * 0.09 );
           float a = texture2D( uCloud, q ).r, b = texture2D( uCloud, q * vec2( 2.3, 1.7 ) + 0.37 ).r;
           float s = a * 0.6 + b * 0.4;
-          vec3 c = mix( vec3( 0.16, 0.62, 0.66 ), vec3( 0.42, 0.84, 0.82 ), s );
+          vec3 c = mix( vec3( 0.26, 0.29, 0.62 ), vec3( 0.56, 0.60, 0.90 ), s );
           float foam = smoothstep( mix( 0.62, 0.44, fall ), mix( 0.7, 0.6, fall ), s ) + smoothstep( 1.4, 0.0, vW.y ) * fall * 0.7;
-          c = mix( c, vec3( 0.95, 1.0, 0.99 ), clamp( foam, 0.0, 1.0 ) );
+          c = mix( c, vec3( 0.90, 0.92, 1.0 ), clamp( foam, 0.0, 1.0 ) );
           float edge = smoothstep( 1.0, 0.72, abs( vUv.x ) + ( s - 0.5 ) * 0.3 );
           float e2 = smoothstep( 0.62, 0.95, abs( vUv.x ) + ( b - 0.5 ) * 0.5 );
-          c = mix( c, vec3( 0.95, 1.0, 0.99 ), e2 * 0.7 );
+          c = mix( c, vec3( 0.90, 0.92, 1.0 ), e2 * 0.7 );
           gl_FragColor = vec4( c * uLight, edge * mix( 0.72, 0.95, fall ) );
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
@@ -469,7 +473,7 @@ export class Decor {
     const rng = mulberry(99)
     const y = t.h(RUINS.x, RUINS.z)
     const g = new Geo()
-    const pale = stonePaint(0xb9b2a2, 0.32, 5)
+    const pale = stonePaint(0xaa9d9a, 0.32, 5)
     const slab = (w: number, h: number, d: number) => {
       const p: V3[] = []
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const [k, yy] of [[1, -0.3], [1.02, h * 0.3], [0.9, h * 0.8], [0.72, h]] as const) p.push([sx * w * 0.5 * k * span(rng, 0.9, 1.05), yy * span(rng, 0.96, 1.03), sz * d * 0.5 * k * span(rng, 0.88, 1.08)])
@@ -498,14 +502,14 @@ export class Decor {
         const a0 = (i / n) * 6.283 + 0.02
         const a1 = ((i + 1) / n) * 6.283 - 0.02
         const h = 0.2 - ring * 0.045 + rng() * 0.03
-        const c = lum(C(0xbdb6a6), 0.9 + rng() * 0.16)
+        const c = lum(C(0xb3a59c), 0.86 + rng() * 0.2)
         const steps = ring === 0 ? 14 : 3
         const pts: V3[] = []
         for (let k = 0; k <= steps; k++) {
           const a = a0 + ((a1 - a0) * k) / steps
           for (const r of r0 ? [r0, r1] : [r1]) pts.push([Math.cos(a) * r, h, Math.sin(a) * r], [Math.cos(a) * r * 1.01, -0.2, Math.sin(a) * r * 1.01])
         }
-        g.hull(pts, (_x, _y, _z, _nx, ny) => (ny > 0.5 ? c : lum(c, 0.72)))
+        g.hull(pts, (_x, _y, _z, _nx, ny) => (ny > 0.5 ? c : ramp(c, 0.22)))
       }
     }
     const m = new THREE.Mesh(g.build(), stylize(lambert(), { hole: true, rim: 0.35 }))

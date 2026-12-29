@@ -36,6 +36,10 @@ export interface Animal {
   kz: number
   /** Colour variation. */
   tint: number
+  /** 0 to 1, how much it has got used to people who feed it. */
+  trust?: number
+  /** Whoever won it over. It carries that person. */
+  owner?: string | null
 }
 
 export interface Keeper {
@@ -73,7 +77,7 @@ function haunt(w: World, sp: Species, away: number): [number, number] | null {
 }
 
 export function populateAnimals(w: World) {
-  for (const [sp, n] of [['rabbit', 13], ['deer', 7], ['boar', 5], ['wolf', 4]] as [Species, number][]) {
+  for (const [sp, n] of [['rabbit', 13], ['deer', 7], ['boar', 5], ['wolf', 4], ['moose', 3]] as [Species, number][]) {
     for (let i = 0; i < n; i++) {
       const at = haunt(w, sp, 0)
       if (at) w.animals.push(make(w, sp, at[0], at[1]))
@@ -164,7 +168,7 @@ export function hurtAnimal(w: World, a: Animal, dmg: number, by: Player) {
   a.hp -= n
   a.hurt = 1
   const d = Math.hypot(a.x - by.x, a.z - by.z) || 1
-  const push = a.sp === 'boar' ? 2.2 : 4
+  const push = a.sp === 'moose' ? 1 : a.sp === 'boar' ? 2.2 : 4
   a.kx = ((a.x - by.x) / d) * push
   a.kz = ((a.z - by.z) / d) * push
   w.emit({ t: 'hurt', who: 'animal', id: a.id, n, x: a.x, z: a.z })
@@ -181,6 +185,7 @@ export function hurtAnimal(w: World, a: Animal, dmg: number, by: Player) {
     return
   }
   w.emit({ t: 'cry', sp: a.sp, x: a.x, z: a.z, mood: 'hurt' })
+  a.trust = 0
   if (SPECIES[a.sp].dmg && a.age > 0.7) {
     a.foe = by.id
     a.angry = 14
@@ -210,7 +215,8 @@ export function tickAnimals(w: World, dt: number) {
       a.kx *= Math.exp(-9 * dt)
       a.kz *= Math.exp(-9 * dt)
     }
-    if (a.sp === 'rabbit' || a.sp === 'deer') tickPrey(w, a, dt)
+    if (a.owner) tickTame(w, a, dt)
+    else if (a.sp === 'rabbit' || a.sp === 'deer') tickPrey(w, a, dt)
     else tickBeast(w, a, dt)
   }
   // The balance of the island, looked at a few times a day.
@@ -224,7 +230,7 @@ export function tickAnimals(w: World, dt: number) {
 export function balance(w: World) {
   for (const sp of Object.keys(SPECIES) as Species[]) {
     const d = SPECIES[sp]
-    const all = w.animals.filter((a) => a.sp === sp)
+    const all = w.animals.filter((a) => a.sp === sp && !a.owner)
     if (all.length < d.floor) {
       const at = haunt(w, sp, 34)
       if (at) w.animals.push(make(w, sp, at[0], at[1]))
@@ -286,6 +292,43 @@ function tickPrey(w: World, a: Animal, dt: number) {
         else wander(w, a, a.sp === 'rabbit' ? 7 : 11)
       }
   }
+}
+
+/** One that has been won over keeps close to its person and grazes when they stay. */
+function tickTame(w: World, a: Animal, dt: number) {
+  const p = w.players.find((q) => q.id === a.owner)
+  const d = p && !p.dead ? Math.hypot(p.x - a.x, p.z - a.z) : 999
+  const far = a.st === 'chase' ? 4.5 : 10
+  if (p && d > far && d < 90) {
+    if (a.st !== 'chase') set(a, 'chase', 0)
+    const v = d > 16 ? SPECIES[a.sp].speed * 1.15 : 3.2
+    if (a.stuck > 0.6 || a.t > 0) {
+      // Around whatever is in the way.
+      if (a.t <= 0) {
+        const way = w.route('beast', a.x, a.z, p.x, p.z, 3)
+        const next = way[Math.min(2, way.length - 1)] ?? [p.x, p.z]
+        a.tx = next[0]
+        a.tz = next[1]
+        a.t = 1.6
+        a.stuck = 0
+      }
+      head(w, a, a.tx, a.tz, v, dt, 0.8)
+    } else head(w, a, p.x, p.z, v, dt, 3)
+    return
+  }
+  if (a.st === 'chase') set(a, 'idle', range(w.rng, 0.6, 1.6))
+  if (a.st === 'walk') {
+    if (head(w, a, a.tx, a.tz, 1.3, dt) || a.t <= 0 || a.stuck > 0.8) {
+      a.stuck = 0
+      set(a, 'graze', range(w.rng, 4, 9))
+    }
+    return
+  }
+  a.speed = 0
+  if (a.t > 0) return
+  if (a.st === 'idle' && w.rng() < 0.45) set(a, w.night ? 'rest' : 'graze', range(w.rng, 5, 11))
+  else if (w.rng() < 0.4) wander(w, a, 4)
+  else set(a, 'idle', range(w.rng, 2, 5))
 }
 
 function tickBeast(w: World, a: Animal, dt: number) {

@@ -3,44 +3,136 @@
 import * as THREE from 'three'
 import { mulberry } from '../sim/rng.ts'
 import { ITEMS, item, type ItemId, type Stack } from '../sim/data.ts'
-import { C, Geo, curve, lum, mix, type V3 } from './geo.ts'
+import { crest } from './gear.ts'
+import { C, Geo, curve, lum, mix, ramp, type V3 } from './geo.ts'
 
 const WOODS: Partial<Record<ItemId, number>> = { branch: 0x8f6a48, birch: 0xeadcbc, oak: 0x9c6335, pine: 0xc4824e, palm: 0xbfa170 }
 export const woodColor = (id: ItemId) => C(WOODS[id] ?? ITEMS[id].color)
 const CORD = C(0xcfc27c)
 
-/** A handle along +z, held near the origin. */
-function handle(g: Geo, id: ItemId, from: number, to: number, r = 0.019) {
-  const c = woodColor(id)
-  const bark = id === 'birch' ? C(0xf4efe2) : lum(c, 0.92)
-  const n = 7
-  const rng = mulberry(id.length * 7 + 3)
-  const wob = id === 'branch' ? 0.012 : 0.004
-  g.loft(
-    Array.from({ length: n }, (_, i) => {
-      const t = i / (n - 1)
-      return { p: [(rng() - 0.5) * wob * 2, (rng() - 0.5) * wob * 2, from + (to - from) * t] as V3, r: r * (1.12 - 0.18 * t), c: i % 2 ? bark : lum(c, 1.05) }
-    }), 7, c, { along: true })
-  if (id === 'birch') for (let i = 0; i < 4; i++) g.move(0, r * 0.9, from + (to - from) * (0.3 + i * 0.14), () => g.box(0.012, 0.012, 0.02, C(0x4a4038), 0.003, true))
+/** How a blade of each material takes the light. */
+const FINISH: Partial<Record<ItemId, { body: number; edge: number; shine: number; glow: number }>> = {
+  stone: { body: 0x7d7a8c, edge: 0xc4bdc4, shine: 0, glow: 0 },
+  flint: { body: 0x4d4b60, edge: 0xa9a3b8, shine: 0.25, glow: 0 },
+  obsidian: { body: 0x2b2140, edge: 0x8a72c4, shine: 0.95, glow: 0 },
+  bone: { body: 0xcdb994, edge: 0xf6ecd8, shine: 0, glow: 0 },
+  copper: { body: 0xb8683c, edge: 0xffc991, shine: 0.85, glow: 0 },
+  iron: { body: 0x5c5a86, edge: 0xd8cfe4, shine: 0.9, glow: 0 },
+  crystal: { body: 0x1f9fe0, edge: 0xb8f6ff, shine: 0.2, glow: 1.35 },
 }
-function wrap(g: Geo, z: number, r: number, n = 4, step = 0.016) {
-  for (let i = 0; i < n; i++) g.loft([{ p: [0, 0, z + i * step - 0.007], r: r * 0.92 }, { p: [0, 0, z + i * step], r }, { p: [0, 0, z + i * step + 0.007], r: r * 0.92 }], 8, i % 2 ? CORD : lum(CORD, 0.82), { along: true })
+const finishOf = (id: ItemId) => {
+  const f = FINISH[id]
+  const base = C(item(id).color)
+  return f ? { body: C(f.body), edge: C(f.edge), shine: f.shine, glow: f.glow } : { body: base, edge: mix(base, C(0xffffff), 0.4), shine: 0, glow: 0 }
+}
+const GOLD = C(0xd9a24c)
+const HIDE = C(0x6b3a30)
+
+/** A handle along +z, held near the origin. Six-sided, a little thicker towards the head. */
+function handle(g: Geo, id: ItemId, from: number, to: number, r = 0.021) {
+  const c = id === 'birch' ? C(0xe9dcc4) : mix(woodColor(id), C(0x5a3040), 0.22)
+  const rng = mulberry(id.length * 7 + 3)
+  const wob = id === 'branch' ? 0.013 : 0.004
+  const n = 6
+  g.loft(Array.from({ length: n }, (_, i) => {
+    const t = i / (n - 1)
+    return { p: [(rng() - 0.5) * wob * 2, (rng() - 0.5) * wob * 2, from + (to - from) * t] as V3, r: r * (0.96 + 0.16 * t), c: ramp(c, 0.42 + (i % 2) * 0.14) }
+  }), 6, c, { along: true, flat: true })
+  g.move(0, 0, from - 0.004, () => g.blob([0, 0, 0], [r * 1.35, r * 1.35, r * 1.1], ramp(c, 0.36), { detail: 0, flat: true }))
+}
+/** Leather or cord wound round, as one thick faceted sleeve with grooves. */
+function wrap(g: Geo, z0: number, z1: number, r: number, c: THREE.Color, n = 5) {
+  const rows: V3[][] = []
+  for (let i = 0; i < n; i++) for (const [t, q] of [[0.04, 0.9], [0.18, 1.04], [0.82, 1.04], [0.96, 0.9]]) {
+    const z = z0 + ((i + t) / n) * (z1 - z0)
+    rows.push(Array.from({ length: 7 }, (_, k) => [Math.cos((k / 7) * Math.PI * 2) * r * q, Math.sin((k / 7) * Math.PI * 2) * r * q, z + Math.cos((k / 7) * Math.PI * 2) * 0.006]))
+  }
+  g.grid(rows, (x: number, y: number, _z: number, _nx: number, ny: number) => ramp(c, 0.5 + ny * 0.26 + (x + y) * 0.5), { loop: true, cap: [true, true] })
+}
+/** A band of metal around the handle. */
+function ferrule(g: Geo, z0: number, z1: number, r: number, c: THREE.Color, sides = 6) {
+  const ring = (z: number, q: number): V3[] => Array.from({ length: sides }, (_, k) => [Math.cos((k / sides) * Math.PI * 2) * r * q, Math.sin((k / sides) * Math.PI * 2) * r * q, z])
+  g.finish(0.8, 0, () => g.grid([ring(z0, 0.86), ring(z0 + 0.004, 1), ring(z1 - 0.004, 1), ring(z1, 0.86)], (_x, _y, _z, _nx, ny) => ramp(c, 0.52 + ny * 0.28), { loop: true, cap: [true, true] }))
 }
 
-/** A chipped, faceted blade. */
-function blade(g: Geo, id: ItemId, pts: V3[], seed = 4) {
-  const base = C(item(id).color)
-  const metal = id === 'copper'
-  const edge = mix(base, C(0xffffff), metal ? 0.5 : id === 'obsidian' ? 0.42 : 0.34)
-  const rng = mulberry(seed)
-  const spread = pts.map(([x, y, z]) => [x, y, z] as V3)
-  if (!metal) for (const p of pts) spread.push([p[0] * 0.6 + (rng() - 0.5) * 0.02, p[1] * 0.8 + (rng() - 0.5) * 0.02, p[2] + (rng() - 0.5) * 0.02])
-  g.hull(spread, (x, y, z, nx, ny, nz) => {
-    void x
-    void z
-    const k = Math.abs(nx) * 0.5 + 0.3 + ny * 0.24 + nz * 0.12
-    return mix(lum(base, 0.8), edge, k * (0.6 + Math.abs(y) * 1.6))
+/** A flat chipped or forged head: corners in the y-z plane, thickness along x. The rim is drawn thin and light. */
+function slab(g: Geo, id: ItemId, pts: [number, number][], thick: number, bevel: number, o: { hub?: [number, number] } = {}) {
+  const f = finishOf(id)
+  const metal = id === 'copper' || id === 'iron'
+  const cy = o.hub?.[0] ?? pts.reduce((a, p) => a + p[0], 0) / pts.length
+  const cz = o.hub?.[1] ?? pts.reduce((a, p) => a + p[1], 0) / pts.length
+  const rng = mulberry(pts.length * 13 + id.length)
+  const inner = pts.map(([y, z]) => {
+    const l = Math.hypot(y - cy, z - cz) || 1
+    const k = Math.max(0.25, 1 - bevel / l) * (metal ? 1 : 0.92 + rng() * 0.12)
+    return [cy + (y - cy) * k, cz + (z - cz) * k] as [number, number]
   })
+  g.finish(f.shine, f.glow, () => {
+    const n = pts.length
+    for (const s of [1, -1]) for (let i = 0; i < n; i++) {
+      const k = (i + 1) % n
+      const q = (p: [number, number], x: number): V3 => [x * s, p[0], p[1]]
+      const tone = metal ? 0 : (rng() - 0.5) * 0.26
+      g.face([q(pts[i], 0), q(pts[k], 0), q(inner[k], thick / 2), q(inner[i], thick / 2)], (_x, _y, _z, _nx, ny, nz) => ramp(f.edge, 0.5 + ny * 0.24 + nz * 0.08 + tone), [0, cy, cz])
+      g.face([[0, cy, cz].map((v, a) => (a === 0 ? (thick / 2) * 1.12 * s : v)) as V3, q(inner[i], thick / 2), q(inner[k], thick / 2)], (_x, _y, _z, _nx, ny) => ramp(f.body, 0.5 + ny * 0.3 + tone), [0, cy, cz])
+    }
+  })
+}
+
+/** A blade along +z: two bevelled edges and a dark middle. Crystal grows teeth and shines. */
+function sword(g: Geo, id: ItemId, handleId: ItemId, len: number, wide: number) {
+  const f = finishOf(id)
+  const wild = id === 'crystal' || id === 'obsidian'
+  const metal = id === 'iron' || id === 'copper'
+  const guard = metal ? f.edge : id === 'crystal' ? C(0x2b6fc4) : C(0x8d6a4a)
+  wrap(g, -0.1, 0.085, 0.0215, handleId === 'birch' ? C(0xcbb591) : HIDE, 5)
+  g.finish(0.85, 0, () => {
+    g.move(0, 0, -0.128, () => g.hull([[0, 0.034, 0], [0, -0.034, 0], [0.026, 0, 0], [-0.026, 0, 0], [0, 0, -0.036], [0, 0.014, 0.03], [0, -0.014, 0.03], [0.014, 0, 0.03], [-0.014, 0, 0.03]], (_x, _y, _z, nx, ny) => ramp(GOLD, 0.5 + ny * 0.3 + nx * 0.1)))
+    // Guard with raised ends.
+    for (const k of [1, -1]) g.hull([[0.024, 0, 0.082], [-0.024, 0, 0.082], [0.024, 0, 0.126], [-0.024, 0, 0.126], [0.017, k * 0.1, 0.1], [-0.017, k * 0.1, 0.1], [0.017, k * 0.1, 0.142], [-0.017, k * 0.1, 0.142], [0, k * 0.138, 0.15], [0, k * 0.128, 0.182]], (_x, _y, _z, nx, ny) => ramp(guard, 0.5 + ny * 0.3 + nx * 0.12))
+    g.move(0, 0, 0.106, () => { for (const k of [1, -1]) g.hull([[k * 0.024, 0.024, 0], [k * 0.024, -0.024, 0], [k * 0.024, 0, 0.024], [k * 0.024, 0, -0.024], [k * 0.038, 0, 0]], id === 'crystal' ? C(0xbdf7ff) : C(0xb5322a)) })
+  })
+  const shape: [number, number][] = wild
+    ? [[0, 0.7], [0.05, 1.28], [0.14, 0.82], [0.3, 0.9], [0.36, 1.3], [0.46, 0.86], [0.64, 0.94], [0.7, 1.26], [0.8, 0.84], [0.9, 0.56], [1, 0]]
+    : metal ? [[0, 0.82], [0.03, 1.04], [0.4, 0.94], [0.8, 0.9], [0.9, 0.74], [1, 0]] : [[0, 0.7], [0.12, 1.1], [0.3, 0.86], [0.5, 1.02], [0.7, 0.82], [0.88, 0.64], [1, 0]]
+  const T = wild ? 0.02 : 0.0145
+  const rows = shape.map(([t, w]) => {
+    const z = 0.118 + t * len
+    const W = Math.max(0.0015, w * wide)
+    const x = w === 0 ? 0.001 : T
+    return [[0, W], [x, W * 0.42], [x, -W * 0.42], [0, -W], [-x, -W * 0.42], [-x, W * 0.42]].map(([a, b]) => [a, b, z] as V3)
+  })
+  const rng = mulberry(17)
+  const tones = Array.from({ length: 80 }, () => (rng() - 0.5) * (metal ? 0.04 : 0.24))
+  g.finish(f.shine, f.glow, () => g.grid(rows, (i: number, k: number) => (_x: number, _y: number, _z: number, _nx: number, ny: number) => {
+    const mid = k === 1 || k === 4
+    return ramp(mid ? f.body : f.edge, (mid ? 0.5 : 0.54) + ny * 0.2 + tones[i * 6 + k])
+  }, { loop: true, cells: true, cap: [true, false] }))
+  if (metal) g.finish(0, 0, () => { for (const k of [1, -1]) g.face([[k * (T + 0.0008), 0.008, 0.14], [k * (T + 0.0008), -0.008, 0.14], [k * (T + 0.0004), -0.004, 0.118 + len * 0.62], [k * (T + 0.0004), 0.004, 0.118 + len * 0.62]], ramp(f.body, 0.1), [0, 0, 0.3]) })
+}
+
+/** A block to end arguments with. */
+function hammer(g: Geo, id: ItemId, handleId: ItemId) {
+  const f = finishOf(id)
+  const metal = id === 'iron' || id === 'copper'
+  handle(g, handleId, -0.5, 0.94, 0.026)
+  wrap(g, -0.34, -0.12, 0.0315, HIDE, 5)
+  wrap(g, -0.075, 0.12, 0.0315, HIDE, 5)
+  ferrule(g, 0.58, 0.64, 0.042, metal ? GOLD : C(0x4a4458))
+  const band = metal ? GOLD : id === 'crystal' ? C(0x3a3460) : C(0x4c4660)
+  // Two faces, along y, with a waist between them.
+  const ring = (y: number, hx: number, hz: number, c: number): V3[] => ([[1, c], [c, 1], [-c, 1], [-1, c], [-1, -c], [-c, -1], [c, -1], [1, -c]] as [number, number][]).map(([x, z]) => [x * hx, y, 0.8 + z * hz])
+  const rng = mulberry(5)
+  const jag = () => (metal ? 1 : 0.93 + rng() * 0.12)
+  g.finish(f.shine, f.glow * 0.75, () => {
+    for (const k of [1, -1]) {
+      g.grid([ring(k * 0.055, 0.088, 0.1, 0.6), ring(k * 0.09, 0.118, 0.13, 0.62), ring(k * 0.19, 0.126 * jag(), 0.14 * jag(), 0.66), ring(k * 0.225, 0.104 * jag(), 0.116 * jag(), 0.6)], (_x, _y, _z, _nx, ny, nz) => ramp(f.body, 0.5 + ny * 0.28 + nz * 0.08), { loop: true, cap: [false, true] })
+      g.grid([ring(k * 0.205, 0.121, 0.134, 0.64), ring(k * 0.21, 0.112, 0.124, 0.62), ring(k * 0.236, 0.092, 0.102, 0.56)], (_x, _y, _z, _nx, ny, nz) => ramp(f.edge, 0.48 + ny * 0.26 + nz * 0.1), { loop: true, cap: [false, true] })
+    }
+  })
+  g.finish(0.8, 0, () => g.grid([ring(-0.066, 0.092, 0.104, 0.6), ring(-0.06, 0.104, 0.116, 0.6), ring(0.06, 0.104, 0.116, 0.6), ring(0.066, 0.092, 0.104, 0.6)], (_x, _y, _z, _nx, ny, nz) => ramp(band, 0.5 + ny * 0.26 + nz * 0.12), { loop: true, cap: [true, true] }))
+  for (const k of [1, -1]) crest(g, (x, y) => [k * 0.1055, y * 0.046, 0.8 + x * 0.05], metal ? C(0x4a2f2a) : C(0xe8dcc4), [0, 0, 0.8])
+  g.finish(0.8, 0, () => g.move(0, 0, 0.92, () => g.hull([[-0.03, -0.03, 0], [0.03, -0.03, 0], [0.03, 0.03, 0], [-0.03, 0.03, 0], [0, 0, 0.07]], (_x, _y, _z, nx, ny) => ramp(band, 0.55 + ny * 0.3 + nx * 0.1))))
 }
 
 /** Handles point forward (+z) from a hand that hangs down. */
@@ -49,26 +141,36 @@ export function toolGeo(s: Stack): THREE.BufferGeometry | null {
   const parts = s.make?.parts ?? (['stone', 'branch', 'fiber'] as ItemId[])
   const [a, b] = parts
   if (s.id === 'axe') {
-    handle(g, b, -0.16, 0.58)
-    blade(g, a, [[0.018, 0.045, 0.43], [-0.018, 0.045, 0.43], [0.02, 0.05, 0.55], [-0.02, 0.05, 0.55], [0.006, -0.2, 0.36], [-0.006, -0.2, 0.36], [0.004, -0.235, 0.47], [-0.004, -0.235, 0.47], [0.006, -0.2, 0.6], [-0.006, -0.2, 0.6], [0.03, -0.03, 0.45], [-0.03, -0.03, 0.45], [0.03, -0.03, 0.54], [-0.03, -0.03, 0.54]])
-    wrap(g, 0.415, 0.034, 3)
-    wrap(g, 0.545, 0.03, 2)
+    handle(g, b, -0.2, 0.62)
+    wrap(g, -0.075, 0.09, 0.0265, HIDE, 4)
+    slab(g, a, [[0.075, 0.44], [0.085, 0.56], [-0.06, 0.575], [-0.15, 0.64], [-0.225, 0.68], [-0.262, 0.52], [-0.232, 0.36], [-0.14, 0.4], [-0.06, 0.425]], 0.062, 0.052, { hub: [-0.06, 0.505] })
+    wrap(g, 0.4, 0.448, 0.036, CORD, 2)
+    wrap(g, 0.565, 0.6, 0.033, CORD, 2)
   } else if (s.id === 'pick') {
-    handle(g, b, -0.16, 0.6, 0.021)
-    for (const k of [-1, 1]) blade(g, a, [[0.026, 0, 0.51], [-0.026, 0, 0.51], [0.026, 0, 0.585], [-0.026, 0, 0.585], [0.018, k * 0.16, 0.5], [-0.018, k * 0.16, 0.5], [0.016, k * 0.16, 0.56], [-0.016, k * 0.16, 0.56], [0, k * 0.34, 0.41]], 5 + k)
-    wrap(g, 0.5, 0.036, 6)
+    handle(g, b, -0.2, 0.62, 0.0225)
+    wrap(g, -0.075, 0.09, 0.028, HIDE, 4)
+    slab(g, a, [[0, 0.62], [0.13, 0.6], [0.26, 0.53], [0.37, 0.4], [0.22, 0.465], [0.1, 0.49], [0, 0.49], [-0.1, 0.49], [-0.22, 0.465], [-0.37, 0.4], [-0.26, 0.53], [-0.13, 0.6]], 0.074, 0.034, { hub: [0, 0.555] })
+    wrap(g, 0.47, 0.62, 0.043, CORD, 4)
   } else if (s.id === 'spear') {
-    handle(g, b, -0.85, 0.82, 0.018)
-    blade(g, a, [[0.03, 0, 0.82], [-0.03, 0, 0.82], [0, 0.016, 0.82], [0, -0.016, 0.82], [0.052, 0, 0.92], [-0.052, 0, 0.92], [0, 0.02, 0.93], [0, -0.02, 0.93], [0, 0, 1.16]])
-    wrap(g, 0.76, 0.027, 5)
-    for (const k of [-1, 1]) g.leaf([[k * 0.01, -0.02, 0.77], [k * 0.05, -0.09, 0.72], [k * 0.02, -0.16, 0.7]], [k, 0.4, 0], C(0xd9604a))
-  } else if (s.id === 'torch') {
-    handle(g, a, -0.18, 0.42, 0.021)
-    g.blob([0, 0, 0.45], [0.05, 0.05, 0.075], (_x, _y, z) => mix(C(0x5a4630), C(0x2c211a), (z - 0.38) * 6), { detail: 2 })
-    wrap(g, 0.36, 0.036, 4)
+    handle(g, b, -0.92, 0.84, 0.0195)
+    wrap(g, -0.09, 0.1, 0.0255, HIDE, 5)
+    slab(g, a, [[0, 1.26], [0.056, 1.04], [0.072, 0.92], [0.03, 0.86], [0.018, 0.8], [-0.018, 0.8], [-0.03, 0.86], [-0.072, 0.92], [-0.056, 1.04]], 0.044, 0.026, { hub: [0, 0.98] })
+    wrap(g, 0.74, 0.83, 0.03, CORD, 4)
+    for (const [k, L] of [[1, 0.2], [-1, 0.15]]) g.strand([[k * 0.018, -0.012, 0.77], [k * 0.05, -0.07, 0.72], [k * 0.036, -L, 0.7]], 0.02, C(0xb5322a), C(0xd9553c), { flat: 0.3, n: 3, up: [0, 0, 1], root: 0.8 })
+  } else if (s.id === 'sword') sword(g, a, b, 0.86, 0.054)
+  else if (s.id === 'twin') sword(g, a, b, 0.68, 0.062)
+  else if (s.id === 'hammer') hammer(g, a, b)
+  else if (s.id === 'torch') {
+    handle(g, a, -0.2, 0.42, 0.0235)
+    wrap(g, 0.3, 0.5, 0.05, C(0x4a3428), 4)
+    ferrule(g, 0.285, 0.31, 0.056, C(0x4c4660))
+    ferrule(g, 0.485, 0.505, 0.058, C(0x4c4660))
+    g.finish(0, 1.6, () => g.blob([0, 0, 0.52], [0.036, 0.036, 0.04], C(0xff8a2a), { detail: 0, flat: true }))
   } else return null
   return g.build()
 }
+/** What goes in the other hand. */
+export const otherHand = (s: Stack): THREE.BufferGeometry | null => (s.id === 'twin' ? toolGeo(s) : null)
 
 // ------------------------------------------------------ models for the item icons
 
@@ -270,10 +372,10 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
       }
       break
     }
-    case 'axe': case 'pick': case 'spear': case 'torch': return toolGeo({ id, n: 1, make: s.make })!
+    case 'axe': case 'pick': case 'spear': case 'torch': case 'sword': case 'twin': case 'hammer': return toolGeo({ id, n: 1, make: s.make })!
   }
   return g
 }
 /** How an icon is turned towards the viewer. */
 export const iconTurn = (id: ItemId): [number, number, number] =>
-  id === 'spear' ? [Math.PI / 2, 0, -0.78] : ['axe', 'pick', 'torch'].includes(id) ? [Math.PI / 2, 0, -0.62] : item(id).kind === 'mat' && item(id).tags?.includes('hide') ? [0.95, 0.3, 0] : [0.42, 0.62, 0]
+  id === 'spear' ? [Math.PI / 2, 0, -0.78] : ['axe', 'pick', 'torch', 'sword', 'twin', 'hammer'].includes(id) ? [Math.PI / 2, 0, -0.62] : item(id).kind === 'mat' && item(id).tags?.includes('hide') ? [0.95, 0.3, 0] : [0.42, 0.62, 0]

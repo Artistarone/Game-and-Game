@@ -1,7 +1,7 @@
 // The world's rules. No drawing here, so the same code can run on a server later.
 
-import { clamp, lerp, mulberry, range, segDist, smoothstep, type Rng } from './rng.ts'
-import { HALF, HUT, OLD_THINGS, RUINS, SIZE, SPAWN, Terrain } from './terrain.ts'
+import { clamp, lerp, mulberry, polyDist, range, segDist, smoothstep, turn, type Rng } from './rng.ts'
+import { HALF, HUT, KEEPER_ROUTE, OLD_THINGS, RUINS, SIZE, SPAWN, Terrain, type Biome } from './terrain.ts'
 import { makeNode, populate, type Node } from './populate.ts'
 import { clear, findPath, type Ground } from './path.ts'
 import {
@@ -18,12 +18,18 @@ export const DAY_SECONDS = 840
 export const BAG_SLOTS = 24
 export const STACK_MAX = 99
 const RUN = 5.4
+/** On the back of a big animal. */
+const RIDE = 8.8
+/** What wins an animal over. */
+const TREATS: ItemId[] = ['berry', 'mushroom', 'coconut']
 
 export interface Look {
   skin: number
   hair: number
   hairColor: number
   build: number
+  /** Older islands do not have one. */
+  beard?: number
 }
 export type Bag = (Stack | null)[]
 
@@ -92,6 +98,8 @@ export interface Player {
   repath: number
   /** Coarse grid of places seen, for the map. */
   seen: Uint8Array
+  /** The animal one sits on. While ridden it is here and not among the others. */
+  ride: Animal | null
 }
 
 /** Things that happened, for the client to show and sound. */
@@ -122,6 +130,8 @@ export type Ev =
   | { t: 'dyed'; by: string; color: number }
   | { t: 'roll'; by: string }
   | { t: 'swing'; by: string }
+  | { t: 'fed'; by: string; id: number; sp: Species; x: number; z: number; won: boolean }
+  | { t: 'ride'; by: string; on: boolean; x: number; z: number }
 
 export const SEEN = 64
 const tileKey = (tx: number, tz: number) => `${tx},${tz}`
@@ -168,6 +178,7 @@ export class World implements Ground {
     let lay = this.baseCount
     for (const n of this.nodes.values()) lay = (Math.imul(lay, 31) + n.kind.length + Math.round(n.x * 8) * 7 + Math.round(n.z * 8) * 13) | 0
     this.lay = lay
+    this.enrich()
     populateAnimals(this)
     this.keeper = makeKeeper()
     this.oldHut()
@@ -426,6 +437,35 @@ export class World implements Ground {
     }
   }
 
+  /**
+   * Rocks that later versions added. They come on top of what the island was strewn with,
+   * so that on an island someone already lives on, every tree they cut stays the same tree.
+   */
+  private enrich() {
+    const rng = mulberry(this.terrain.seed * 77 + 3)
+    const t = this.terrain
+    const lay = (kind: NodeKind, want: number, gap: number, where: (b: Biome, h: number) => boolean) => {
+      let have = 0
+      for (const n of this.nodes.values()) if (n.kind === kind) have++
+      const r = NODES[kind].solid
+      for (let tries = 0; have < want && tries < 6000; tries++) {
+        const x = range(rng, -108, 108)
+        const z = range(rng, -108, 108)
+        if (!where(t.biome(x, z), t.h(x, z)) || t.slope(x, z) > 0.5 || !t.canStand(x, z) || t.trailAt(x, z) < 2.2) continue
+        if (Math.hypot(x - RUINS.x, z - RUINS.z) < RUINS.r || polyDist(x, z, KEEPER_ROUTE) < 4.4 || this.floorAt(x, z)) continue
+        if (this.players.some((p) => Math.hypot(p.x - x, p.z - z) < 4)) continue
+        let free = true
+        for (const n of this.nodesNear(x, z, gap)) if (NODES[n.kind].solid && Math.hypot(n.x - x, n.z - z) < (n.kind === kind ? gap : r + NODES[n.kind].solid * n.s + 1)) free = false
+        for (const s of this.propsNear(x, z, 3)) if (Math.hypot(s.x - x, s.z - z) < 2.5) free = false
+        if (!free) continue
+        this.addNode(makeNode(this.nextId++, kind, x, z, rng, range(rng, 0.9, 1.2)))
+        have++
+      }
+    }
+    lay('ironRock', 10, 9, (b, h) => b === 'rock' || (b === 'pine' && h > 3.4))
+    lay('crystalRock', 6, 7, (b, h) => b === 'rock' && h > 6)
+  }
+
   /** What the sea brings each dawn. */
   bringTide() {
     for (const n of [...this.nodes.values()]) if (n.tide) this.dropNode(n)
@@ -458,7 +498,7 @@ export class World implements Ground {
       bag: Array(BAG_SLOTS).fill(null),
       gear: { hand: null, body: null, head: null, back: null, pack: null },
       act: { k: 'idle' }, goal: null, path: null, input: { x: 0, z: 0 }, home: null, notes: [],
-      dead: 0, safe: 0, rollWait: 0, hurtAt: -99, repath: 0, seen: new Uint8Array(SEEN * SEEN),
+      dead: 0, safe: 0, rollWait: 0, hurtAt: -99, repath: 0, seen: new Uint8Array(SEEN * SEEN), ride: null,
     }
     p.y = this.groundY(p.x, p.z)
     this.players.push(p)
@@ -580,6 +620,7 @@ export class World implements Ground {
       dx /= l
       dz /= l
     }
+    if (p.ride) this.dismount(p, false)
     p.act = { k: 'roll', t: 0, len: 0.46, dx, dz }
     p.dir = Math.atan2(dx, dz)
     p.path = null
@@ -615,6 +656,7 @@ export class World implements Ground {
       if (!d || (s.id && s.id !== picks[i]) || (s.tag && !d.tags?.includes(s.tag))) return '재료가 맞지 않습니다'
     }
     for (const [id, n] of need) if (this.count(p, id) < n) return '재료가 모자랍니다'
+    this.dismount(p)
     p.goal = null
     p.path = null
     p.act = { k: 'craft', recipe: r.id, picks, t: 0, len: r.time * (1 - p.skills[r.skill] / 250) }
@@ -778,6 +820,7 @@ export class World implements Ground {
     this.look(p)
 
     const a = p.act
+    const pace = p.ride ? RIDE : RUN
     let vx = 0
     let vz = 0
     if (a.k === 'roll') {
@@ -821,19 +864,76 @@ export class World implements Ground {
 
     if (p.act.k === 'idle' || p.act.k === 'eat') {
       if (p.input.x || p.input.z) {
-        vx = p.input.x * RUN
-        vz = p.input.z * RUN
-      } else if (p.goal) [vx, vz] = this.pursue(p, dt)
-      else if (p.path) [vx, vz] = this.follow(p, RUN)
+        vx = p.input.x * pace
+        vz = p.input.z * pace
+      } else if (p.goal) [vx, vz] = this.pursue(p, dt, pace)
+      else if (p.path) [vx, vz] = this.follow(p, pace)
     }
     const moving = Math.hypot(vx, vz)
     if (moving > 0.01) {
       const wade = 1 - 0.45 * clamp(this.wet(p.x, p.z) / 0.6)
-      const went = this.slide(p, vx * dt * wade, vz * dt * wade, 0.3, 'person')
-      p.speed = lerp(p.speed, dt > 0 ? went / dt : 0, 0.4)
-      if (a.k !== 'roll') p.dir = Math.atan2(vx, vz)
-    } else p.speed = lerp(p.speed, 0, 0.5)
+      const [ox, oz] = [p.x, p.z]
+      const went = this.slide(p, vx * dt * wade, vz * dt * wade, p.ride ? 0.45 : 0.3, 'person')
+      p.speed = lerp(p.speed, dt > 0 ? went / dt : 0, p.ride ? 0.12 : 0.4)
+      if (a.k !== 'roll') {
+        const to = Math.atan2(vx, vz)
+        // An animal turns in an arc, a person on the spot.
+        p.dir = p.ride ? p.dir + clamp(turn(p.dir, to), -9 * dt, 9 * dt) : to
+      }
+      // Nobody rides into a house.
+      if (p.ride && this.roofs.has(tileKey(tileOf(p.x), tileOf(p.z)))) {
+        const [ix, iz] = [p.x, p.z]
+        p.x = ox
+        p.z = oz
+        this.dismount(p, false)
+        p.x = ix
+        p.z = iz
+      }
+    } else p.speed = lerp(p.speed, 0, p.ride ? 0.16 : 0.5)
     p.y = lerp(p.y, this.groundY(p.x, p.z), clamp(dt * 18))
+    if (p.ride) Object.assign(p.ride, { x: p.x, z: p.z, dir: p.dir, speed: p.speed, st: p.speed > 0.3 ? 'walk' : 'idle', hurt: 0 })
+  }
+
+  /** What this person could offer an animal that is still wild and calm. */
+  treat(p: Player, a: Animal): ItemId | null {
+    if (!SPECIES[a.sp].mount || a.owner || a.foe || a.angry > 0 || a.age < 0.7) return null
+    return TREATS.find((id) => this.count(p, id) > 0) ?? null
+  }
+  /** Bite by bite it gets used to whoever feeds it, and in the end it lets itself be ridden. */
+  private feed(p: Player, a: Animal, id: ItemId) {
+    this.take(p, id, 1)
+    a.trust = Math.min(1, (a.trust ?? 0) + range(this.rng, 0.16, 0.24) + p.skills.forage / 500)
+    a.dir = Math.atan2(p.x - a.x, p.z - a.z)
+    a.st = 'eat'
+    a.t = 1.6
+    a.hunger = Math.max(0, a.hunger - 0.2)
+    this.gain(p, 'forage', 0.8)
+    const won = a.trust >= 1
+    if (won) a.owner = p.id
+    this.emit({ t: 'fed', by: p.id, id: a.id, sp: a.sp, x: a.x, z: a.z, won })
+    p.act = { k: 'eat', t: 0, len: 1.15 }
+    if (won || !this.treat(p, a)) p.goal = null
+  }
+  private mount(p: Player, a: Animal) {
+    this.animals.splice(this.animals.indexOf(a), 1)
+    p.ride = a
+    p.x = a.x
+    p.z = a.z
+    p.dir = a.dir
+    p.goal = null
+    p.path = null
+    p.act = { k: 'idle' }
+    this.emit({ t: 'ride', by: p.id, on: true, x: p.x, z: p.z })
+  }
+  /** Down again, on the left side if there is room. */
+  dismount(p: Player, step = true) {
+    const a = p.ride
+    if (!a) return
+    p.ride = null
+    Object.assign(a, { x: p.x, z: p.z, dir: p.dir, speed: 0, st: 'idle', t: 2, stuck: 0 })
+    this.animals.push(a)
+    if (step) for (let i = 0; i < 4; i++) this.slide(p, Math.cos(a.dir) * 0.3, -Math.sin(a.dir) * 0.3, 0.3, 'person')
+    this.emit({ t: 'ride', by: p.id, on: false, x: p.x, z: p.z })
   }
 
   private look(p: Player) {
@@ -861,7 +961,7 @@ export class World implements Ground {
   }
 
   /** Walks up to whatever was asked for and starts on it. */
-  private pursue(p: Player, dt: number): [number, number] {
+  private pursue(p: Player, dt: number, pace: number): [number, number] {
     const g = p.goal!
     let tx = 0
     let tz = 0
@@ -907,10 +1007,10 @@ export class World implements Ground {
         return this.forget(p)
       }
     }
-    const v = this.follow(p, RUN)
+    const v = this.follow(p, pace)
     if (!p.path && d > reach) {
       // Close, but something is in the way.
-      if (this.sees('person', p.x, p.z, tx, tz) || d < reach + 0.7) return [((tx - p.x) / d) * RUN, ((tz - p.z) / d) * RUN]
+      if (this.sees('person', p.x, p.z, tx, tz) || d < reach + 0.7) return [((tx - p.x) / d) * pace, ((tz - p.z) / d) * pace]
       return this.forget(p)
     }
     return v
@@ -922,6 +1022,8 @@ export class World implements Ground {
   }
 
   private arrive(p: Player, g: Target) {
+    // Hands are free only on the ground.
+    if (p.ride && g.t !== 'keeper') return this.dismount(p)
     if (g.t === 'node') {
       const n = this.nodes.get(g.id)!
       const d = NODES[n.kind]
@@ -943,6 +1045,10 @@ export class World implements Ground {
       const len = (tool === 'hand' ? (d.tool ? 0.9 : 0.55) : 0.86) / (speed * (1 + p.skills[d.skill] / 220))
       p.act = { k: 'work', id: n.id, t: 0, len, hit: false, tool }
     } else if (g.t === 'animal') {
+      const a = this.animals.find((q) => q.id === g.id)!
+      if (a.owner === p.id) return this.mount(p, a)
+      const treat = this.treat(p, a)
+      if (treat) return this.feed(p, a, treat)
       this.ready(p, 'dmg')
       const s = p.gear.hand ? (statsOf(p.gear.hand).speed ?? 1) : 1.15
       p.act = { k: 'swing', id: g.id, t: 0, len: 0.8 / (s * (1 + p.skills.fight / 300)), hit: false }
@@ -1038,7 +1144,7 @@ export class World implements Ground {
       return
     }
     if (n.kind === 'crate') {
-      const pool: [ItemId, number][] = [['dyeWhite', 1], ['dyeInk', 1], ['dyeJade', 1], ['copper', 2], ['obsidian', 2], ['fiber', 12], ['hideDeer', 3], ['coconut', 4]]
+      const pool: [ItemId, number][] = [['dyeWhite', 1], ['dyeInk', 1], ['dyeJade', 1], ['copper', 2], ['obsidian', 2], ['fiber', 12], ['hideDeer', 3], ['coconut', 4], ['iron', 2]]
       const a = pool.splice(Math.floor(this.rng() * 3), 1)[0]
       const b = pool[2 + Math.floor(this.rng() * (pool.length - 2))]
       this.give(p, { id: a[0], n: a[1] })
@@ -1081,6 +1187,7 @@ export class World implements Ground {
     if (p.dead || p.safe > 0) return
     const v = this.armor(p)
     const n = Math.max(1, Math.round(dmg * (1 - v / (v + 30))))
+    this.dismount(p)
     p.hp -= n
     p.hurtAt = this.clock
     this.emit({ t: 'hurt', who: 'player', id: p.id, n, x: p.x, z: p.z })
@@ -1089,6 +1196,7 @@ export class World implements Ground {
   }
   /** The bag stays where one fell. What one wears and knows does not. */
   die(p: Player) {
+    this.dismount(p)
     const items = p.bag.filter((s): s is Stack => s !== null)
     p.bag = p.bag.map(() => null)
     if (items.length) this.leave(p.x, p.z, items, p.id, 'grave')
@@ -1406,6 +1514,7 @@ export class World implements Ground {
         }
       }
     }
+    for (const n of [...w.nodes.values()]) if (n.id > w.baseCount) w.dropNode(n)
     for (const n of d.extra) if (n.kind in NODES) w.addNode({ ...n })
     for (const s of d.structs) if (s.piece in PIECES && s.mat in ITEMS) w.addStruct({ ...s, paid: s.paid.filter(known), ...(s.box ? { box: bag(s.box) } : {}) })
     for (const p of d.piles) w.piles.set(p.id, { ...p, items: p.items.filter(known) })
@@ -1417,8 +1526,9 @@ export class World implements Ground {
       const gear = { ...p.gear }
       for (const k of Object.keys(gear) as GearSlot[]) if (!known(gear[k])) gear[k] = null
       const skills = Object.fromEntries(SKILL_IDS.map((k) => [k, p.skills[k] ?? 0])) as Player['skills']
-      w.players.push({ ...p, skills, gear, bag: bag(p.bag, Math.max(p.bag.length, BAG_SLOTS)), seen })
+      w.players.push({ ...p, skills, gear, bag: bag(p.bag, Math.max(p.bag.length, BAG_SLOTS)), seen, ride: p.ride && p.ride.sp in SPECIES ? p.ride : null })
     }
+    w.enrich()
     w.events = []
     w.tideWas = w.tide()
     return w

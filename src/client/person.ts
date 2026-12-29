@@ -4,10 +4,13 @@ import * as THREE from 'three'
 import { clamp, lerp, smoothstep, turn } from '../sim/rng.ts'
 import type { GearSlot, Stack } from '../sim/data.ts'
 import type { Act, Look } from '../sim/world.ts'
+import type { Seat } from './beasts.ts'
 import { BONES, buildBody, faceGeometry, joints, paintFace, wearOf, type BoneName, type Mood } from './body.ts'
-import { Geo, lum, mix, C, type V3 } from './geo.ts'
+import { grip } from './figure.ts'
+import { CREST } from './gear.ts'
+import { Geo, mix, ramp, C, type V3 } from './geo.ts'
 import { lambert, stylize } from './style.ts'
-import { toolGeo } from './tools.ts'
+import { otherHand, toolGeo } from './tools.ts'
 
 export interface Doing {
   x: number
@@ -23,6 +26,8 @@ export interface Doing {
   hurt: number
   /** Something carried out in a building or crafting window. */
   busy?: boolean
+  /** The saddle one sits in. */
+  seat?: Seat | null
 }
 
 type Angles = Record<BoneName, V3>
@@ -47,10 +52,11 @@ export class PersonView {
   private mesh: THREE.SkinnedMesh | null = null
   private bones: THREE.Bone[] = []
   private readonly byName = {} as Record<BoneName, THREE.Bone>
-  private readonly mat = stylize(lambert({ side: THREE.DoubleSide }), { rim: 0.75, key: 'person' })
+  private readonly mat = stylize(lambert({ side: THREE.DoubleSide }), { rim: 0.6, gloss: true, key: 'person' })
   private readonly face: THREE.Mesh
   private readonly moods = {} as Record<Mood, THREE.Texture>
   private readonly handR = new THREE.Group()
+  private readonly handL = new THREE.Group()
   private readonly look: Look
   private key = ''
   private now: Pose = rest()
@@ -60,9 +66,13 @@ export class PersonView {
   private wasDir = 0
   private lean = 0
   private deadFor = 0
+  /** Height of the hips when standing. */
+  private readonly hip: number
   /** Where the flame of a torch is. */
   readonly tip = new THREE.Object3D()
   torch = false
+  /** How far heavy shoulders push the arms out. */
+  private bulk = 0
   /** Goes up by one with every footstep. */
   steps = 0
   chest = new THREE.Vector3()
@@ -71,6 +81,7 @@ export class PersonView {
     this.look = look
     this.group.add(this.turner)
     const J = joints(look.build)
+    this.hip = J.hips[1]
     for (const b of BONES) {
       const bone = new THREE.Bone()
       bone.name = b
@@ -93,13 +104,15 @@ export class PersonView {
       }
     }
     this.group.updateMatrixWorld(true)
-    this.face = new THREE.Mesh(faceGeometry(), stylize(new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }), { rim: 0.2, key: 'face' }))
+    this.face = new THREE.Mesh(faceGeometry(look.build), stylize(new THREE.MeshLambertMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }), { rim: 0.2, key: 'face' }))
     this.face.position.set(0, -J.head[1], 0)
     this.face.renderOrder = 1
     this.byName.head.add(this.face)
     this.setMood('calm')
     this.byName.handR.add(this.handR)
-    this.handR.position.set(0, -0.066, 0.004)
+    this.handR.position.set(...grip(look.build))
+    this.byName.handL.add(this.handL)
+    this.handL.position.set(-this.handR.position.x, this.handR.position.y, this.handR.position.z)
     this.handR.add(this.tip)
     this.tip.position.set(0, 0.0, 0.5)
     this.cape = new Cape()
@@ -111,6 +124,7 @@ export class PersonView {
   dispose() {
     this.mesh?.geometry.dispose()
     this.mesh?.skeleton.dispose()
+    this.cape.dispose()
   }
 
   private setMood(m: Mood) {
@@ -156,20 +170,22 @@ export class PersonView {
         this.mesh.bind(new THREE.Skeleton(this.bones))
         this.bones.forEach((b, i) => b.quaternion.copy(saved[i]))
       }
+      this.bulk = gear.body?.id === 'plate' ? 0.2 : gear.body?.id === 'fur' ? 0.14 : 0
       const cape = wearOf(gear.back)
       this.cape.mesh.visible = !!cape
-      if (cape) this.cape.paint(cape.main, cape.trim, cape.fur, this.look.build, !!gear.pack)
+      if (cape) this.cape.paint(cape.main, cape.dyed ? mix(cape.trim, C(0xf6e8cc), 0.7) : mix(cape.main, C(0xf6e8cc), 0.62), cape.fur, this.look.build, gear.pack ? 'pack' : gear.body?.id === 'plate' ? 'plate' : 'none')
     }
     if (old[4] !== now[4]) {
-      for (const c of [...this.handR.children]) if (c !== this.tip) {
-        this.handR.remove(c)
+      for (const h of [this.handR, this.handL]) for (const c of [...h.children]) if (c !== this.tip) {
+        h.remove(c)
         ;(c as THREE.Mesh).geometry.dispose()
       }
-      const g = gear.hand && toolGeo(gear.hand)
-      if (g) {
+      for (const [h, make] of [[this.handR, toolGeo], [this.handL, otherHand]] as const) {
+        const g = gear.hand && make(gear.hand)
+        if (!g) continue
         const m = new THREE.Mesh(g, this.mat)
         m.castShadow = true
-        this.handR.add(m)
+        h.add(m)
       }
       this.torch = gear.hand?.id === 'torch'
     }
@@ -183,9 +199,15 @@ export class PersonView {
   update(dt: number, d: Doing) {
     this.clock += dt
     this.dress(d.gear)
-    this.group.position.set(d.x, d.y, d.z)
     const spin = turn(this.wasDir, d.dir)
-    this.wasDir += spin * (1 - Math.exp(-dt * (d.act.k === 'roll' ? 30 : 13)))
+    const seat = d.seat
+    if (seat) {
+      this.wasDir = seat.dir
+      this.group.position.set(seat.x + Math.sin(seat.dir) * seat.off, seat.y - this.hip + 0.03, seat.z + Math.cos(seat.dir) * seat.off)
+    } else {
+      this.wasDir += spin * (1 - Math.exp(-dt * (d.act.k === 'roll' ? 30 : 13)))
+      this.group.position.set(d.x, d.y, d.z)
+    }
     this.group.rotation.y = this.wasDir
     this.lean = lerp(this.lean, clamp(spin * 0.6, -0.35, 0.35) * clamp(d.speed / 5), 1 - Math.exp(-dt * 8))
     const p = this.pose(dt, d)
@@ -200,8 +222,8 @@ export class PersonView {
     this.now.z = lerp(this.now.z, p.z, k)
     this.now.pitch = d.act.k === 'roll' ? p.pitch : lerp(this.now.pitch, p.pitch, k)
     // The body turns around its middle, which stays above the ground.
-    const mid = 0.9 + this.now.y
-    this.turner.position.set(0, mid - 0.9 * Math.cos(this.now.pitch) , this.now.z - 0.9 * Math.sin(this.now.pitch))
+    const mid = this.hip + this.now.y
+    this.turner.position.set(0, mid - this.hip * Math.cos(this.now.pitch), this.now.z - this.hip * Math.sin(this.now.pitch))
     this.turner.rotation.x = this.now.pitch
     const blink = this.clock % 3.7 < 0.13 || this.clock % 9.1 < 0.12
     this.setMood(d.dead > 0 || d.act.k === 'sleep' || (d.act.k === 'wake' && d.act.t < d.act.len * 0.35) ? 'asleep' : d.hurt > 0.2 ? 'hurt' : d.act.k === 'eat' ? 'glad' : blink ? 'blink' : 'calm')
@@ -224,14 +246,18 @@ export class PersonView {
     a.chest = [0.02 + breath * 0.022, 0, 0]
     a.neck = [0.03, 0, 0]
     a.head = [-0.03 - breath * 0.012, Math.sin(t * 0.37) * 0.22 * Math.max(0, Math.sin(t * 0.21)), 0]
-    a.armL = [0.04 + breath * 0.02, 0, 0.17]
-    a.armR = [0.04 + breath * 0.02, 0, -0.17]
-    a.foreL = [-0.26, 0, 0]
-    a.foreR = [-0.26, 0, 0]
-    a.legL = [-0.03, 0, 0.05]
-    a.legR = [0.03, 0, -0.05]
-    a.shinL = [0.07, 0, 0]
-    a.shinR = [0.04, 0, 0]
+    // Feet apart, arms away from the body: someone who takes up room.
+    a.armL = [0.08 + breath * 0.02, -0.12, 0.26 + this.bulk]
+    a.armR = [0.02 + breath * 0.02, 0.12, -0.26 - this.bulk]
+    a.foreL = [-0.4, 0, -0.1]
+    a.foreR = [-0.36, 0, 0.1]
+    a.legL = [-0.1, 0.2, 0.11]
+    a.legR = [0.07, -0.26, -0.11]
+    a.shinL = [0.13, 0, 0]
+    a.shinR = [0.08, 0, 0]
+    a.footL = [-0.02, 0, -0.1]
+    a.footR = [-0.14, 0, 0.1]
+    a.hips = [0, 0.05, 0]
     if (tool === 'spear') {
       a.armR = [-0.35, 0, -0.32]
       a.foreR = [-1.15, 0, 0]
@@ -248,7 +274,8 @@ export class PersonView {
 
     // Moving.
     const v = clamp(d.speed / 5.4)
-    if (d.speed > 0.25 && d.act.k !== 'roll') {
+    if (d.seat) this.sit(p, d, d.seat)
+    else if (d.speed > 0.25 && d.act.k !== 'roll') {
       const wade = clamp(d.wet / 0.5)
       const stride = lerp(1.35, 2.75, v) * (1 - wade * 0.3)
       const was = this.phase
@@ -386,9 +413,44 @@ export class PersonView {
     return p
   }
 
+  /** In the saddle: knees out, back loose, one hand on the reins. */
+  private sit(p: Pose, d: Doing, seat: Seat) {
+    const a = p.a
+    const q = clamp(d.speed / 8)
+    const tool = d.gear.hand?.id
+    a.hips = [0, 0, -seat.roll * 0.4]
+    a.spine = [0.06 + q * 0.2 - seat.pitch * 0.5, 0, 0]
+    a.chest = [0.04 + q * 0.1, 0, 0]
+    a.neck = [0, 0, 0]
+    a.head = [-0.06 - q * 0.2, Math.sin(this.clock * 0.37) * 0.22 * (1 - q) * Math.max(0, Math.sin(this.clock * 0.21)), 0]
+    for (const s of ['L', 'R'] as const) {
+      const k = s === 'L' ? 1 : -1
+      a[`leg${s}`] = [-0.98 - q * 0.1, 0.3 * k, 0.74 * k]
+      a[`shin${s}`] = [1.12 + q * 0.12, 0, -0.56 * k]
+      a[`foot${s}`] = [-0.24, 0, 0.1 * k]
+    }
+    a.armL = [-0.62 - q * 0.12, 0, 0.16 + this.bulk * 0.6]
+    a.foreL = [-0.86, 0, -0.34]
+    a.handL = [0, 0, 0]
+    if (tool) {
+      a.armR = [-0.08, 0, -0.34 - this.bulk * 0.6]
+      a.foreR = [-0.75, 0, 0]
+      a.handR = [tool === 'spear' ? 0.1 : 0.5, 0, tool === 'spear' ? 0.12 : 0]
+      if (tool === 'torch') {
+        a.armR = [-0.6, 0, -0.42]
+        a.foreR = [-1.1, 0, 0]
+        a.handR = [0.2, 0, 0]
+      }
+    } else {
+      a.armR = [-0.62 - q * 0.12, 0, -0.16 - this.bulk * 0.6]
+      a.foreR = [-0.86, 0, 0.34]
+    }
+    p.k = 22
+  }
+
   private lie(p: Pose, raise: number) {
     p.pitch = -Math.PI / 2
-    p.y = -0.76 + raise * 0
+    p.y = 0.15 - this.hip + raise * 0
     p.z = 0
     const a = p.a
     a.spine = [0, 0, 0]
@@ -409,7 +471,7 @@ export class PersonView {
 
   private kneel(p: Pose, k: number) {
     const a = p.a
-    p.y = -0.42 * k
+    p.y = -0.47 * k * this.hip
     a.legL = [-1.55 * k, 0, 0.16]
     a.shinL = [1.62 * k, 0, 0]
     a.footL = [0, 0, 0]
@@ -518,11 +580,65 @@ export class PersonView {
   }
 }
 
-// Narrow strips at the edges keep the trim crisp.
-const ACROSS = [-1, -0.9, -0.89, -0.6, -0.3, 0, 0.3, 0.6, 0.89, 0.9, 1]
-const DOWN = [0, 0.13, 0.27, 0.41, 0.55, 0.69, 0.82, 0.93, 0.935, 1]
-const COLS = ACROSS.length
+const COLS = 11
+const DOWN = [0, 0.1, 0.22, 0.34, 0.46, 0.58, 0.7, 0.81, 0.91, 1]
 const ROWS = DOWN.length
+/** Cloth of a cape: folds, a pale edge of even width, the mark of the island, and a hem that has seen weather. */
+function capeCloth(c: CanvasRenderingContext2D, main: THREE.Color, edge: THREE.Color, fur: boolean) {
+  const [W, H] = [384, 512]
+  const css = (k: THREE.Color, a = 1) => `rgba(${k.clone().convertLinearToSRGB().toArray().map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255)).join()},${a})`
+  c.clearRect(0, 0, W, H)
+  const hem: [number, number][] = [[0, 0], [W, 0], [W, H * 0.93]]
+  // The hem runs in points.
+  const n = fur ? 9 : 5
+  for (let i = 0; i < n; i++) {
+    const x = W * (1 - (i + 0.5) / n)
+    const k = fur ? (i % 2 ? 0.93 : 1) : i % 2 ? 0.955 : 1
+    hem.push([x, H * k - 1], [W * (1 - (i + 1) / n), H * (fur ? 0.9 : 0.94) + (i === n - 1 ? -H * 0.01 : 0)])
+  }
+  const path = (grow: number) => {
+    c.beginPath()
+    hem.forEach(([x, y], i) => {
+      const px = W / 2 + (x - W / 2) * (1 - (2 * grow) / W)
+      const py = y > 0 ? y - grow * (y > H * 0.88 ? 1.5 : 1) : y
+      if (i) c.lineTo(px, py)
+      else c.moveTo(px, py)
+    })
+    c.closePath()
+  }
+  path(0)
+  c.fillStyle = css(edge)
+  c.fill()
+  path(fur ? 16 : 20)
+  c.save()
+  c.clip()
+  const g = c.createLinearGradient(0, 0, 0, H)
+  g.addColorStop(0, css(ramp(main, 0.62)))
+  g.addColorStop(0.45, css(main))
+  g.addColorStop(1, css(ramp(main, 0.26)))
+  c.fillStyle = g
+  c.fillRect(0, 0, W, H)
+  // Folds, straight-edged, widening downwards.
+  for (const [x, w, dark] of [[0.12, 0.05, 1], [0.21, 0.035, 0], [0.33, 0.045, 1], [0.44, 0.03, 0], [0.57, 0.045, 1], [0.68, 0.035, 0], [0.8, 0.05, 1], [0.9, 0.03, 0]]) {
+    c.fillStyle = css(ramp(main, dark ? 0.2 : 0.8), 0.42)
+    c.beginPath()
+    c.moveTo(W * (0.5 + (x - 0.5) * 0.7), 0)
+    c.lineTo(W * (x - w), H)
+    c.lineTo(W * (x + w), H)
+    c.closePath()
+    c.fill()
+  }
+  if (!fur) {
+    c.fillStyle = css(edge)
+    for (const p of CREST) {
+      c.beginPath()
+      p.forEach(([x, y], i) => (i ? c.lineTo(W / 2 + x * 74, H * 0.46 - y * 74) : c.moveTo(W / 2 + x * 74, H * 0.46 - y * 74)))
+      c.closePath()
+      c.fill()
+    }
+  }
+  c.restore()
+}
 /** A cape that lifts with speed and settles again. */
 class Cape {
   readonly mesh: THREE.Mesh
@@ -531,66 +647,78 @@ class Cape {
   private side = 0
   private readonly pos: THREE.BufferAttribute
   private readonly nor: THREE.BufferAttribute
+  private readonly cloth = document.createElement('canvas')
+  private readonly map: THREE.CanvasTexture
   private width = 0.2
   private out = 0.13
+  private top = 1.5
+  private long = 1.1
   constructor() {
     const g = new THREE.BufferGeometry()
     this.pos = new THREE.BufferAttribute(new Float32Array(COLS * ROWS * 3), 3)
     this.nor = new THREE.BufferAttribute(new Float32Array(COLS * ROWS * 3), 3)
+    const uv = new Float32Array(COLS * ROWS * 2)
+    for (let r = 0; r < ROWS; r++) for (let k = 0; k < COLS; k++) uv.set([k / (COLS - 1), 1 - DOWN[r]], (r * COLS + k) * 2)
     g.setAttribute('position', this.pos)
     g.setAttribute('normal', this.nor)
-    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(COLS * ROWS * 3), 3))
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
     const idx: number[] = []
     for (let r = 0; r < ROWS - 1; r++) for (let c = 0; c < COLS - 1; c++) {
       const i = r * COLS + c
       idx.push(i, i + 1, i + COLS + 1, i, i + COLS + 1, i + COLS)
     }
     g.setIndex(idx)
-    this.mesh = new THREE.Mesh(g, stylize(lambert({ side: THREE.DoubleSide }), { rim: 0.6, key: 'cape' }))
+    this.cloth.width = 384
+    this.cloth.height = 512
+    this.map = new THREE.CanvasTexture(this.cloth)
+    this.map.colorSpace = THREE.SRGBColorSpace
+    this.map.anisotropy = 4
+    this.mesh = new THREE.Mesh(g, stylize(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, map: this.map, alphaTest: 0.5 }), { rim: 0.5, key: 'cape' }))
     this.mesh.castShadow = true
     this.mesh.receiveShadow = true
     this.mesh.frustumCulled = false
   }
-  paint(main: THREE.Color, trim: THREE.Color, fur: boolean, build: number, over: boolean) {
-    this.width = lerp(0.2, 0.235, build)
-    this.out = over ? 0.32 : 0.135
-    const c = this.mesh.geometry.getAttribute('color') as THREE.BufferAttribute
-    for (let r = 0; r < ROWS; r++) for (let k = 0; k < COLS; k++) {
-      const edge = r >= ROWS - 2 || k <= 1 || k >= COLS - 2
-      const q = r === 0 && fur ? mix(trim, C(0xffffff), 0.4) : edge ? trim : lum(main, 0.9 + (k % 2) * 0.1 - r * 0.012)
-      c.setXYZ(r * COLS + k, q.r, q.g, q.b)
-    }
-    c.needsUpdate = true
+  paint(main: THREE.Color, edge: THREE.Color, fur: boolean, build: number, back: 'none' | 'plate' | 'pack') {
+    const J = joints(build)
+    this.width = lerp(0.2, 0.25, build) + (back === 'plate' ? 0.05 : 0)
+    this.out = lerp(0.142, 0.18, build) + (back === 'pack' ? 0.24 : back === 'plate' ? 0.055 : 0)
+    this.top = J.neck[1] - (back === 'plate' ? 0.02 : 0)
+    this.long = this.top - lerp(0.33, 0.3, build)
+    capeCloth(this.cloth.getContext('2d')!, main, edge, fur)
+    this.map.needsUpdate = true
+  }
+  dispose() {
+    this.map.dispose()
+    this.mesh.geometry.dispose()
   }
   update(dt: number, speed: number, t: number, spin: number, pitch: number) {
-    const want = clamp(speed / 6.5) * 1.02 + (Math.abs(pitch) > 0.3 ? -0.1 : 0)
+    const want = clamp(speed / 6.5) * 1.12 + (Math.abs(pitch) > 0.3 ? -0.1 : 0)
     this.vel += (want - this.lift) * 46 * dt - this.vel * 7.5 * dt
-    this.lift = clamp(this.lift + this.vel * dt, -0.05, 1.4)
+    this.lift = clamp(this.lift + this.vel * dt, -0.05, 1.5)
     this.side = lerp(this.side, clamp(-spin * 1.2, -0.6, 0.6), 1 - Math.exp(-dt * 7))
-    const len = 0.98
     for (let k = 0; k < COLS; k++) {
-      const u = ACROSS[k]
-      // Lies on the shoulders, then falls behind.
-      let x = u * this.width * 1.02
-      let y = 1.425 - Math.abs(u) ** 2 * 0.055
-      let z = -0.04 - (1 - u * u) * 0.055
+      const u = (k / (COLS - 1)) * 2 - 1
+      // Lies on the shoulders, then falls behind in folds.
+      const fold = Math.cos(k * Math.PI)
+      let x = u * this.width * 0.92
+      let y = this.top - Math.abs(u) ** 2 * 0.07
+      let z = -0.06 - (1 - u * u) * 0.04
       for (let r = 0; r < ROWS; r++) {
         const i = r * COLS + k
-        this.pos.setXYZ(i, x, y, z)
         const q = DOWN[r]
-        const wave = Math.sin(t * (3 + speed * 1.1) - q * 4.2 + u * 1.6) * (0.03 + 0.1 * clamp(speed / 5.4)) * q
-        const bend = this.lift * (0.35 + 0.75 * q) + wave + 0.05
-        const step = len * ((DOWN[r + 1] ?? 1) - q)
+        this.pos.setXYZ(i, x, y, z - fold * 0.02 * q)
+        const wave = Math.sin(t * (2.4 + speed * 1.2) - q * 4.2 + u * 1.6) * (0.03 + 0.12 * clamp(speed / 5.4)) * q
+        const bend = this.lift * (0.35 + 0.75 * q) + wave + 0.07
+        const step = this.long * ((DOWN[r + 1] ?? 1) - q)
         if (r === 0) {
-          z = -this.out + (1 - Math.abs(u)) * -0.02
+          z = -this.out + Math.abs(u) ** 2 * 0.045
           y -= step * 0.72
-          x *= 1.02
+          x *= 1.06
         } else {
           y -= Math.cos(bend) * step
           z -= Math.sin(bend) * step
-          x += u * 0.012 + this.side * 0.022 * q
+          x += u * 0.021 + this.side * 0.022 * q
         }
-        z -= Math.cos(u * 7.5) * 0.006 * q
       }
     }
     this.pos.needsUpdate = true

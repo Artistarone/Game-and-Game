@@ -1,10 +1,10 @@
 // Ties the world, its picture, its sound and the player's hands together.
 
 import * as THREE from 'three'
-import { clamp, smoothstep } from '../sim/rng.ts'
+import { clamp, lerp, smoothstep } from '../sim/rng.ts'
 import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type NodeKind } from '../sim/data.ts'
 import { LAKE, SPAWN } from '../sim/terrain.ts'
-import { World, type Ev, type Look, type Player } from '../sim/world.ts'
+import { World, josa, type Ev, type Look, type Player } from '../sim/world.ts'
 import { BeastView } from './beasts.ts'
 import { Decor, uFeet } from './decor.ts'
 import { Fx, SHAPE } from './fx.ts'
@@ -261,6 +261,8 @@ class Game {
     this.snap = true
   }
   private snap = false
+  /** How far the view is lifted for someone in the saddle. */
+  private high = 0
 
   private applySettings() {
     this.sound.setVolume(this.settings.volume)
@@ -418,7 +420,8 @@ class Game {
     }
     if (this.found) {
       w.use(me, this.found.target)
-      this.fx.click(this.found.x, this.found.z, this.found.target.t === 'animal' ? 0xff7a5c : 0xfff2b8)
+      const a = this.found.target.t === 'animal' ? w.animals.find((q) => q.id === this.found!.target.id) : null
+      this.fx.click(this.found.x, this.found.z, a && a.owner !== me.id && !w.treat(me, a) ? 0xff7a5c : 0xfff2b8)
     } else if (this.hit) {
       w.goTo(me, this.hit.x, this.hit.z)
       this.fx.click(this.hit.x, this.hit.z, 0xf4fffb)
@@ -605,7 +608,9 @@ class Game {
     }
     if (f.target.t === 'animal') {
       const a = w.animals.find((q) => q.id === f.target.id)
-      return a ? [a.age < 0.7 ? `어린 ${SPECIES[a.sp].name}` : SPECIES[a.sp].name, '사냥'] : null
+      if (!a) return null
+      const does = a.owner === me!.id ? '타기' : w.treat(me!, a) ? `${item(w.treat(me!, a)!).name} 주기` : '사냥'
+      return [a.age < 0.7 ? `어린 ${SPECIES[a.sp].name}` : SPECIES[a.sp].name, does]
     }
     if (f.target.t === 'pile') {
       const p = w.piles.get(f.target.id)
@@ -801,6 +806,19 @@ class Game {
         this.kick(me.x, me.z, 7)
         break
       case 'swing': sound.swing(me.x, me.z); break
+      case 'fed': {
+        const y = w.groundY(e.x, e.z) + SPECIES[e.sp].tall * 0.8
+        sound.rustle(e.x, e.z)
+        fx.sparkle(e.x, y, e.z, e.won ? 22 : 6, C(e.won ? 0xffd98a : 0xffb3a0), e.won ? 0.9 : 0.5)
+        if (!mine || !e.won) break
+        sound.cry(e.sp, 'call', e.x, e.z)
+        ui.news(`${SPECIES[e.sp].name}${josa(SPECIES[e.sp].name, '이', '가')} 곁을 내줍니다`, '이제 등에 탈 수 있습니다')
+        break
+      }
+      case 'ride':
+        sound.roll(e.x, e.z)
+        if (e.on) this.fx.dust(e.x, e.z, 4, EARTH, 0.5, 1.2)
+        break
     }
   }
   private asleep = false
@@ -874,13 +892,16 @@ class Game {
     const old = !this.playing && me && !this.fresh ? me : null
     const spot = old ? { ...here, x: me!.x, z: me!.z, y: w.groundY(me!.x, me!.z), gear: me!.gear } : here
     if (man) {
-      man.update(snap ? 0.5 : dt, { x: spot.x, y: spot.y, z: spot.z, dir: this.playing ? spot.dir : st.yaw + 0.25, speed: spot.speed, act: spot.act, gear: spot.gear, dead: spot.dead, wet: w.wet(spot.x, spot.z), hurt: Math.max(0, 1 - (this.clock - this.lastHurt) * 4) })
-      if (man.steps !== this.steps) {
-        this.steps = man.steps
+      const ride = p?.ride ?? null
+      const seat = ride ? this.beasts.carry(snap ? 0.5 : dt, ride, w.groundY(p!.x, p!.z)) : null
+      man.update(snap ? 0.5 : dt, { seat, x: spot.x, y: spot.y, z: spot.z, dir: this.playing ? spot.dir : st.yaw + 0.25, speed: spot.speed, act: spot.act, gear: spot.gear, dead: spot.dead, wet: w.wet(spot.x, spot.z), hurt: Math.max(0, 1 - (this.clock - this.lastHurt) * 4) })
+      const beat = ride ? this.beasts.at(ride.id)!.steps + 0.5 : man.steps
+      if (beat !== this.steps) {
+        this.steps = beat
         const s = this.surface(spot.x, spot.z)
         this.sound.step(s, spot.x, spot.z)
         if (spot.speed > 3.5 || s === 'water') this.kick(spot.x, spot.z, 2)
-        if (s === 'sand') this.fx.footprint(spot.x, spot.z, spot.dir, man.steps % 2 === 0)
+        if (s === 'sand') this.fx.footprint(spot.x, spot.z, spot.dir, beat % 2 < 1)
       }
     }
 
@@ -899,7 +920,7 @@ class Game {
     }
 
     // Camera.
-    const focus = new THREE.Vector3(spot.x, spot.y, spot.z)
+    const focus = new THREE.Vector3(spot.x, spot.y + (this.high = lerp(this.high, p?.ride ? 0.9 : 0, 1 - Math.exp(-dt * 3))), spot.z)
     if (!this.playing) {
       this.titleYaw = -1.95 + Math.sin(this.clock * 0.12) * 0.05
       const wide = st.camera.aspect > 1.05
@@ -960,7 +981,7 @@ class Game {
     const me = this.me!
     pins.begin(st.camera, canvas.clientWidth, canvas.clientHeight)
     const lying = me.act.k === 'sleep' || me.act.k === 'wake' || me.dead > 0
-    const top = me.y + 2.08
+    const top = me.y + (me.ride ? 3.75 : 2.08)
     if (this.settings.names && !lying && st.dist < 32) pins.hold('me', 'tag', me.x, top, me.z, `${me.name}\n${titleOf(me.skills)}`)
     if (this.words && this.clock < this.words.until) pins.hold('talk', 'talk', me.x, top + (this.settings.names ? 0.75 : 0.1), me.z, this.words.text)
     const a = me.act

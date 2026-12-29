@@ -24,7 +24,7 @@ export function titleOf(skills: Record<SkillId, number>): string {
   return `${rank} ${SKILLS[best].job}`
 }
 
-export type Tag = 'wood' | 'handle' | 'head' | 'bind' | 'hide' | 'flower' | 'food' | 'fuel' | 'wall' | 'roof' | 'rug'
+export type Tag = 'wood' | 'handle' | 'head' | 'blade' | 'metal' | 'bind' | 'hide' | 'flower' | 'food' | 'fuel' | 'wall' | 'roof' | 'rug'
 
 export interface ItemDef {
   name: string
@@ -54,15 +54,19 @@ export const ITEMS = {
   palm: { name: '야자나무', kind: 'mat', color: 0xc4a878, tags: ['wood', 'handle', 'fuel', 'wall', 'roof'], light: 1.1, hard: 0.92, adj: '야자나무', desc: '해변에서 자라는 결이 거친 나무.' },
   stone: { name: '돌', kind: 'mat', color: 0x9fa5a3, tags: ['head', 'wall'], sharp: 0.85, hard: 1, adj: '돌', desc: '어디에나 있는 돌. 모든 것의 시작입니다.' },
   flint: { name: '부싯돌', kind: 'mat', color: 0x656a78, tags: ['head'], sharp: 1.15, hard: 1, adj: '부싯돌', desc: '깨뜨리면 날이 서는 돌.' },
-  obsidian: { name: '흑요석', kind: 'mat', color: 0x3a3048, tags: ['head'], sharp: 1.65, hard: 0.95, adj: '흑요석', desc: '언덕 위 검은 유리. 무엇보다 날카롭습니다.' },
-  bone: { name: '뼈', kind: 'mat', color: 0xece4cf, tags: ['head'], sharp: 1.05, hard: 0.75, adj: '뼈', desc: '가볍고 뾰족합니다.' },
+  obsidian: { name: '흑요석', kind: 'mat', color: 0x3a3048, tags: ['head', 'blade'], sharp: 1.65, hard: 0.95, adj: '흑요석', desc: '언덕 위 검은 유리. 무엇보다 날카롭습니다.' },
+  bone: { name: '뼈', kind: 'mat', color: 0xece4cf, tags: ['head', 'blade'], sharp: 1.05, hard: 0.75, adj: '뼈', desc: '가볍고 뾰족합니다.' },
   ore: { name: '구리 광석', kind: 'mat', color: 0xb0704c, desc: '붉은 줄이 든 돌. 화덕에서 녹입니다.' },
-  copper: { name: '구리', kind: 'mat', color: 0xe08a4e, tags: ['head'], sharp: 1.35, hard: 1.6, adj: '구리', desc: '단단하고 빛나는 금속.' },
+  copper: { name: '구리', kind: 'mat', color: 0xe08a4e, tags: ['head', 'blade', 'metal'], sharp: 1.35, hard: 1.6, adj: '구리', desc: '단단하고 빛나는 금속.' },
+  ironOre: { name: '쇠 광석', kind: 'mat', color: 0x6c5f80, desc: '묵직하고 검푸른 돌. 화덕에서 녹입니다.' },
+  iron: { name: '쇠', kind: 'mat', color: 0x8f8ba4, tags: ['head', 'blade', 'metal'], sharp: 1.55, hard: 2, adj: '쇠', desc: '섬에서 가장 단단한 금속. 갑옷이 됩니다.' },
+  crystal: { name: '푸른 수정', kind: 'mat', color: 0x35c3ea, tags: ['head', 'blade'], sharp: 1.95, hard: 1.2, adj: '수정', desc: '가장 높은 곳에서 스스로 빛나는 돌. 날로 벼려도 빛을 잃지 않습니다.' },
   fiber: { name: '풀섬유', kind: 'mat', color: 0xb7c069, tags: ['bind', 'roof', 'rug'], adj: '짚', desc: '질긴 풀을 비벼 꼰 끈.' },
   hideRabbit: { name: '토끼 가죽', kind: 'mat', color: 0xd8bf9c, tags: ['hide', 'rug'], hard: 0.6, adj: '토끼 가죽', desc: '부드럽지만 얇습니다.' },
   hideDeer: { name: '사슴 가죽', kind: 'mat', color: 0xbd8450, tags: ['hide', 'rug'], hard: 0.95, adj: '사슴 가죽', desc: '질기고 가볍습니다.' },
   hideBoar: { name: '멧돼지 가죽', kind: 'mat', color: 0x6d5243, tags: ['hide', 'rug'], hard: 1.35, adj: '멧돼지 가죽', desc: '두껍고 뻣뻣합니다.' },
-  hideWolf: { name: '늑대 가죽', kind: 'mat', color: 0x8b95a5, tags: ['hide', 'rug'], hard: 1.2, adj: '늑대 가죽', desc: '잿빛 털이 빽빽합니다.' },
+  hideWolf: { name: '늑대 가죽', kind: 'mat', color: 0x6a5a5c, tags: ['hide', 'rug'], hard: 1.2, adj: '늑대 가죽', desc: '검은 털이 빽빽합니다.' },
+  hideMoose: { name: '큰뿔 가죽', kind: 'mat', color: 0x4a3a40, tags: ['hide', 'rug'], hard: 1.5, adj: '큰뿔', desc: '검고 두꺼운 털. 섬에서 가장 질깁니다.' },
   berry: { name: '산딸기', kind: 'food', color: 0xd9364f, tags: ['food'], fill: 6, heal: 4, adj: '산딸기', desc: '새콤합니다.' },
   mushroom: { name: '버섯', kind: 'food', color: 0xd98d5f, tags: ['food'], fill: 8, heal: 2, adj: '버섯', desc: '숲 그늘에서 자랍니다.' },
   coconut: { name: '야자열매', kind: 'food', color: 0x8a5f3c, tags: ['food'], fill: 12, heal: 5, adj: '야자', desc: '시원한 물이 들어 있습니다.' },
@@ -81,12 +85,19 @@ export const ITEMS = {
   axe: { name: '도끼', kind: 'gear', color: 0x9fa5a3, slot: 'hand', desc: '나무를 벱니다.' },
   pick: { name: '곡괭이', kind: 'gear', color: 0x9fa5a3, slot: 'hand', desc: '바위를 캡니다.' },
   spear: { name: '창', kind: 'gear', color: 0x9fa5a3, slot: 'hand', desc: '멀리서 찌릅니다.' },
+  sword: { name: '검', kind: 'gear', color: 0x8f8ba4, slot: 'hand', desc: '고르게 잘 듭니다.' },
+  twin: { name: '쌍검', kind: 'gear', color: 0x35c3ea, slot: 'hand', desc: '두 손에 하나씩. 쉬지 않고 벱니다.' },
+  hammer: { name: '큰망치', kind: 'gear', color: 0x9fa5a3, slot: 'hand', desc: '느리지만 한 번에 무너뜨립니다.' },
   torch: { name: '횃불', kind: 'gear', color: 0xffa03c, slot: 'hand', desc: '들고 있으면 밝고, 늑대가 꺼립니다.' },
   grass: { name: '풀옷', kind: 'gear', color: 0xb7c069, slot: 'body', desc: '없는 것보다는 낫습니다.' },
   leather: { name: '옷', kind: 'gear', color: 0xbd8450, slot: 'body', desc: '가죽에 따라 단단함이 달라집니다.' },
+  fur: { name: '털가죽 갑옷', kind: 'gear', color: 0x6a5a5c, slot: 'body', desc: '털과 뼈를 두른 산사람의 차림.' },
+  plate: { name: '판금 갑옷', kind: 'gear', color: 0x8f8ba4, slot: 'body', desc: '온몸을 쇠로 감쌉니다. 염료를 쓰면 쇠에 빛깔이 입혀집니다.' },
   hat: { name: '밀짚모자', kind: 'gear', color: 0xe3c878, slot: 'head', desc: '햇볕을 가려 배가 천천히 고파집니다.' },
   hood: { name: '두건', kind: 'gear', color: 0xbd8450, slot: 'head', desc: '머리를 지켜 줍니다.' },
-  cape: { name: '망토', kind: 'gear', color: 0x8b95a5, slot: 'back', desc: '바람에 날립니다.' },
+  skull: { name: '뿔 투구', kind: 'gear', color: 0xece4cf, slot: 'head', desc: '커다란 뿔이 달린 해골을 눌러씁니다.' },
+  helm: { name: '투구', kind: 'gear', color: 0x8f8ba4, slot: 'head', desc: '얼굴까지 가립니다. 염료를 쓰면 깃털이 물듭니다.' },
+  cape: { name: '망토', kind: 'gear', color: 0x6a5a5c, slot: 'back', desc: '바람에 날립니다.' },
   pack: { name: '배낭', kind: 'gear', color: 0xbd8450, slot: 'pack', desc: '가방이 여덟 칸 늘어납니다.' },
 } satisfies Record<string, ItemDef>
 export type ItemId = keyof typeof ITEMS
@@ -129,18 +140,26 @@ export interface Recipe {
 export const RECIPES: Recipe[] = [
   { id: 'axe', out: 'axe', group: '도구', skill: 'craft', time: 1.6, slots: [{ label: '날', tag: 'head', n: 1 }, { label: '자루', tag: 'handle', n: 1 }, { label: '끈', tag: 'bind', n: 2 }] },
   { id: 'pick', out: 'pick', group: '도구', skill: 'craft', time: 1.6, slots: [{ label: '날', tag: 'head', n: 2 }, { label: '자루', tag: 'handle', n: 1 }, { label: '끈', tag: 'bind', n: 2 }] },
-  { id: 'spear', out: 'spear', group: '도구', skill: 'craft', time: 1.6, slots: [{ label: '날', tag: 'head', n: 1 }, { label: '자루', tag: 'handle', n: 2 }, { label: '끈', tag: 'bind', n: 2 }] },
+  { id: 'spear', out: 'spear', group: '무기', skill: 'craft', time: 1.6, slots: [{ label: '날', tag: 'head', n: 1 }, { label: '자루', tag: 'handle', n: 2 }, { label: '끈', tag: 'bind', n: 2 }] },
+  { id: 'sword', out: 'sword', group: '무기', skill: 'craft', station: 'bench', time: 2, slots: [{ label: '날', tag: 'blade', n: 3 }, { label: '자루', tag: 'handle', n: 1 }, { label: '끈', tag: 'bind', n: 2 }] },
+  { id: 'twin', out: 'twin', group: '무기', skill: 'craft', station: 'bench', time: 2.4, slots: [{ label: '날', tag: 'blade', n: 5 }, { label: '자루', tag: 'handle', n: 2 }, { label: '끈', tag: 'bind', n: 4 }] },
+  { id: 'hammer', out: 'hammer', group: '무기', skill: 'craft', time: 2, slots: [{ label: '머리', tag: 'head', n: 5 }, { label: '자루', tag: 'handle', n: 2 }, { label: '끈', tag: 'bind', n: 4 }] },
   { id: 'torch', out: 'torch', group: '도구', skill: 'craft', time: 1, slots: [{ label: '자루', tag: 'handle', n: 1 }, { label: '심지', tag: 'bind', n: 3 }] },
   { id: 'bandage', out: 'bandage', group: '도구', skill: 'craft', time: 1, slots: [{ label: '천', tag: 'bind', n: 4 }] },
   { id: 'grass', out: 'grass', group: '옷', skill: 'craft', time: 1.8, slots: [{ label: '엮을 풀', tag: 'bind', n: 8 }] },
   { id: 'hat', out: 'hat', group: '옷', skill: 'craft', time: 1.6, slots: [{ label: '엮을 풀', tag: 'bind', n: 6 }] },
   { id: 'leather', out: 'leather', group: '옷', skill: 'craft', station: 'bench', time: 2.2, slots: [{ label: '가죽', tag: 'hide', n: 3 }, { label: '실', tag: 'bind', n: 3 }] },
   { id: 'hood', out: 'hood', group: '옷', skill: 'craft', station: 'bench', time: 1.8, slots: [{ label: '가죽', tag: 'hide', n: 2 }, { label: '실', tag: 'bind', n: 2 }] },
+  { id: 'fur', out: 'fur', group: '갑옷', skill: 'craft', station: 'bench', time: 2.6, slots: [{ label: '털가죽', tag: 'hide', n: 4 }, { label: '뼈', id: 'bone', n: 3 }, { label: '끈', tag: 'bind', n: 4 }] },
+  { id: 'skull', out: 'skull', group: '갑옷', skill: 'craft', station: 'bench', time: 2, slots: [{ label: '털가죽', tag: 'hide', n: 1 }, { label: '뼈', id: 'bone', n: 4 }, { label: '끈', tag: 'bind', n: 2 }] },
+  { id: 'plate', out: 'plate', group: '갑옷', skill: 'craft', station: 'bench', time: 3.2, slots: [{ label: '금속', tag: 'metal', n: 6 }, { label: '안감', tag: 'hide', n: 2 }, { label: '끈', tag: 'bind', n: 4 }] },
+  { id: 'helm', out: 'helm', group: '갑옷', skill: 'craft', station: 'bench', time: 2.4, slots: [{ label: '금속', tag: 'metal', n: 3 }, { label: '안감', tag: 'hide', n: 1 }, { label: '끈', tag: 'bind', n: 2 }] },
   { id: 'cape', out: 'cape', group: '옷', skill: 'craft', station: 'bench', time: 2, slots: [{ label: '가죽', tag: 'hide', n: 2 }, { label: '실', tag: 'bind', n: 2 }] },
   { id: 'pack', out: 'pack', group: '옷', skill: 'craft', time: 2, slots: [{ label: '가죽', tag: 'hide', n: 2 }, { label: '끈', tag: 'bind', n: 4 }] },
   { id: 'dye', out: 'dyeRed', group: '염료', skill: 'craft', time: 1.2, slots: [{ label: '꽃', tag: 'flower', n: 3 }] },
   { id: 'skewer', out: 'skewer', group: '요리', skill: 'cook', station: 'fire', time: 1.8, slots: [{ label: '첫 재료', tag: 'food', n: 1 }, { label: '둘째 재료', tag: 'food', n: 1 }] },
   { id: 'copper', out: 'copper', group: '제련', skill: 'craft', station: 'furnace', time: 2.4, slots: [{ label: '광석', id: 'ore', n: 2 }, { label: '땔감', tag: 'fuel', n: 1 }] },
+  { id: 'iron', out: 'iron', group: '제련', skill: 'craft', station: 'furnace', time: 2.8, slots: [{ label: '광석', id: 'ironOre', n: 2 }, { label: '땔감', tag: 'fuel', n: 2 }] },
 ]
 
 /** Name shown for a stack, built from what it was made of. */
@@ -153,7 +172,7 @@ export function nameOf(s: Pick<Stack, 'id' | 'make'>): string {
     const b = item(p[1]).adj
     return a === b ? `${a} 꼬치` : `${a} ${b} 꼬치`
   }
-  const adj = ['axe', 'pick', 'spear', 'leather', 'hood', 'cape', 'pack'].includes(s.id) ? item(p[0]).adj + ' ' : ''
+  const adj = ['axe', 'pick', 'spear', 'sword', 'twin', 'hammer', 'leather', 'fur', 'plate', 'helm', 'hood', 'cape', 'pack'].includes(s.id) ? item(p[0]).adj + ' ' : ''
   const q = QUALITY[s.make.q]
   return `${q ? q + ' ' : ''}${adj}${base.name}`
 }
@@ -184,9 +203,16 @@ export function statsOf(s: Pick<Stack, 'id' | 'make'>): Stats {
     case 'axe': return { chop: 10 * a.sharp! * force * q, dmg: 9 * a.sharp! * force * q, speed, reach: 1.5 }
     case 'pick': return { mine: 10 * a.hard! * force * q, dmg: 7 * a.hard! * force * q, speed: speed * 0.95, reach: 1.5 }
     case 'spear': return { dmg: 13 * a.sharp! * force * q, speed: speed * 0.95, reach: 2.5 }
+    case 'sword': return { dmg: 14 * a.sharp! * force * q, speed: speed * 1.08, reach: 1.75 }
+    case 'twin': return { dmg: 11.5 * a.sharp! * force * q, speed: speed * 1.42, reach: 1.65 }
+    case 'hammer': return { dmg: 23 * a.hard! * force * q, speed: speed * 0.66, reach: 1.95, mine: 5 * a.hard! * force * q }
     case 'torch': return { dmg: 6, speed: 1, reach: 1.5, glow: true }
     case 'grass': return { armor: 2 * q }
     case 'leather': return { armor: 7 * a.hard! * q }
+    case 'fur': return { armor: 9 * a.hard! * q }
+    case 'plate': return { armor: 13 * a.hard! * q }
+    case 'helm': return { armor: 5 * a.hard! * q }
+    case 'skull': return { armor: 5 * q }
     case 'hood': return { armor: 3 * a.hard! * q }
     case 'cape': return { armor: 2 * a.hard! * q }
     case 'pack': return { slots: 8 }
@@ -200,7 +226,7 @@ export function statsOf(s: Pick<Stack, 'id' | 'make'>): Stats {
 
 export type PieceId =
   | 'floor' | 'wall' | 'window' | 'door' | 'roof' | 'fence'
-  | 'campfire' | 'bench' | 'furnace' | 'chest' | 'bed' | 'lamp' | 'table' | 'chair' | 'rug' | 'pot'
+  | 'campfire' | 'bench' | 'furnace' | 'chest' | 'bed' | 'lamp' | 'table' | 'chair' | 'rug' | 'pot' | 'banner'
 export interface PieceDef {
   name: string
   desc: string
@@ -228,12 +254,13 @@ export const PIECES: Record<PieceId, PieceDef> = {
   chair: { name: '의자', desc: '집을 집답게 만듭니다.', group: '살림', layer: 'prop', cost: [{ tag: 'wood', n: 2 }] },
   rug: { name: '깔개', desc: '가죽이나 짚으로 짭니다.', group: '살림', layer: 'prop', cost: [{ tag: 'rug', n: 3 }] },
   pot: { name: '화분', desc: '꽃 빛깔을 집에 들입니다.', group: '살림', layer: 'prop', cost: [{ tag: 'flower', n: 1 }, { id: 'stone', n: 1 }], solid: 0.2 },
+  banner: { name: '깃발', desc: '꽃 빛깔대로 물든 천에 섬의 뿔을 새깁니다.', group: '살림', layer: 'prop', cost: [{ tag: 'flower', n: 2 }, { id: 'fiber', n: 4 }, { id: 'branch', n: 2 }], solid: 0.2 },
 }
 export const PIECE_IDS = Object.keys(PIECES) as PieceId[]
 
 export type NodeKind =
   | 'oak' | 'birch' | 'pine' | 'palm'
-  | 'rock' | 'copperRock' | 'obsidianRock'
+  | 'rock' | 'copperRock' | 'obsidianRock' | 'ironRock' | 'crystalRock'
   | 'bush' | 'fiber' | 'mushroom' | 'flowerRed' | 'flowerBlue' | 'flowerYellow' | 'pebble' | 'driftwood'
   | 'crate' | 'bottle'
 
@@ -262,6 +289,8 @@ export const NODES: Record<NodeKind, NodeDef> = {
   rock: { name: '바위', skill: 'mine', tool: 'pick', hp: 38, solid: 0.85, pick: 1.05, tall: 1.1, yields: [{ id: 'stone', n: [5, 7] }, { id: 'flint', n: [1, 2], chance: 0.6 }], regrow: 1.2 },
   copperRock: { name: '구리 바위', skill: 'mine', tool: 'pick', hp: 48, solid: 0.85, pick: 1.05, tall: 1.2, yields: [{ id: 'ore', n: [3, 5] }, { id: 'stone', n: [2, 3] }], regrow: 1.6 },
   obsidianRock: { name: '흑요석', skill: 'mine', tool: 'pick', hp: 56, solid: 0.7, pick: 1, tall: 1.4, yields: [{ id: 'obsidian', n: [2, 3] }], regrow: 2 },
+  ironRock: { name: '쇠 바위', skill: 'mine', tool: 'pick', hp: 62, solid: 0.9, pick: 1.1, tall: 1.4, yields: [{ id: 'ironOre', n: [3, 5] }, { id: 'stone', n: [2, 3] }], regrow: 1.8 },
+  crystalRock: { name: '푸른 수정', skill: 'mine', tool: 'pick', hp: 70, solid: 0.8, pick: 1.1, tall: 1.8, yields: [{ id: 'crystal', n: [2, 3] }], regrow: 2.4 },
   bush: { name: '산딸기 덤불', skill: 'forage', hp: 1, solid: 0, pick: 0.8, tall: 0.9, yields: [{ id: 'berry', n: [3, 5] }], regrow: 0.6 },
   fiber: { name: '질긴 풀', skill: 'forage', hp: 1, solid: 0, pick: 0.6, tall: 0.9, yields: [{ id: 'fiber', n: [2, 3] }], regrow: 0.5 },
   mushroom: { name: '버섯', skill: 'forage', hp: 1, solid: 0, pick: 0.45, tall: 0.4, yields: [{ id: 'mushroom', n: [1, 3] }], regrow: 0.7 },
@@ -274,7 +303,7 @@ export const NODES: Record<NodeKind, NodeDef> = {
   bottle: { name: '병에 든 쪽지', skill: 'forage', hp: 1, solid: 0, pick: 0.6, tall: 0.4, yields: [], regrow: 0 },
 }
 
-export type Species = 'rabbit' | 'deer' | 'boar' | 'wolf'
+export type Species = 'rabbit' | 'deer' | 'boar' | 'wolf' | 'moose'
 export interface SpeciesDef {
   name: string
   hp: number
@@ -287,6 +316,8 @@ export interface SpeciesDef {
   /** Below this, others wander in from elsewhere, so nothing dies out for good. */
   floor: number
   home: ('meadow' | 'birch' | 'oak' | 'pine' | 'rock')[]
+  /** Strong enough to carry someone. */
+  mount?: boolean
   drops: { id: ItemId; n: [number, number] }[]
 }
 export const SPECIES: Record<Species, SpeciesDef> = {
@@ -294,6 +325,7 @@ export const SPECIES: Record<Species, SpeciesDef> = {
   deer: { name: '사슴', hp: 38, speed: 7.2, dmg: 0, radius: 0.45, tall: 1.6, cap: 9, floor: 3, home: ['oak', 'birch', 'meadow'], drops: [{ id: 'meat', n: [2, 3] }, { id: 'hideDeer', n: [2, 2] }, { id: 'bone', n: [1, 2] }] },
   boar: { name: '멧돼지', hp: 64, speed: 5.6, dmg: 13, radius: 0.5, tall: 1, cap: 6, floor: 2, home: ['oak', 'pine'], drops: [{ id: 'meat', n: [3, 4] }, { id: 'hideBoar', n: [2, 2] }, { id: 'bone', n: [1, 2] }] },
   wolf: { name: '늑대', hp: 52, speed: 6.6, dmg: 12, radius: 0.45, tall: 1.05, cap: 5, floor: 2, home: ['pine', 'rock'], drops: [{ id: 'meat', n: [1, 2] }, { id: 'hideWolf', n: [2, 2] }, { id: 'bone', n: [1, 3] }] },
+  moose: { name: '큰뿔', hp: 130, speed: 6.4, dmg: 16, radius: 0.75, tall: 2.5, cap: 4, floor: 2, home: ['birch', 'oak', 'meadow'], mount: true, drops: [{ id: 'meat', n: [5, 6] }, { id: 'hideMoose', n: [3, 3] }, { id: 'bone', n: [3, 4] }] },
 }
 
 export interface Note {

@@ -2,7 +2,7 @@
 
 import * as THREE from 'three'
 import { clamp, lerp, smoothstep } from '../sim/rng.ts'
-import { cloudTexture, U } from './style.ts'
+import { cloudTexture, TONE, U } from './style.ts'
 
 interface Hour {
   h: number
@@ -16,23 +16,120 @@ interface Hour {
   haze: number
   zenith: number
 }
+// Warm light from the sun, violet light from everywhere else.
 const HOURS: Hour[] = [
-  { h: 0, sun: 0x9dbbff, k: 1.35, sky: 0x5878c8, ground: 0x2c3a62, a: 1.6, haze: 0x182a4a, zenith: 0x0b1530 },
-  { h: 4.2, sun: 0x9dbbff, k: 1.3, sky: 0x5c7ac8, ground: 0x303c62, a: 1.6, haze: 0x223458, zenith: 0x101c3c },
-  { h: 5.4, sun: 0xffb58c, k: 1.5, sky: 0x9b9fd8, ground: 0x5a4d5c, a: 1.75, haze: 0xe9b7a4, zenith: 0x5f7bb8 },
-  { h: 6.6, sun: 0xffcb94, k: 2.6, sky: 0xc3cdf2, ground: 0x8a7560, a: 1.9, haze: 0xffdcb8, zenith: 0x7fb0dc },
-  { h: 9, sun: 0xfff0d2, k: 3.15, sky: 0xcfe4ff, ground: 0x9c9470, a: 1.95, haze: 0xdff2f2, zenith: 0x6bbbe6 },
-  { h: 13, sun: 0xfff6e4, k: 3.3, sky: 0xd4e8ff, ground: 0xa39c76, a: 2, haze: 0xdaf1f5, zenith: 0x5db4e4 },
-  { h: 16.5, sun: 0xffe6b4, k: 3.15, sky: 0xd2def8, ground: 0xa28d66, a: 1.9, haze: 0xf4ead2, zenith: 0x74b2dc },
-  { h: 18.6, sun: 0xffa866, k: 2.7, sky: 0xc0b2e0, ground: 0x86634f, a: 1.7, haze: 0xffbf94, zenith: 0x7f86c4 },
-  { h: 19.8, sun: 0xff8a78, k: 1.5, sky: 0x8a86cc, ground: 0x4c4460, a: 1.6, haze: 0xb688a8, zenith: 0x46508f },
-  { h: 21, sun: 0x9db4ff, k: 1.3, sky: 0x5a75c4, ground: 0x303a60, a: 1.6, haze: 0x223358, zenith: 0x101b3a },
-  { h: 24, sun: 0x9dbbff, k: 1.35, sky: 0x5878c8, ground: 0x2c3a62, a: 1.6, haze: 0x182a4a, zenith: 0x0b1530 },
+  { h: 0, sun: 0xa4b4ff, k: 1.5, sky: 0x6a68d0, ground: 0x30305e, a: 1.35, haze: 0x231f4e, zenith: 0x0e0e30 },
+  { h: 4.2, sun: 0xa4b4ff, k: 1.4, sky: 0x6c6ad0, ground: 0x343260, a: 1.35, haze: 0x2c2858, zenith: 0x14143c },
+  { h: 5.4, sun: 0xffa27c, k: 1.9, sky: 0x9088dc, ground: 0x5c4458, a: 1.4, haze: 0xe39f9c, zenith: 0x6a68b4 },
+  { h: 6.6, sun: 0xffc088, k: 3.1, sky: 0xb0a8f0, ground: 0x84604e, a: 1.4, haze: 0xf6c6ae, zenith: 0x8a92d2 },
+  { h: 9, sun: 0xffdcae, k: 3.75, sky: 0xc2bdf6, ground: 0x8e6c58, a: 1.45, haze: 0xe2c8d6, zenith: 0x86a0dc },
+  { h: 13, sun: 0xffe8c8, k: 3.9, sky: 0xc9c8f8, ground: 0x967660, a: 1.5, haze: 0xd9cde6, zenith: 0x7ba2e0 },
+  { h: 16.5, sun: 0xffd29a, k: 3.8, sky: 0xc2b6f2, ground: 0x906650, a: 1.42, haze: 0xeccac6, zenith: 0x8c96d4 },
+  { h: 18.6, sun: 0xff9a60, k: 3.2, sky: 0xa694e2, ground: 0x76503f, a: 1.35, haze: 0xf4aa92, zenith: 0x7c72bc },
+  { h: 19.8, sun: 0xff7c74, k: 1.8, sky: 0x8074cc, ground: 0x4a3a5a, a: 1.35, haze: 0xa8709a, zenith: 0x464088 },
+  { h: 21, sun: 0xa4b0ff, k: 1.4, sky: 0x6a68d0, ground: 0x34325e, a: 1.35, haze: 0x2c2757, zenith: 0x13123a },
+  { h: 24, sun: 0xa4b4ff, k: 1.5, sky: 0x6a68d0, ground: 0x30305e, a: 1.35, haze: 0x231f4e, zenith: 0x0e0e30 },
 ]
 const ca = new THREE.Color()
 const cb = new THREE.Color()
 
 export type Quality = 'low' | 'mid' | 'high'
+
+const FULL = 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4( position.xy, 0.0, 1.0 ); }'
+/** Light that spills over from bright things, a soft frame, and the colour grade. */
+class Finish {
+  private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  private readonly tri = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)))
+  private readonly main: THREE.WebGLRenderTarget
+  private readonly near: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget]
+  private readonly wide: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget]
+  private readonly pick: THREE.ShaderMaterial
+  private readonly blur: THREE.ShaderMaterial
+  private readonly last: THREE.ShaderMaterial
+  constructor(samples: number) {
+    const rt = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false })
+    this.main = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples })
+    this.near = [rt(), rt()]
+    this.wide = [rt(), rt()]
+    this.tri.frustumCulled = false
+    const base = { vertexShader: FULL, depthTest: false, depthWrite: false, toneMapped: false }
+    this.pick = new THREE.ShaderMaterial({
+      ...base, uniforms: { tIn: { value: null }, uPx: { value: new THREE.Vector2() }, uOver: { value: 0.9 } },
+      fragmentShader: `uniform sampler2D tIn; uniform vec2 uPx; uniform float uOver; varying vec2 vUv;
+        vec3 bright( vec2 d ) { vec3 c = min( texture2D( tIn, vUv + d * uPx ).rgb, vec3( 6.0 ) ); float m = max( c.r, max( c.g, c.b ) ); return c * ( max( 0.0, m - uOver ) / max( m, 1e-4 ) ); }
+        void main() { gl_FragColor = vec4( ( bright( vec2( -1.0, -1.0 ) ) + bright( vec2( 1.0, -1.0 ) ) + bright( vec2( -1.0, 1.0 ) ) + bright( vec2( 1.0, 1.0 ) ) ) * 0.25, 1.0 ); }`,
+    })
+    this.blur = new THREE.ShaderMaterial({
+      ...base, uniforms: { tIn: { value: null }, uStep: { value: new THREE.Vector2() } },
+      fragmentShader: `uniform sampler2D tIn; uniform vec2 uStep; varying vec2 vUv;
+        void main() {
+          vec3 c = texture2D( tIn, vUv ).rgb * 0.227;
+          c += ( texture2D( tIn, vUv + uStep * 1.385 ).rgb + texture2D( tIn, vUv - uStep * 1.385 ).rgb ) * 0.316;
+          c += ( texture2D( tIn, vUv + uStep * 3.231 ).rgb + texture2D( tIn, vUv - uStep * 3.231 ).rgb ) * 0.0703;
+          gl_FragColor = vec4( c, 1.0 );
+        }`,
+    })
+    this.last = new THREE.ShaderMaterial({
+      ...base, uniforms: { tIn: { value: null }, tNear: { value: null }, tWide: { value: null }, uFrame: { value: new THREE.Vector3(0.3, 0.17, 0.42) } },
+      fragmentShader: `uniform sampler2D tIn; uniform sampler2D tNear; uniform sampler2D tWide; uniform vec3 uFrame; varying vec2 vUv;
+        ${TONE}
+        void main() {
+          vec3 c = texture2D( tIn, vUv ).rgb;
+          c += texture2D( tNear, vUv ).rgb * 0.34 + texture2D( tWide, vUv ).rgb * 0.42;
+          vec2 q = ( vUv - 0.5 ) * vec2( 1.0, 0.94 );
+          float v = smoothstep( 0.3, 0.86, length( q ) );
+          c = mix( c, c * uFrame * 1.6, v * 0.62 );
+          c = styleTone( c );
+          gl_FragColor = vec4( c, 1.0 );
+          #include <colorspace_fragment>
+          gl_FragColor.rgb += ( fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) - 0.5 ) / 255.0;
+        }`,
+    })
+  }
+  size(w: number, h: number) {
+    this.main.setSize(w, h)
+    for (const t of this.near) t.setSize(Math.max(1, w >> 2), Math.max(1, h >> 2))
+    for (const t of this.wide) t.setSize(Math.max(1, w >> 4), Math.max(1, h >> 4))
+  }
+  private pass(gl: THREE.WebGLRenderer, mat: THREE.ShaderMaterial, from: THREE.WebGLRenderTarget, to: THREE.WebGLRenderTarget | null) {
+    mat.uniforms.tIn.value = from.texture
+    this.tri.material = mat
+    gl.setRenderTarget(to)
+    gl.render(this.tri, this.cam)
+  }
+  private smooth(gl: THREE.WebGLRenderer, t: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget], times: number) {
+    for (let i = 0; i < times; i++) {
+      this.blur.uniforms.uStep.value.set((i + 1) / t[0].width, 0)
+      this.pass(gl, this.blur, t[0], t[1])
+      this.blur.uniforms.uStep.value.set(0, (i + 1) / t[0].height)
+      this.pass(gl, this.blur, t[1], t[0])
+    }
+  }
+  draw(gl: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+    gl.setRenderTarget(this.main)
+    gl.render(scene, camera)
+    const info = { ...gl.info.render }
+    const shadows = gl.shadowMap.autoUpdate
+    gl.shadowMap.autoUpdate = false
+    this.pick.uniforms.uPx.value.set(1 / this.main.width, 1 / this.main.height)
+    this.pick.uniforms.uOver.value = 0.92
+    this.pass(gl, this.pick, this.main, this.near[0])
+    this.pick.uniforms.uPx.value.set(1 / this.near[0].width, 1 / this.near[0].height)
+    this.pick.uniforms.uOver.value = 0
+    this.pass(gl, this.pick, this.near[0], this.wide[0])
+    this.smooth(gl, this.near, 1)
+    this.smooth(gl, this.wide, 2)
+    this.last.uniforms.tNear.value = this.near[0].texture
+    this.last.uniforms.tWide.value = this.wide[0].texture
+    this.pass(gl, this.last, this.main, null)
+    gl.shadowMap.autoUpdate = shadows
+    Object.assign(gl.info.render, info)
+  }
+  dispose() {
+    for (const t of [this.main, ...this.near, ...this.wide]) t.dispose()
+    for (const m of [this.pick, this.blur, this.last]) m.dispose()
+  }
+}
 
 export class Stage {
   readonly gl: THREE.WebGLRenderer
@@ -56,10 +153,11 @@ export class Stage {
   private readonly domeUni = { uLow: { value: new THREE.Color() }, uHigh: { value: new THREE.Color() }, uPuff: { value: new THREE.Color() }, uGlow: { value: new THREE.Color() }, uSunAt: { value: new THREE.Vector3() }, uCloud: U.uCloud, uTime: U.uTime }
   private shadowSize = 2048
   private ratio = 1
+  private finish: Finish | null = null
   shake = 0
 
   constructor(canvas: HTMLCanvasElement, quality: Quality) {
-    this.gl = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low', powerPreference: 'high-performance' })
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' })
     this.gl.toneMapping = THREE.CustomToneMapping
     this.gl.toneMappingExposure = 1
     this.gl.shadowMap.enabled = true
@@ -103,6 +201,9 @@ export class Stage {
     this.sun.shadow.radius = q === 'high' ? 2.4 : 1.6
     this.sun.shadow.map?.dispose()
     this.sun.shadow.map = null
+    this.finish?.dispose()
+    // Drawing without it is quicker.
+    this.finish = q === 'low' ? null : new Finish(4)
     this.resize()
   }
   resize() {
@@ -110,6 +211,8 @@ export class Stage {
     const h = this.gl.domElement.clientHeight || innerHeight
     this.gl.setPixelRatio(Math.min(devicePixelRatio || 1, this.ratio))
     this.gl.setSize(w, h, false)
+    const d = this.gl.getDrawingBufferSize(new THREE.Vector2())
+    this.finish?.size(d.x, d.y)
     this.camera.aspect = w / h
     this.camera.updateProjectionMatrix()
   }
@@ -170,8 +273,8 @@ export class Stage {
     c.updateMatrixWorld()
     this.dome.position.copy(c.position)
     const fog = this.scene.fog as THREE.Fog
-    fog.near = this.dist + 45
-    fog.far = this.dist + 230
+    fog.near = this.dist + 22
+    fog.far = this.dist + 200
 
     // Shadows cover what is seen, in steps of whole texels so that they hold still.
     const R = clamp(this.dist * 0.92, 11, 46)
@@ -211,6 +314,7 @@ export class Stage {
     U.uHole.value.set((s.x * 0.5 + 0.5) * d.x, (s.y * 0.5 + 0.5) * d.y, px, -v.z)
   }
   draw() {
-    this.gl.render(this.scene, this.camera)
+    if (this.finish) this.finish.draw(this.gl, this.scene, this.camera)
+    else this.gl.render(this.scene, this.camera)
   }
 }

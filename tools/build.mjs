@@ -5,6 +5,7 @@ import { createServer } from 'node:http'
 
 const serve = process.argv.includes('--serve')
 const entry = process.argv.find((a) => a.endsWith('.ts')) ?? 'src/client/main.ts'
+const dir = process.argv.find((a) => a.startsWith('--out='))?.slice(6) ?? 'dist'
 const opts = { entryPoints: [entry], bundle: true, write: false, format: 'iife', target: 'es2022', minify: !serve, legalComments: 'none', logLevel: 'warning' }
 
 async function page(js) {
@@ -26,8 +27,8 @@ if (serve) {
   }).listen(5173, () => console.log('http://localhost:5173'))
 } else {
   const r = await build(opts)
-  await mkdir('dist', { recursive: true })
+  await mkdir(dir, { recursive: true })
   const out = await page(r.outputFiles[0].text)
-  await writeFile('dist/index.html', out)
-  console.log(`dist/index.html ${(out.length / 1024).toFixed(0)} KB`)
+  await writeFile(`${dir}/index.html`, out)
+  console.log(`${dir}/index.html ${(out.length / 1024).toFixed(0)} KB`)
 }

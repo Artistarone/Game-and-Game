@@ -1,13 +1,15 @@
 // Buildings and furniture, coloured by what they were built from.
+// Heavy timber, uneven shingles and big stones, with a pale worn line along every edge.
 
 import * as THREE from 'three'
-import { clamp, hash2, mulberry } from '../sim/rng.ts'
+import { clamp, hash2, mulberry, type Rng } from '../sim/rng.ts'
 import { ITEMS, PIECES, type ItemId, type PieceId } from '../sim/data.ts'
 import type { Struct, World } from '../sim/world.ts'
 import { Batch } from './batch.ts'
-import { C, Geo, curve, lum, mix, type V3 } from './geo.ts'
+import { C, Geo, curve, mix, norm, ramp, type Paint, type V3 } from './geo.ts'
+import { boulder, stonePaint } from './flora.ts'
+import { crest } from './gear.ts'
 import { lambert, stylize, U } from './style.ts'
-import { woodColor } from './tools.ts'
 
 const WALL = 2.5
 /** How much a roof climbs over one tile. */
@@ -16,149 +18,218 @@ const EAVE = 0.42
 const WHITE = C(0xffffff)
 
 const isStone = (m: ItemId) => m === 'stone'
-const dark = (m: ItemId) => (isStone(m) ? C(0x7d8482) : m === 'birch' ? C(0xb79a6b) : lum(woodColor(m), 0.68))
+const LUMBER: Partial<Record<ItemId, number>> = { oak: 0x86624c, pine: 0xa27656, birch: 0xcdb79e, palm: 0xb0906e, branch: 0x86624c }
+const timber = (m: ItemId) => C(LUMBER[m] ?? ITEMS[m].color)
+const dark = (m: ItemId) => (isStone(m) ? C(0x6f6574) : m === 'birch' ? C(0x86685a) : ramp(timber(m), 0.24))
+const STONES = [C(0x9b9096), C(0xada094), C(0x867c8c), C(0x9d8d84)]
+const IRON = C(0x565468)
 
-/** Boards of uneven colour. */
-function board(g: Geo, w: number, h: number, d: number, c: THREE.Color, r: () => number, b = 0.018) {
-  g.box(w, h, d, lum(mix(c, C(0xd9b98a), r() * 0.16), 0.86 + r() * 0.24), b, true)
+/** Flat planes with pale worn edges. */
+export function worn(c: THREE.Color): Paint {
+  const edge = mix(ramp(c, 0.84), C(0xffe4c0), 0.2)
+  const low = ramp(c, 0.24)
+  return (_x, _y, _z, nx, ny, nz) => (Math.max(Math.abs(nx), Math.abs(ny), Math.abs(nz)) > 0.965 ? ramp(c, 0.45 + ny * 0.2) : ny < -0.25 ? low : edge)
 }
-/** Courses of rough blocks filling a rectangle in the xy plane. */
-function stones(g: Geo, x0: number, x1: number, y0: number, y1: number, depth: number, seed: number, c = C(0xa3aaa7), row = 0.32) {
+/** Shapes cut by hand: worn edges, and corners that are a little off. */
+export class Hewn extends Geo {
+  private count = 0
+  /** How far off the corners are, as a part of the thinnest side. */
+  rough = 0.07
+  override box(w: number, h: number, d: number, paint: Paint, b = 0.03, mid = false) {
+    const c = typeof paint === 'function' ? paint : worn(paint)
+    const [x, y, z] = [w / 2, h / 2, d / 2]
+    b = Math.min(b, x * 0.8, y * 0.8, z * 0.8)
+    const o = mid ? 0 : y
+    const m: V3 = [0, o, 0]
+    const r = mulberry(Math.round(w * 971 + h * 577 + d * 313) + this.count++ * 7)
+    const q = Math.min(w, h, d) * this.rough
+    const off = Array.from({ length: 24 }, () => (r() - 0.5) * 2 * q)
+    const at = (sx: number, sy: number, sz: number, px: number, py: number, pz: number): V3 => {
+      const i = ((sx > 0 ? 4 : 0) + (sy > 0 ? 2 : 0) + (sz > 0 ? 1 : 0)) * 3
+      return [sx * px + off[i], o + sy * py + off[i + 1], sz * pz + off[i + 2]]
+    }
+    const px = (sx: number, sy: number, sz: number) => at(sx, sy, sz, x, y - b, z - b)
+    const py = (sx: number, sy: number, sz: number) => at(sx, sy, sz, x - b, y, z - b)
+    const pz = (sx: number, sy: number, sz: number) => at(sx, sy, sz, x - b, y - b, z)
+    for (const s of [-1, 1]) {
+      this.face([px(s, -1, -1), px(s, 1, -1), px(s, 1, 1), px(s, -1, 1)], c, m)
+      this.face([py(-1, s, -1), py(1, s, -1), py(1, s, 1), py(-1, s, 1)], c, m)
+      this.face([pz(-1, -1, s), pz(1, -1, s), pz(1, 1, s), pz(-1, 1, s)], c, m)
+    }
+    for (const s of [-1, 1]) for (const t of [-1, 1]) {
+      this.face([px(s, t, -1), px(s, t, 1), py(s, t, 1), py(s, t, -1)], c, m)
+      this.face([px(s, -1, t), px(s, 1, t), pz(s, 1, t), pz(s, -1, t)], c, m)
+      this.face([py(-1, s, t), py(1, s, t), pz(1, s, t), pz(-1, s, t)], c, m)
+      for (const u of [-1, 1]) this.face([px(s, t, u), py(s, t, u), pz(s, t, u)], c, m)
+    }
+    return this
+  }
+}
+
+/** A board, every one of a different tone. */
+function board(g: Geo, w: number, h: number, d: number, c: THREE.Color, r: Rng, b = 0.022) {
+  g.box(w, h, d, worn(mix(ramp(c, 0.32 + r() * 0.36), C(0x8d8590), r() * 0.14)), b, true)
+}
+/** Courses of big uneven blocks filling a rectangle in the xy plane. */
+function stones(g: Geo, x0: number, x1: number, y0: number, y1: number, depth: number, seed: number, row = 0.42) {
   const r = mulberry(seed)
   const rows = Math.max(1, Math.round((y1 - y0) / row))
   const h = (y1 - y0) / rows
   for (let j = 0; j < rows; j++) {
-    let x = x0 - (j % 2 ? 0.16 : 0)
+    let x = x0
     while (x < x1 - 0.02) {
-      const w = 0.32 + r() * 0.26
-      const a = Math.max(x0, x)
-      let b = Math.min(x1, x + w)
-      if (x1 - b < 0.14) b = x1
-      const tone = 0.82 + r() * 0.3
-      const col = mix(lum(c, tone), C(0x9a9078), r() * 0.25)
-      const dz = depth * (0.94 + r() * 0.12)
-      const y = y0 + (j + 0.5) * h
-      g.move((a + b) / 2, y, 0, () => g.box(b - a - 0.012, h - 0.012, dz, (_x, yy, _z, _nx, ny) => lum(col, 0.92 + ny * 0.14 + (yy > 0 ? 0.03 : 0)), 0.045, true), 0, 0, (r() - 0.5) * 0.02)
+      let b = Math.min(x1, x + 0.36 + r() * 0.42)
+      if (x1 - b < 0.24) b = x1
+      const c = ramp(STONES[Math.floor(r() * STONES.length)], 0.38 + r() * 0.24)
+      const dz = depth * (0.9 + r() * 0.24)
+      const w = b - x
+      g.move((x + b) / 2, y0 + (j + 0.5) * h, 0, () => g.box(w - 0.014, h - 0.014, dz, c, 0.05, true), 0, 0, (r() - 0.5) * 0.03)
       x = b
-      if (b === x1) break
     }
   }
 }
 
 function floorGeo(m: ItemId) {
-  const g = new Geo()
+  const g = new Hewn()
   const r = mulberry(ITEMS[m].name.length * 31 + m.length)
   if (isStone(m)) {
-    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
-      const c = lum(mix(C(0xb1b7b2), C(0x9a9078), r() * 0.35), 0.86 + r() * 0.24)
-      g.move(-0.75 + i * 0.5, -0.09, -0.75 + j * 0.5, () => g.box(0.49, 0.18, 0.49, c, 0.03, true))
+    let z = -1
+    for (const d of [0.62, 0.72, 0.66]) {
+      let x = -1
+      while (x < 0.98) {
+        let b = Math.min(1, x + 0.44 + r() * 0.36)
+        if (1 - b < 0.3) b = 1
+        const c = ramp(STONES[Math.floor(r() * STONES.length)], 0.44 + r() * 0.22)
+        const w = b - x
+        g.move((x + b) / 2, -0.09 + (r() - 0.5) * 0.016, z + d / 2, () => g.box(w - 0.02, 0.18, d - 0.02, c, 0.03, true))
+        x = b
+      }
+      z += d
     }
   } else {
-    const c = woodColor(m)
-    for (let i = 0; i < 6; i++) {
-      const cut = 0.55 + r() * 0.9
-      const x = -1 + (i + 0.5) / 3
-      for (const [z0, z1] of [[-1, -1 + cut], [-1 + cut, 1]]) g.move(x, -0.055, (z0 + z1) / 2, () => board(g, 0.326, 0.11, z1 - z0 - 0.008, c, r, 0.012))
+    const c = timber(m)
+    for (let i = 0; i < 5; i++) {
+      const cut = 0.6 + r() * 0.8
+      for (const [z0, z1] of [[-1, -1 + cut], [-1 + cut, 1]]) g.move(-1 + (i + 0.5) * 0.4, -0.055 + (r() - 0.5) * 0.012, (z0 + z1) / 2, () => board(g, 0.39, 0.11, z1 - z0 - 0.01, c, r, 0.016))
     }
-    for (const z of [-0.93, 0.93]) g.move(0, -0.15, z, () => g.box(1.99, 0.12, 0.14, dark(m), 0.02, true))
+    for (const z of [-0.92, 0.92]) g.move(0, -0.16, z, () => g.box(1.99, 0.14, 0.16, dark(m), 0.025, true))
   }
   return g
 }
 
-function post(g: Geo, m: ItemId, x: number, h: number, w = 0.17) {
-  if (isStone(m)) {
-    for (let i = 0; i < 6; i++) g.move(x, (i + 0.5) * (h / 6), 0, () => g.box(0.3, h / 6 - 0.012, 0.3, lum(C(0xaab0ab), 0.88 + ((i * 7) % 5) * 0.05), 0.04, true))
-  } else g.move(x, h / 2, 0, () => g.box(w, h, w, dark(m), 0.025, true))
+/** Shared by the walls on both sides, so it has to come out the same for each. */
+function post(g: Hewn, m: ItemId, x: number, h: number, w = 0.25) {
+  const was = g.rough
+  g.rough = 0
+  if (isStone(m)) for (let i = 0; i < 5; i++) g.move(x, (i + 0.5) * (h / 5), 0, () => g.box(0.37, h / 5 - 0.014, 0.37, ramp(STONES[(i * 3) % 4], 0.46), 0.055, true))
+  else {
+    g.move(x, h / 2, 0, () => g.box(w, h, w, dark(m), 0.035, true))
+    g.move(x, 0.1, 0, () => g.box(0.36, 0.3, 0.36, STONES[2], 0.05, true))
+  }
+  g.rough = was
 }
 
 function wallGeo(m: ItemId, kind: 'wall' | 'window' | 'door') {
-  const g = new Geo()
+  const g = new Hewn()
   const r = mulberry(m.length * 13 + kind.length)
-  post(g, m, -1, WALL)
-  post(g, m, 1, WALL)
+  // The top stays under the slope of the roof.
+  const top = WALL - 0.12
+  post(g, m, -1, top)
+  post(g, m, 1, top)
   if (isStone(m)) {
-    stones(g, -0.92, 0.92, 0, WALL - 0.02, 0.24, 3)
+    stones(g, -0.9, 0.9, 0, top - 0.2, 0.28, 3)
+    stones(g, -0.94, 0.94, top - 0.2, top, 0.37, 9, 0.2)
     return g
   }
-  const c = woodColor(m)
+  const c = timber(m)
   const d = dark(m)
-  g.move(0, WALL - 0.08, 0, () => g.box(2, 0.16, 0.2, d, 0.02, true))
-  g.move(0, 0.07, 0, () => g.box(kind === 'door' ? 0.001 : 2, 0.14, 0.18, d, 0.02, true))
+  g.move(0, top - 0.09, 0, () => g.box(2, 0.21, 0.27, d, 0.035, true))
+  if (kind !== 'door') g.move(0, 0.1, 0, () => g.box(1.9, 0.2, 0.25, d, 0.035, true))
   const planks = (x0: number, x1: number, y0: number, y1: number, n: number) => {
-    for (let i = 0; i < n; i++) {
-      const w = (x1 - x0) / n
-      g.move(x0 + (i + 0.5) * w, (y0 + y1) / 2, (r() - 0.5) * 0.02, () => board(g, w - 0.01, y1 - y0, 0.1, c, r))
-    }
+    const w = (x1 - x0) / n
+    for (let i = 0; i < n; i++) g.move(x0 + (i + 0.5) * w, (y0 + y1) / 2, (r() - 0.5) * 0.034, () => board(g, w - 0.012, y1 - y0, 0.11, c, r), 0, 0, (r() - 0.5) * 0.014)
   }
   if (kind === 'wall') {
-    planks(-0.92, 0.92, 0.12, WALL - 0.14, 7)
-    // Braces.
-    for (const s of [-1, 1]) g.move(0, WALL / 2, s * 0.066, () => g.box(0.1, 2.5, 0.05, d, 0.012, true), 0, 0, s * 0.62)
+    planks(-0.9, 0.9, 0.18, top - 0.16, 5)
+    for (const s of [-1, 1]) {
+      g.move(0, WALL / 2 - 0.04, s * 0.085, () => g.box(0.16, 2.22, 0.08, d, 0.025, true), 0, 0, s * 0.66)
+      // Iron nails where the brace is held.
+      for (const q of [-0.86, 0, 0.86]) g.move(-Math.sin(s * 0.66) * q, WALL / 2 - 0.04 + Math.cos(0.66) * q, s * 0.13, () => g.blob([0, 0, 0], [0.03, 0.03, 0.016], C(0xa7a0b0), { detail: 0 }))
+    }
   } else if (kind === 'window') {
-    planks(-0.92, 0.92, 0.12, 0.92, 7)
-    planks(-0.92, 0.92, 1.86, WALL - 0.14, 7)
-    planks(-0.92, -0.62, 0.92, 1.86, 1)
-    planks(0.62, 0.92, 0.92, 1.86, 1)
-    g.move(0, 0.92, 0, () => g.box(1.42, 0.09, 0.3, d, 0.02, true))
-    g.move(0, 1.87, 0, () => g.box(1.36, 0.09, 0.2, d, 0.02, true))
-    for (const x of [-0.63, 0.63]) g.move(x, 1.4, 0, () => g.box(0.09, 0.95, 0.19, d, 0.02, true))
-    g.move(0, 1.4, 0, () => g.box(0.05, 0.9, 0.07, d, 0.01, true))
-    g.move(0, 1.4, 0, () => g.box(1.2, 0.05, 0.07, d, 0.01, true))
+    planks(-0.9, 0.9, 0.18, 0.92, 5)
+    planks(-0.9, 0.9, 1.88, top - 0.16, 5)
+    planks(-0.9, -0.62, 0.92, 1.88, 1)
+    planks(0.62, 0.9, 0.92, 1.88, 1)
+    g.move(0, 0.91, 0, () => g.box(1.5, 0.13, 0.36, d, 0.03, true))
+    g.move(0, 1.9, 0, () => g.box(1.46, 0.14, 0.26, d, 0.03, true))
+    for (const x of [-0.65, 0.65]) g.move(x, 1.4, 0, () => g.box(0.13, 0.95, 0.24, d, 0.025, true))
+    g.move(0, 1.4, 0, () => g.box(0.07, 0.9, 0.08, d, 0.015, true))
+    g.move(0, 1.4, 0, () => g.box(1.2, 0.07, 0.08, d, 0.015, true))
     // A box of herbs on the sill.
-    g.move(0, 0.99, 0.19, () => g.box(0.9, 0.13, 0.15, lum(c, 0.8), 0.02, true))
+    g.move(0, 1.02, 0.22, () => g.box(0.96, 0.15, 0.17, ramp(c, 0.36), 0.025, true))
     const q = mulberry(4)
-    for (let i = 0; i < 26; i++) {
-      const x = (q() - 0.5) * 0.84
-      const h = 0.09 + q() * 0.1
-      g.leaf([[x - 0.035, 1.04, 0.19], [x + 0.035, 1.04, 0.2], [x + (q() - 0.5) * 0.1, 1.04 + h, 0.19 + (q() - 0.3) * 0.13]], [0, 1, 0.4], mix(C(0x5f9a45), C(0xa9d45e), q()))
-      if (i % 4 === 0) g.blob([x, 1.06 + h, 0.22], 0.03, [C(0xf3c12f), C(0xf6f1e6), C(0xe8716a)][i % 3], { detail: 1 })
+    for (let i = 0; i < 20; i++) {
+      const x = (q() - 0.5) * 0.86
+      const h = 0.13 + q() * 0.12
+      const [a, b] = [(q() - 0.5) * 0.14, (q() - 0.3) * 0.18]
+      g.leaf([[x - 0.05, 1.08, 0.22], [x + a * 0.5 - 0.05, 1.08 + h * 0.6, 0.22 + b * 0.6], [x + a, 1.08 + h, 0.22 + b], [x + a * 0.5 + 0.05, 1.08 + h * 0.6, 0.22 + b * 0.6]], [0, 1, 0.4], mix(C(0x5c7a38), C(0xb4bf58), q()))
+      if (i % 4 === 0) g.blob([x, 1.1 + h, 0.25], 0.04, [C(0xe8a83a), C(0xf2dfd2), C(0xd2543f)][i % 3], { detail: 0 })
     }
   } else {
-    planks(-0.92, 0.92, 2.14, WALL - 0.14, 7)
-    for (const x of [-0.89, 0.89]) g.move(x, 1.07, 0, () => g.box(0.1, 2.14, 0.17, d, 0.02, true))
-    g.move(0, 2.12, 0, () => g.box(1.86, 0.1, 0.2, d, 0.02, true))
+    planks(-0.9, 0.9, 2.16, top - 0.16, 5)
+    for (const x of [-0.89, 0.89]) g.move(x, 1.07, 0, () => g.box(0.15, 2.14, 0.22, d, 0.03, true))
+    g.move(0, 2.14, 0, () => g.box(1.92, 0.17, 0.29, d, 0.035, true))
   }
   return g
 }
 /** Half of a double door, hinged at x = 0 and reaching to +x. */
 function leafGeo(m: ItemId) {
-  const g = new Geo()
+  const g = new Hewn()
   const r = mulberry(m.length + 5)
-  const c = woodColor(m)
-  for (let i = 0; i < 3; i++) g.move(0.14 + i * 0.27, 1.05, 0, () => board(g, 0.262, 2.0, 0.07, c, r))
-  for (const y of [0.4, 1.7]) g.move(0.41, y, 0, () => g.box(0.78, 0.13, 0.11, dark(m), 0.015, true))
-  g.move(0.72, 1.05, 0, () => g.blob([0, 0, 0], [0.035, 0.035, 0.09], C(0xd9a654), { detail: 1 }))
+  const c = timber(m)
+  for (let i = 0; i < 3; i++) g.move(0.14 + i * 0.27, 1.05, 0, () => board(g, 0.262, 2.0, 0.085, c, r))
+  for (const y of [0.4, 1.7]) {
+    g.move(0.41, y, 0, () => g.box(0.76, 0.12, 0.125, IRON, 0.015, true))
+    for (const x of [0.14, 0.41, 0.68]) for (const s of [-1, 1]) g.blob([x, y, s * 0.066], [0.026, 0.026, 0.016], C(0xc4bccc), { detail: 0 })
+  }
+  g.move(0.72, 1.05, 0, () => g.box(0.06, 0.2, 0.19, C(0xc78a4a), 0.015, true))
   return g
 }
 function fenceGeo(m: ItemId) {
-  const g = new Geo()
+  const g = new Hewn()
   const r = mulberry(m.length + 8)
-  const c = woodColor(m)
-  for (const x of [-1, 0, 1]) {
-    g.move(x, 0.38, 0, () => g.box(0.13, 1.36, 0.13, dark(m), 0.03, true))
-    g.move(x, 1.08, 0, () => g.box(0.16, 0.06, 0.16, lum(c, 0.95), 0.02, true))
+  const c = timber(m)
+  for (const x of [-1, 1]) {
+    const was = g.rough
+    g.rough = 0
+    g.move(x, 0.36, 0, () => g.box(0.24, 1.44, 0.24, ramp(c, 0.42), 0.045, true))
+    g.move(x, 1.1, 0, () => g.box(0.31, 0.13, 0.31, ramp(c, 0.56), 0.04, true))
+    g.rough = was
   }
-  for (const y of [0.42, 0.82]) for (const s of [-1, 1]) g.move(s * 0.5, y, 0.01, () => board(g, 0.98, 0.14, 0.06, c, r), 0, 0, (r() - 0.5) * 0.05)
+  for (const [y, z] of [[0.36, 0.02], [0.8, -0.01]]) g.move(0, y, z, () => board(g, 1.94, 0.19, 0.11, c, r, 0.03), 0, 0, (r() - 0.5) * 0.045)
   return g
 }
 /** Stones under the edge of a floor, `n` courses deep. */
 function skirtGeo(n: number) {
-  const g = new Geo()
-  stones(g, -1.02, 1.02, -0.1 - n * 0.3, -0.1, 0.3, 11 + n, C(0x9ea39c), 0.3)
+  const g = new Hewn()
+  stones(g, -1.04, 1.04, -0.1 - n * 0.3, -0.1, 0.36, 11 + n, 0.34)
   return g
 }
 function stiltGeo(n: number) {
-  const g = new Geo()
-  const c = C(0x86684c)
-  g.move(0, -0.1 - n * 0.25, 0, () => g.loft([{ p: [0, n * 0.25, 0], r: 0.1 }, { p: [0, 0, 0], r: 0.115 }, { p: [0, -n * 0.25, 0], r: 0.12, c: lum(c, 0.7) }], 8, c))
+  const g = new Hewn()
+  g.move(0, -0.1 - n * 0.25, 0, () => g.box(0.24, n * 0.5, 0.24, C(0x6c5248), 0.04, true))
   return g
 }
 /** Steps down from a door, going towards +z. */
 function stepsGeo(n: number) {
-  const g = new Geo()
+  const g = new Hewn()
   for (let i = 0; i < n; i++) {
     const y = -0.24 * (i + 1)
-    g.move(0, y - 0.35, 0.3 + i * 0.32, () => g.box(1.5 + i * 0.05, 0.7, 0.36, lum(C(0xaab0a8), 0.94 - (i % 2) * 0.07), 0.04, true))
+    const w = 1.6 + i * 0.06
+    const a = w * (0.4 + (i % 2) * 0.2)
+    g.move(-w / 2 + a / 2, y - 0.35, 0.3 + i * 0.32, () => g.box(a - 0.02, 0.7, 0.38, STONES[i % 4], 0.05, true))
+    g.move(w / 2 - (w - a) / 2, y - 0.35, 0.3 + i * 0.32, () => g.box(w - a - 0.02, 0.7, 0.36, STONES[(i + 1) % 4], 0.05, true))
   }
   return g
 }
@@ -205,21 +276,25 @@ export function roofShape(has: (tx: number, tz: number) => boolean, tx: number, 
 }
 const roofKey = (s: RoofShape) => s.h.join('') + s.open.map(Number).join('')
 
+/** Which way a slope faces, as a number that both halves of it share. */
+const facing = (dx: number, dz: number) => (Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 1 : 2) : dz > 0 ? 3 : 4)
+
 function roofGeo(m: ItemId, s: RoofShape) {
-  const g = new Geo()
+  const g = new Hewn()
   const thatch = m === 'fiber'
-  const base = thatch ? C(0xdcbb62) : woodColor(m)
-  const deep = thatch ? C(0xa9833c) : lum(woodColor(m), 0.62)
-  const rng = mulberry(roofKey(s).length + s.h[4] * 7 + s.h[0] + m.length * 3)
+  const base = thatch ? C(0xb8904e) : timber(m)
+  const under = thatch ? C(0x4e3828) : ramp(dark(m), 0.12)
   const at = (i: number, j: number) => (s.h[j * 3 + i] / 2) * RISE
   const pt = (i: number, j: number): P2 => [i - 1, j - 1]
   const cen = pt(1, 1)
   const ringIdx: [number, number][] = [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2], [0, 1]]
   const sideOf = [0, 0, 1, 1, 2, 2, 3, 3]
   const out: P2[] = [[0, -1], [1, 0], [0, 1], [-1, 0]]
-  const row = thatch ? RISE / 4 : RISE / 6
-  const col = thatch ? 0.125 : 0.25
-  const thick = thatch ? 0.12 : 0.065
+  const row = thatch ? RISE / 4 : RISE / 5
+  // Has to go into a tile a whole number of times, so that rows run on over the next one.
+  const cols = thatch ? 11 : 6
+  const col = 2 / cols
+  const thick = thatch ? 0.11 : 0.085
   for (let k = 0; k < 8; k++) {
     const a = ringIdx[k]
     const b = ringIdx[(k + 1) % 8]
@@ -248,53 +323,85 @@ function roofGeo(m: ItemId, s: RoofShape) {
       }
       poly = [cen, A, push(A), push(B), B]
     }
+    const own = poly
+    // Down the slope the lowest row lies over the tile next to it.
+    if (!s.open[side] && gx * out[side][0] + gz * out[side][1] < -1e-4) {
+      const on = (q: P2): P2 => [q[0] + out[side][0] * 0.22, q[1] + out[side][1] * 0.22]
+      poly = [cen, A, on(A), on(B), B]
+    }
     const gl = Math.hypot(gx, gz)
-    const [dx, dz] = gl > 1e-4 ? [gx / gl, gz / gl] : [0, 1]
-    const n: V3 = [-gx, 1, -gz]
-    const hs = poly.map(H)
-    const lo = gl > 1e-4 ? Math.floor(Math.min(...hs) / row - 0.001) : 0
-    const hi = gl > 1e-4 ? Math.ceil(Math.max(...hs) / row) : 1
+    const flat = gl < 1e-4
+    const [dx, dz] = flat ? [0, 1] : [gx / gl, gz / gl]
+    const n = norm([-gx, 1, -gz])
+    const hs = own.map(H)
+    const lo = flat ? 0 : Math.floor(Math.min(...hs) / row + 0.001)
+    const hi = flat ? 1 : Math.ceil(Math.max(...hs) / row)
     const across = (p: P2) => p[0] * -dz + p[1] * dx
+    const way = flat ? 0 : facing(dx, dz)
+    // Dark boards below, seen through the gaps.
+    g.leaf(own.map((p) => [p[0], H(p) + 0.004, p[1]] as V3), n, under)
     for (let r = lo; r < hi; r++) {
-      let band = poly
-      if (gl > 1e-4) {
-        band = cut(band, (p) => H(p) - r * row)
-        band = cut(band, (p) => (r + 1) * row - H(p))
-      }
-      if (band.length < 3) continue
-      const cs = band.map(across)
       const off = (((r % 2) + 2) % 2) * col * 0.5
+      const cs = poly.map(across)
       const c0 = Math.floor((Math.min(...cs) - off) / col)
       const c1 = Math.ceil((Math.max(...cs) - off) / col)
       for (let c = c0; c < c1; c++) {
-        let q = cut(band, (p) => across(p) - (c * col + off))
-        q = cut(q, (p) => (c + 1) * col + off - across(p))
+        // Told by place alone, so that a shingle cut by a seam matches its other half.
+        const id = (((c % cols) + cols) % cols) + r * 32 + way * 700
+        const u = (q: number) => hash2(id, q * 31 + m.length)
+        const long = flat ? 0 : row * (thatch ? 0.12 + u(1) * 0.42 : u(1) * u(1) * 0.4)
+        const bottom = r * row - long
+        const gap = thatch ? 0.006 : 0.008 + u(2) * 0.012
+        let q = poly
+        if (!flat) {
+          q = cut(q, (p) => H(p) - bottom)
+          q = cut(q, (p) => (r + 1) * row - H(p))
+        }
+        const [e0, e1] = [c * col + off + gap, (c + 1) * col + off - gap]
+        q = cut(q, (p) => across(p) - e0)
+        q = cut(q, (p) => e1 - across(p))
         if (q.length < 3) continue
-        const t = thick * (0.75 + rng() * 0.5)
-        const tone = lum(mix(base, thatch ? C(0xf3da8a) : C(0xe8c08a), rng() * 0.32), 0.84 + rng() * 0.24)
-        const lift = (p: P2) => H(p) + (gl > 1e-4 ? t * (1 - (H(p) - r * row) / row) + 0.012 : 0.04)
-        const top = q.map((p) => [p[0], lift(p), p[1]] as V3)
-        const lenN = Math.hypot(...n)
-        const nn: V3 = [n[0] / lenN, n[1] / lenN, n[2] / lenN]
-        // Slightly darker towards the upper end, where the next row covers it.
-        g.leaf(top, nn, (_x, y, _z) => mix(tone, deep, clamp((y - r * row - t) / row) * 0.32))
-        // Front edges.
+        const t = thick * (0.62 + u(3) * 0.86)
+        const tip = (u(4) - 0.5) * (thatch ? 0.02 : 0.045)
+        const tone = mix(ramp(base, 0.24 + u(5) * 0.44), thatch ? C(0xe2c074) : u(6) > 0.8 ? C(0x8f8290) : C(0xb58a5c), thatch ? u(6) * 0.45 : u(7) * 0.3)
+        const lift = (p: P2) => {
+          const w = (across(p) - e0) / (e1 - e0) - 0.5
+          return H(p) + (flat ? 0.05 : t * (1 - (H(p) - bottom) / (row + long)) + 0.014 + w * tip)
+        }
+        const span = row + long
+        g.leaf(q.map((p) => [p[0], lift(p), p[1]] as V3), norm([n[0] + -dz * tip * 3, n[1], n[2] + dx * tip * 3]), (_x, y, _z) => ramp(tone, 0.6 - clamp((y - bottom - t) / span) * 0.34))
         for (let i = 0; i < q.length; i++) {
           const [p, w] = [q[i], q[(i + 1) % q.length]]
-          if (gl > 1e-4 && H(p) - r * row < 1e-3 && H(w) - r * row < 1e-3) {
-            const bottom = r === lo ? 0.1 : 0.02
-            g.leaf([[p[0], lift(p), p[1]], [w[0], lift(w), w[1]], [w[0], H(w) - bottom, w[1]], [p[0], H(p) - bottom, p[1]]], [-dx * 0.9, 0.35, -dz * 0.9], lum(tone, thatch ? 0.72 : 0.66))
+          const front = !flat && Math.abs(H(p) - bottom) < 1e-3 && Math.abs(H(w) - bottom) < 1e-3
+          const eave = !flat && r === lo && s.open[side] && !front
+          const edge = [e0, e1].findIndex((e) => Math.abs(across(p) - e) < 1e-3 && Math.abs(across(w) - e) < 1e-3)
+          if (!front && edge < 0 && !eave) continue
+          const drop = r === lo && front && s.open[side] ? 0.12 : 0
+          const nn: V3 = front || edge < 0 ? [-dx * 0.9, 0.35, -dz * 0.9] : edge ? [-dz, 0.3, dx] : [dz, 0.3, -dx]
+          g.leaf([[p[0], lift(p), p[1]], [w[0], lift(w), w[1]], [w[0], H(w) - drop, w[1]], [p[0], H(p) - drop, p[1]]], nn, front ? ramp(tone, thatch ? 0.4 : 0.66) : ramp(tone, 0.3))
+          if (front && thatch) for (let j = 0; j < 3; j++) {
+            const e = (t: number, far: number): V3 => {
+              const [x, z] = [p[0] + (w[0] - p[0]) * t - dx * far, p[1] + (w[1] - p[1]) * t - dz * far]
+              return [x, lift(p) - far * gl * 0.9 - 0.004, z]
+            }
+            g.leaf([e(j / 3, 0), e((j + 1) / 3, 0), e((j + 0.2 + u(8 + j) * 0.6) / 3, 0.07 + u(12 + j) * 0.13)], n, ramp(tone, 0.4 + u(16 + j) * 0.3))
           }
         }
       }
     }
   }
   // Ridges and hips.
-  const beam = (a: V3, b: V3) => {
+  const spine = (a: V3, b: V3) => {
     if (thatch) {
       const pts = curve([a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.02, (a[2] + b[2]) / 2], b], 5)
-      g.loft(pts.map((p, i) => ({ p: [p[0], p[1] + 0.09, p[2]] as V3, r: [0.13, 0.085] as [number, number], c: i % 2 ? lum(base, 1.02) : lum(base, 0.86) })), 8, base, { along: true })
-    } else g.loft([a, b].map((p) => ({ p: [p[0], p[1] + 0.08, p[2]] as V3, r: [0.085, 0.06] as [number, number] })), 4, dark(m), { along: true, flat: true, twist: Math.PI / 4 })
+      g.loft(pts.map((p, i) => ({ p: [p[0], p[1] + 0.1, p[2]] as V3, r: (i % 2 ? [0.17, 0.12] : [0.14, 0.1]) as [number, number], c: i % 2 ? ramp(base, 0.62) : ramp(base, 0.34) })), 6, base, { along: true, flat: true })
+      return
+    }
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    const z = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).divideScalar(L)
+    const x = new THREE.Vector3(0, 1, 0).cross(z).normalize()
+    const y = z.clone().cross(x)
+    g.with(new THREE.Matrix4().makeBasis(x, y, z).setPosition((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + 0.1, (a[2] + b[2]) / 2), () => g.box(0.21, 0.13, L + 0.04, dark(m), 0.035, true))
   }
   for (let k = 0; k < 8; k++) {
     const [i, j] = ringIdx[k]
@@ -309,161 +416,207 @@ function roofGeo(m: ItemId, s: RoofShape) {
       const sx = i === 0 ? 3 : 1
       const sz = j === 0 ? 0 : 2
       if (s.open[sx] && s.open[sz]) {
-        e[0] += (i - 1) * EAVE
-        e[2] += (j - 1) * EAVE
-        e[1] -= EAVE * (RISE / 2)
+        e[0] += (i - 1) * (EAVE + 0.08)
+        e[2] += (j - 1) * (EAVE + 0.08)
+        e[1] -= (EAVE + 0.08) * (RISE / 2)
       }
     }
-    beam([0, at(1, 1), 0], e)
+    spine([0, at(1, 1), 0], e)
   }
-  if (s.h[4] === 1 && s.h.every((v, i) => i === 4 || v === 0)) g.blob([0, at(1, 1) + 0.12, 0], thatch ? [0.16, 0.13, 0.16] : [0.1, 0.12, 0.1], thatch ? lum(base, 0.95) : dark(m), { detail: 1 })
+  if (s.h[4] === 1 && s.h.every((v, i) => i === 4 || v === 0)) {
+    if (thatch) g.blob([0, at(1, 1) + 0.14, 0], [0.22, 0.17, 0.22], ramp(base, 0.5), { detail: 1, flat: true })
+    else g.move(0, at(1, 1) + 0.06, 0, () => g.box(0.26, 0.24, 0.26, dark(m), 0.05))
+  }
   return g
 }
 
 // ----------------------------------------------------------------- furniture
 
+/** The bell of a stone oven or a ring of stones: blocks set round a circle. */
+function ringOfStones(g: Geo, R: number, y: number, h: number, d: number, n: number, r: Rng, o: { skip?: (a: number) => boolean; shift?: number; lean?: number } = {}) {
+  for (let i = 0; i < n; i++) {
+    const a = ((i + (o.shift ?? 0)) / n) * 6.283
+    if (o.skip?.(a)) continue
+    g.move(Math.sin(a) * R, y, Math.cos(a) * R, () => g.box((6.283 * R) / n - 0.012, h, d, ramp(STONES[Math.floor(r() * 4)], 0.36 + r() * 0.26), 0.05, true), a, o.lean ?? 0)
+  }
+}
+
 function propGeo(piece: PieceId, m: ItemId): Geo {
-  const g = new Geo()
-  const c = ITEMS[m] && (ITEMS[m] as { tags?: string[] }).tags?.includes('handle') ? woodColor(m) : C(ITEMS[m].color)
-  const d = lum(c, 0.66)
+  const g = new Hewn()
+  const tags = (ITEMS[m] as { tags?: string[] } | undefined)?.tags
+  const c = tags?.includes('handle') ? timber(m) : C(ITEMS[m].color)
+  const d = tags?.includes('handle') ? dark(m) : ramp(c, 0.25)
   const r = mulberry(piece.length * 17 + m.length)
-  const iron = C(0x6a6f78)
   switch (piece) {
     case 'campfire':
-      for (let i = 0; i < 10; i++) {
-        const a = (i / 10) * 6.283
-        const k = 0.42 + r() * 0.04
-        const pts: V3[] = []
-        for (let q = 0; q < 12; q++) pts.push([Math.cos(a) * k + (r() - 0.5) * 0.24, r() * 0.19, Math.sin(a) * k + (r() - 0.5) * 0.24])
-        g.hull(pts, (_x, y, _z, _nx, ny) => lum(C(0x9ba19e), 0.72 + y * 1.4 + ny * 0.14))
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * 6.283
+        g.move(Math.cos(a) * 0.44, 0, Math.sin(a) * 0.44, () => g.hull(boulder(r, 0.16 + r() * 0.05, 0.2 + r() * 0.08, 0.13, 5), stonePaint(0x958b92)), a)
       }
-      g.loft([{ p: [0, 0.03, 0], r: 0.36, c: C(0x3a302c) }, { p: [0, 0.045, 0], r: 0.25, c: C(0x57463c) }], 12, C(0x3a302c))
+      g.loft([{ p: [0, 0.03, 0], r: 0.36, c: C(0x2c2228) }, { p: [0, 0.045, 0], r: 0.22, c: C(0x4a3634) }], 9, C(0x2c2228), { flat: true })
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * 6.283 + 0.3
-        g.loft([{ p: [Math.cos(a) * 0.34, 0.05, Math.sin(a) * 0.34], r: 0.05, c: C(0x7b5638) }, { p: [Math.cos(a) * 0.05, 0.34, Math.sin(a) * 0.05], r: 0.042, c: C(0x2f2320) }], 7, C(0x5a4030), { along: true })
+        g.loft([{ p: [Math.cos(a) * 0.36, 0.05, Math.sin(a) * 0.36], r: 0.062, c: C(0x7d5442) }, { p: [Math.cos(a) * 0.05, 0.36, Math.sin(a) * 0.05], r: 0.045, c: C(0x2a1e24) }], 5, C(0x5a4038), { along: true, flat: true })
       }
       break
     case 'bench':
       g.move(0, 0.78, 0, () => {
-        for (let i = 0; i < 3; i++) g.move(0, 0, -0.25 + i * 0.25, () => board(g, 1.36, 0.1, 0.245, c, r))
+        for (let i = 0; i < 3; i++) g.move(0, 0, -0.25 + i * 0.25, () => board(g, 1.44, 0.14, 0.245, c, r, 0.03))
       })
-      for (const x of [-0.56, 0.56]) for (const z of [-0.26, 0.26]) g.move(x, 0.37, z, () => g.box(0.11, 0.74, 0.11, d, 0.02, true))
-      g.move(0, 0.24, 0, () => g.box(1.2, 0.06, 0.52, lum(c, 0.82), 0.02, true))
-      g.move(0, 0.62, -0.26, () => g.box(1.1, 0.09, 0.05, d, 0.012, true))
-      // An anvil stone, a mallet, a knife and a roll of hide.
-      g.move(-0.42, 0.83, 0.02, () => g.box(0.26, 0.13, 0.24, C(0x9aa19f), 0.05))
-      g.move(0.12, 0.88, 0.12, () => {
-        g.loft([{ p: [-0.18, 0, 0], r: 0.018 }, { p: [0.14, 0, 0], r: 0.018 }], 6, C(0xd9b98a), { along: true })
-        g.move(0.16, 0, 0, () => g.box(0.09, 0.1, 0.18, d, 0.02, true))
+      for (const x of [-0.54, 0.54]) for (const z of [-0.25, 0.25]) g.move(x, 0.36, z, () => g.box(0.17, 0.72, 0.17, d, 0.035, true))
+      g.move(0, 0.22, 0, () => g.box(1.2, 0.08, 0.5, ramp(c, 0.36), 0.025, true))
+      // An anvil stone, a mallet and a roll of hide.
+      g.move(-0.42, 0.85, 0.02, () => g.box(0.32, 0.17, 0.28, IRON, 0.05))
+      g.move(0.12, 0.92, 0.12, () => {
+        g.loft([{ p: [-0.22, 0, 0], r: 0.024 }, { p: [0.16, 0, 0], r: 0.024 }], 5, C(0xc79c74), { along: true, flat: true })
+        g.move(0.18, 0, 0, () => g.box(0.13, 0.14, 0.24, d, 0.03, true))
       }, 0.5)
-      g.loft([{ p: [0.32, 0.9, -0.18], r: 0.065 }, { p: [0.62, 0.9, -0.12], r: 0.065 }], 9, C(0xc08a58), { along: true })
-      for (let i = 0; i < 3; i++) g.move(-0.3 + i * 0.28, 0.33, 0.02, () => g.box(0.2, 0.13, 0.22, [C(0xd8c49a), C(0x8f6a48), C(0xa3aaa7)][i], 0.03))
+      g.loft([{ p: [0.3, 0.94, -0.18], r: 0.085 }, { p: [0.64, 0.94, -0.12], r: 0.085 }], 7, C(0xa8654a), { along: true, flat: true })
+      for (let i = 0; i < 3; i++) g.move(-0.32 + i * 0.3, 0.34, 0.02, () => g.box(0.24, 0.17, 0.26, [C(0xc7ab88), C(0x7d5442), STONES[2]][i], 0.035))
       break
-    case 'furnace': {
-      const st = C(0xa3a8a2)
-      for (let j = 0; j < 6; j++) {
-        const R = [0.66, 0.66, 0.62, 0.54, 0.42, 0.29][j]
-        const n = [12, 12, 12, 10, 8, 6][j]
-        for (let i = 0; i < n; i++) {
-          const a = ((i + (j % 2) * 0.5) / n) * 6.283
-          // The mouth faces +z.
-          if (j < 3 && Math.cos(a) > (j === 2 ? 0.93 : 0.86)) continue
-          g.move(Math.sin(a) * R, 0.12 + j * 0.225, Math.cos(a) * R, () => g.box((6.283 * R) / n - 0.01, 0.222, 0.3, lum(mix(st, C(0x9a7a62), r() * 0.3), 0.84 + r() * 0.26), 0.05, true), a, j > 2 ? (j - 2) * 0.16 : 0)
-        }
-      }
-      g.move(0, 0.71, 0.63, () => g.box(0.62, 0.15, 0.3, lum(st, 0.86), 0.04, true))
-      g.loft([{ p: [0, 1.36, 0], r: 0.24 }, { p: [0, 1.75, 0], r: 0.19 }, { p: [0, 1.78, 0], r: 0.23 }, { p: [0, 1.88, 0], r: 0.22 }, { p: [0, 1.87, 0], r: 0.14, c: C(0x2b2422) }], 10, lum(st, 0.92))
-      g.loft([{ p: [0, 0.05, 0.1], r: [0.5, 0.45], c: C(0x2b2220) }, { p: [0, 0.75, 0.1], r: [0.4, 0.4], c: C(0x2b2220) }], 12, C(0x2b2220))
+    case 'furnace':
+      for (let j = 0; j < 5; j++) ringOfStones(g, [0.66, 0.65, 0.58, 0.45, 0.3][j], 0.14 + j * 0.27, 0.265, 0.34, [9, 9, 8, 7, 5][j], r, { shift: (j % 2) * 0.5, lean: j > 1 ? (j - 1) * 0.17 : 0, skip: (a) => j < 3 && Math.cos(a) > (j === 2 ? 0.9 : 0.8) })
+      g.move(0, 0.8, 0.62, () => g.box(0.78, 0.2, 0.36, STONES[1], 0.06, true))
+      for (const s of [-1, 1]) g.move(s * 0.42, 0.34, 0.6, () => g.box(0.2, 0.72, 0.3, STONES[s > 0 ? 0 : 3], 0.05, true))
+      g.move(0, 1.62, 0, () => g.box(0.46, 0.5, 0.46, STONES[2], 0.06, true))
+      g.move(0, 1.9, 0, () => g.box(0.6, 0.15, 0.6, STONES[1], 0.05, true))
+      g.move(0, 1.978, 0, () => g.box(0.32, 0.012, 0.32, C(0x241c22), 0.002, true))
+      g.loft([{ p: [0, 0.05, 0.1], r: [0.5, 0.45], c: C(0x241c22) }, { p: [0, 0.75, 0.1], r: [0.4, 0.4], c: C(0x241c22) }], 10, C(0x241c22))
       break
-    }
     case 'chest':
-      g.move(0, 0, 0, () => {
-        g.box(0.86, 0.42, 0.56, d, 0.02)
-        for (let i = 0; i < 3; i++) g.move(0, 0.085 + i * 0.13, 0, () => board(g, 0.88, 0.122, 0.58, c, r, 0.012))
+      g.box(0.86, 0.42, 0.56, d, 0.02)
+      for (let i = 0; i < 3; i++) g.move(0, 0.085 + i * 0.13, 0, () => board(g, 0.9, 0.125, 0.6, c, r, 0.02))
+      g.finish(0.55, 0, () => {
+        for (const x of [-0.32, 0.32]) g.move(x, 0.21, 0, () => g.box(0.1, 0.45, 0.65, IRON, 0.02, true))
       })
-      for (const x of [-0.3, 0.3]) g.move(x, 0.21, 0, () => g.box(0.075, 0.44, 0.61, iron, 0.01, true))
       break
     case 'bed': {
-      const straw = C(0xdcc06c)
-      for (const x of [-0.47, 0.47]) g.move(x, 0.2, 0, () => g.box(0.1, 0.16, 1.95, d, 0.02, true))
-      for (const z of [-0.96, 0.96]) g.move(0, z < 0 ? 0.36 : 0.25, z, () => g.box(1.04, z < 0 ? 0.6 : 0.36, 0.09, c, 0.03, true))
-      for (const x of [-0.49, 0.49]) for (const z of [-0.95, 0.95]) g.move(x, z < 0 ? 0.36 : 0.24, z, () => g.box(0.12, z < 0 ? 0.74 : 0.48, 0.12, d, 0.03, true))
-      g.move(0, 0.28, 0, () => g.box(0.88, 0.16, 1.84, straw, 0.06, true))
-      for (let i = 0; i < 70; i++) {
+      const straw = C(0xb8965a)
+      for (const x of [-0.47, 0.47]) g.move(x, 0.2, 0, () => g.box(0.12, 0.18, 1.95, d, 0.025, true))
+      for (const z of [-0.96, 0.96]) g.move(0, z < 0 ? 0.4 : 0.27, z, () => g.box(1.06, z < 0 ? 0.66 : 0.4, 0.12, c, 0.04, true))
+      for (const x of [-0.5, 0.5]) for (const z of [-0.95, 0.95]) g.move(x, z < 0 ? 0.43 : 0.28, z, () => g.box(0.19, z < 0 ? 0.9 : 0.58, 0.19, d, 0.045, true))
+      g.move(0, 0.29, 0, () => g.box(0.88, 0.18, 1.84, straw, 0.06, true))
+      for (let i = 0; i < 40; i++) {
         const x = (r() - 0.5) * 0.86
         const z = (r() - 0.5) * 1.8
         const a = r() * 6.283
-        g.leaf([[x, 0.365, z], [x + Math.cos(a) * 0.12, 0.38, z + Math.sin(a) * 0.12], [x + Math.cos(a + 0.15) * 0.12, 0.38, z + Math.sin(a + 0.15) * 0.12]], [0, 1, 0], lum(straw, 0.8 + r() * 0.4))
+        g.leaf([[x, 0.385, z], [x + Math.cos(a) * 0.15, 0.4, z + Math.sin(a) * 0.15], [x + Math.cos(a + 0.22) * 0.15, 0.4, z + Math.sin(a + 0.22) * 0.15]], [0, 1, 0], ramp(straw, 0.3 + r() * 0.5))
       }
-      g.move(0, 0.4, -0.7, () => g.box(0.6, 0.13, 0.34, C(0xf2ead6), 0.06, true), 0, 0.12)
-      // Blanket.
-      const bl = C(0x3f8f86)
-      for (let i = 0; i < 6; i++) g.move(0, 0.375, -0.28 + i * 0.205, () => g.box(0.96, 0.07 + (i % 2) * 0.008, 0.208, i % 3 === 1 ? C(0xe9dfc4) : lum(bl, 0.94 + (i % 2) * 0.1), 0.02, true))
-      for (const s of [-1, 1]) g.move(s * 0.475, 0.28, 0.235, () => g.box(0.04, 0.2, 1.23, lum(bl, 0.82), 0.015, true))
+      g.move(0, 0.43, -0.68, () => g.box(0.7, 0.18, 0.4, C(0xdccab8), 0.07, true), 0, 0.12)
+      // A blanket with a pale border.
+      const bl = C(0x8a2e38)
+      const trim = C(0xe2c69c)
+      for (let i = 0; i < 6; i++) g.move(0, 0.4, -0.28 + i * 0.205, () => g.box(1, 0.1 + (i % 2) * 0.012, 0.212, i === 0 || i === 4 ? trim : ramp(bl, 0.44 + (i % 2) * 0.12), 0.03, true))
+      for (const s of [-1, 1]) g.move(s * 0.5, 0.29, 0.235, () => g.box(0.05, 0.24, 1.23, ramp(bl, 0.36), 0.02, true))
       break
     }
     case 'lamp':
-      g.move(0, 0.03, 0, () => g.box(0.36, 0.08, 0.36, d, 0.03, true))
-      g.loft([{ p: [0, 0.05, 0], r: 0.05 }, { p: [0, 1.5, 0], r: 0.042 }], 7, c)
-      g.loft(curve([[0, 1.45, 0], [0.06, 1.62, 0], [0.26, 1.62, 0]], 5).map((p) => ({ p, r: 0.032 })), 6, d, { along: true })
-      g.move(0.26, 1.28, 0, () => {
-        g.move(0, 0.24, 0, () => g.box(0.24, 0.04, 0.24, iron, 0.01, true))
-        g.loft([{ p: [0, 0.26, 0], r: 0.13 }, { p: [0, 0.33, 0], r: 0.04 }], 8, iron)
-        g.move(0, -0.02, 0, () => g.box(0.22, 0.04, 0.22, iron, 0.01, true))
-        for (const x of [-0.095, 0.095]) for (const z of [-0.095, 0.095]) g.move(x, 0.11, z, () => g.box(0.022, 0.24, 0.022, iron, 0.004, true))
-      })
+      g.box(0.44, 0.13, 0.44, STONES[2], 0.045)
+      g.move(0, 0.8, 0, () => g.box(0.12, 1.5, 0.12, c, 0.03, true))
+      g.move(0.14, 1.56, 0, () => g.box(0.46, 0.11, 0.1, d, 0.025, true))
+      g.move(0.1, 1.36, 0, () => g.box(0.07, 0.34, 0.07, d, 0.018, true), 0, 0, -0.75)
+      g.finish(0.45, 0, () => g.move(0.26, 1.24, 0, () => {
+        g.move(0, 0.25, 0, () => g.box(0.27, 0.05, 0.27, IRON, 0.015, true))
+        g.loft([{ p: [0, 0.27, 0], r: 0.16 }, { p: [0, 0.36, 0], r: 0.03 }], 4, IRON, { flat: true, twist: Math.PI / 4 })
+        g.move(0, -0.02, 0, () => g.box(0.25, 0.05, 0.25, IRON, 0.015, true))
+        for (const x of [-0.105, 0.105]) for (const z of [-0.105, 0.105]) g.move(x, 0.11, z, () => g.box(0.03, 0.25, 0.03, IRON, 0.006, true))
+      }))
       break
     case 'table':
-      for (let i = 0; i < 4; i++) g.move(-0.36 + i * 0.24, 0.72, 0, () => board(g, 0.236, 0.07, 1.0, c, r))
-      for (const x of [-0.38, 0.38]) for (const z of [-0.38, 0.38]) g.move(x, 0.35, z, () => g.box(0.09, 0.7, 0.09, d, 0.02, true))
-      for (const z of [-0.38, 0.38]) g.move(0, 0.62, z, () => g.box(0.72, 0.09, 0.05, d, 0.01, true))
+      for (let i = 0; i < 4; i++) g.move(-0.36 + i * 0.24, 0.72, 0, () => board(g, 0.236, 0.1, 1.04, c, r, 0.025))
+      for (const x of [-0.36, 0.36]) for (const z of [-0.38, 0.38]) g.move(x, 0.34, z, () => g.box(0.14, 0.68, 0.14, d, 0.035, true))
+      for (const z of [-0.38, 0.38]) g.move(0, 0.6, z, () => g.box(0.7, 0.11, 0.07, d, 0.02, true))
       // A bowl of fruit and a cup.
-      g.loft([{ p: [0.1, 0.76, 0.05], r: 0.08 }, { p: [0.1, 0.84, 0.05], r: 0.17 }, { p: [0.1, 0.83, 0.05], r: 0.14, c: C(0x7f5636) }], 14, C(0xc99a62))
-      for (const [x, z] of [[0.06, 0.02], [0.15, 0.09], [0.11, -0.02]]) g.blob([x, 0.87, z], 0.055, C(0xd9364f), { detail: 1 })
-      g.loft([{ p: [-0.24, 0.755, 0.24], r: 0.045 }, { p: [-0.24, 0.87, 0.24], r: 0.055 }, { p: [-0.24, 0.86, 0.24], r: 0.04, c: C(0x49352a) }], 10, C(0xe9dfc4))
+      g.loft([{ p: [0.1, 0.77, 0.05], r: 0.09 }, { p: [0.1, 0.87, 0.05], r: 0.2 }, { p: [0.1, 0.86, 0.05], r: 0.16, c: C(0x5e3c34) }], 9, C(0xb0805a), { flat: true })
+      for (const [x, z] of [[0.05, 0.02], [0.17, 0.09], [0.11, -0.03]]) g.blob([x, 0.9, z], 0.07, C(0xd0404a), { detail: 1, flat: true })
+      g.loft([{ p: [-0.24, 0.77, 0.24], r: 0.05 }, { p: [-0.24, 0.9, 0.24], r: 0.065 }, { p: [-0.24, 0.89, 0.24], r: 0.045, c: C(0x3a2830) }], 7, C(0xd8c2a8), { flat: true })
       break
     case 'chair':
-      g.move(0, 0.43, 0, () => g.box(0.46, 0.06, 0.44, c, 0.02, true))
-      for (const x of [-0.18, 0.18]) for (const z of [-0.17, 0.17]) g.move(x, z < 0 ? 0.48 : 0.2, z, () => g.box(0.06, z < 0 ? 0.96 : 0.4, 0.06, d, 0.012, true))
-      for (const y of [0.66, 0.84]) g.move(0, y, -0.17, () => board(g, 0.36, 0.11, 0.04, c, r))
-      g.move(0, 0.475, 0.01, () => g.box(0.38, 0.05, 0.36, C(0xd9604a), 0.02, true))
+      g.move(0, 0.43, 0, () => g.box(0.5, 0.09, 0.48, c, 0.025, true))
+      for (const x of [-0.19, 0.19]) for (const z of [-0.18, 0.18]) g.move(x, z < 0 ? 0.5 : 0.2, z, () => g.box(0.1, z < 0 ? 1 : 0.4, 0.1, d, 0.025, true))
+      for (const y of [0.66, 0.86]) g.move(0, y, -0.18, () => board(g, 0.38, 0.14, 0.06, c, r))
+      g.move(0, 0.49, 0.02, () => g.box(0.4, 0.07, 0.38, C(0x9c3a3c), 0.025, true))
       break
-    case 'rug': {
-      const straw = m === 'fiber'
-      if (straw) {
+    case 'rug':
+      if (m === 'fiber') {
         for (let i = 0; i < 6; i++) {
-          const R = 0.78 - i * 0.13
-          g.loft([{ p: [0, 0.012, 0], r: R }, { p: [0, 0.026 + i * 0.002, 0], r: R - 0.02 }], 24, i % 2 ? lum(c, 0.86) : i === 2 ? C(0xd9604a) : lum(c, 1.12))
+          const R = 0.8 - i * 0.13
+          g.loft([{ p: [0, 0.012, 0], r: R }, { p: [0, 0.028 + i * 0.002, 0], r: R - 0.02 }], 12, i % 2 ? C(0x9a7c46) : i === 2 ? C(0x9c3a3c) : C(0xc4a464), { flat: true })
         }
       } else {
         const pts: P2[] = [[0, 0.98], [0.2, 0.8], [0.62, 0.86], [0.58, 0.5], [0.48, 0.02], [0.64, -0.5], [0.34, -0.58], [0.1, -0.88], [-0.1, -0.88], [-0.34, -0.58], [-0.64, -0.5], [-0.48, 0.02], [-0.58, 0.5], [-0.62, 0.86], [-0.2, 0.8]]
+        const fur = m === 'hideMoose' ? C(0x4a3a40) : mix(c, C(0x7a5a50), 0.25)
         pts.forEach((p, i) => {
           const q = pts[(i + 1) % pts.length]
-          g.leaf([[0, 0.045, 0.05], [q[0] * 0.86, 0.035, q[1] * 0.86], [p[0] * 0.86, 0.035, p[1] * 0.86]], [0, 1, 0], (x, _y, z) => lum(c, 0.92 + Math.sin(x * 17 + z * 9) * 0.06))
-          g.leaf([[p[0] * 0.86, 0.035, p[1] * 0.86], [q[0] * 0.86, 0.035, q[1] * 0.86], [q[0], 0.008, q[1]], [p[0], 0.008, p[1]]], [p[0] * 0.4, 0.9, p[1] * 0.4], mix(c, WHITE, m === 'hideDeer' ? 0.35 : 0.2))
+          g.leaf([[0, 0.05, 0.05], [q[0] * 0.86, 0.04, q[1] * 0.86], [p[0] * 0.86, 0.04, p[1] * 0.86]], norm([p[0] * 0.3, 1, p[1] * 0.3]), ramp(fur, 0.44 + (i % 3) * 0.08))
+          // Tufts all the way round.
+          for (let k = 0; k < 3; k++) {
+            const [t0, t1] = [k / 3, (k + 1) / 3]
+            const e = (t: number, s: number): V3 => [(p[0] + (q[0] - p[0]) * t) * s, s > 0.9 ? 0.012 : 0.04, (p[1] + (q[1] - p[1]) * t) * s]
+            g.leaf([e(t0, 0.85), e(t1, 0.85), e((t0 + t1) / 2, 1.08)], [p[0] * 0.4, 0.9, p[1] * 0.4], ramp(mix(fur, C(0xd8c2a8), m === 'hideDeer' ? 0.4 : 0.14), 0.4 + (k % 2) * 0.2))
+          }
         })
       }
       break
-    }
     case 'pot': {
-      g.loft([{ p: [0, 0, 0], r: 0.12 }, { p: [0, 0.16, 0], r: 0.19 }, { p: [0, 0.27, 0], r: 0.18 }, { p: [0, 0.31, 0], r: 0.21, c: C(0xd98a62) }, { p: [0, 0.34, 0], r: 0.2, c: C(0xd98a62) }, { p: [0, 0.32, 0], r: 0.16, c: C(0x54402f) }], 14, C(0xc4714c))
+      const clay = C(0xb0624a)
+      g.loft([{ p: [0, 0, 0], r: 0.14 }, { p: [0, 0.16, 0], r: 0.22 }, { p: [0, 0.28, 0], r: 0.2 }, { p: [0, 0.29, 0], r: 0.24, c: C(0xd08a66) }, { p: [0, 0.35, 0], r: 0.24, c: C(0xd08a66) }, { p: [0, 0.33, 0], r: 0.18, c: C(0x3f2c2c) }], 8, clay, { flat: true })
       const fc = C(ITEMS[m].color)
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i < 14; i++) {
         const a = i * 2.4
-        const R = 0.02 + (i / 9) * 0.17
-        const h = 0.62 + r() * 0.16 - R * 0.5
+        const nn = (s: number): V3 => norm([Math.cos(a + s) * 0.5, 0.9, Math.sin(a + s) * 0.5])
+        for (const s of [-1, 1]) g.leaf([[0, 0.32, 0], [Math.cos(a) * 0.17, 0.46, Math.sin(a) * 0.17], [Math.cos(a) * 0.32, 0.38, Math.sin(a) * 0.32], [Math.cos(a + s * 0.42) * 0.2, 0.41, Math.sin(a + s * 0.42) * 0.2]], nn(s), ramp(mix(C(0x5f7f3c), C(0xa8b552), r()), s > 0 ? 0.55 : 0.36))
+      }
+      for (let i = 0; i < 7; i++) {
+        const a = i * 2.4
+        const R = 0.03 + (i / 7) * 0.2
+        const h = 0.66 + r() * 0.16 - R * 0.5
         const p: V3 = [Math.cos(a) * R * 1.3, h, Math.sin(a) * R * 1.3]
-        g.loft([{ p: [Math.cos(a) * R * 0.5, 0.3, Math.sin(a) * R * 0.5], r: 0.012 }, { p, r: 0.009 }], 5, C(0x5f9a45), { along: true })
-        for (let k = 0; k < 6; k++) {
-          const u = (k / 6) * 6.283 + i
-          g.leaf([p, [p[0] + Math.cos(u - 0.5) * 0.06, h + 0.02, p[2] + Math.sin(u - 0.5) * 0.06], [p[0] + Math.cos(u) * 0.085, h + 0.025, p[2] + Math.sin(u) * 0.085], [p[0] + Math.cos(u + 0.5) * 0.06, h + 0.02, p[2] + Math.sin(u + 0.5) * 0.06]], [Math.cos(u) * 0.3, 0.95, Math.sin(u) * 0.3], k % 2 ? fc : lum(fc, 1.15))
+        g.strand([[Math.cos(a) * R * 0.5, 0.3, Math.sin(a) * R * 0.5], [p[0] * 0.8, h * 0.7, p[2] * 0.8], p], 0.016, C(0x5c6c2e), C(0x8c9640), { flat: 0.9, n: 2, root: 1 })
+        for (let k = 0; k < 5; k++) {
+          const u = (k / 5) * 6.283 + i
+          const q = (R2: number, w: number, y: number): V3 => [p[0] + Math.cos(u + w) * R2, h + y, p[2] + Math.sin(u + w) * R2]
+          g.leaf([q(0.01, 0, 0), q(0.09, 0.5, 0.03), q(0.13, 0, 0.045)], norm([Math.cos(u + 1.2) * 0.35, 1, Math.sin(u + 1.2) * 0.35]), ramp(fc, 0.62))
+          g.leaf([q(0.01, 0, 0), q(0.13, 0, 0.045), q(0.09, -0.5, 0.03)], norm([Math.cos(u - 1.2) * 0.35, 1, Math.sin(u - 1.2) * 0.35]), ramp(fc, 0.38))
         }
-        g.blob([p[0], h + 0.02, p[2]], 0.022, C(0xffd75e), { detail: 1 })
+        g.blob([p[0], h + 0.022, p[2]], [0.034, 0.026, 0.034], C(0xf0c050), { detail: 0 })
       }
-      for (let i = 0; i < 16; i++) {
-        const a = i * 2.4
-        g.leaf([[0, 0.32, 0], [Math.cos(a - 0.3) * 0.13, 0.42, Math.sin(a - 0.3) * 0.13], [Math.cos(a) * 0.24, 0.38, Math.sin(a) * 0.24], [Math.cos(a + 0.3) * 0.13, 0.4, Math.sin(a + 0.3) * 0.13]], [0, 1, 0], mix(C(0x5f9a45), C(0x9bcb5b), r()))
+      break
+    }
+    case 'banner': {
+      g.box(0.52, 0.16, 0.52, STONES[2], 0.05)
+      g.move(0, 1.56, 0, () => g.box(0.13, 2.9, 0.13, C(0x7d5a48), 0.032, true))
+      g.move(0, 2.74, 0.07, () => g.box(1.14, 0.12, 0.12, C(0x5e4038), 0.03, true))
+      g.finish(0.6, 0, () => {
+        g.loft([{ p: [0, 3, 0], r: 0.1 }, { p: [0, 3.1, 0], r: 0.13 }, { p: [0, 3.36, 0], r: 0.012 }], 5, C(0xc78f4c), { flat: true })
+        for (const x of [-0.6, 0.6]) g.blob([x, 2.74, 0.07], [0.075, 0.085, 0.085], C(0xc78f4c), { detail: 0 })
+      })
+      // Cloth with a pale border and the island's crest, cut into two tails.
+      const dye = mix(C((ITEMS[m] as { dye?: number }).dye ?? ITEMS[m].color), C(0x4a2434), 0.34)
+      const trim = C(0xe6d2b2)
+      const [W, L] = [0.46, 1.86]
+      const fold = (x: number, t: number) => 0.14 + Math.sin(x * 7 + t * 2.4) * 0.03 * t + t * 0.05
+      const end = (x: number) => L - 0.02 - (1 - Math.abs(x)) * 0.4
+      const cloth = (x: number, y: number, up = 0): V3 => [x * W, 2.7 - y, fold(x, y / L) + up]
+      g.bend = (_x, y) => Math.max(0, 2.6 - y) * 0.05
+      const nx = 6
+      for (let i = 0; i < nx; i++) {
+        const [a, b] = [(i / nx) * 2 - 1, ((i + 1) / nx) * 2 - 1]
+        for (let j = 0; j < 5; j++) {
+          const y = (x: number, k: number) => (end(x) * k) / 5
+          const slope = Math.cos(((a + b) / 2) * 7 + (j / 5) * 2.4)
+          const col = ramp(dye, 0.46 + slope * 0.12 - j * 0.02)
+          for (const s of [1, -1]) g.leaf([cloth(a, y(a, j), s * 0.004), cloth(b, y(b, j), s * 0.004), cloth(b, y(b, j + 1), s * 0.004), cloth(a, y(a, j + 1), s * 0.004)], norm([-slope * 0.3 * s, 0.25, s]), s > 0 ? col : ramp(col, 0.4))
+          // Border along both sides.
+          if (i === 0 || i === nx - 1) for (const s of [1, -1]) {
+            const [o, e] = i === 0 ? [a, a + 0.15] : [b, b - 0.15]
+            g.leaf([cloth(o, y(o, j), s * 0.011), cloth(e, y(e, j), s * 0.011), cloth(e, y(e, j + 1), s * 0.011), cloth(o, y(o, j + 1), s * 0.011)], [0, 0.25, s], ramp(trim, s > 0 ? 0.52 : 0.4))
+          }
+        }
+        for (const s of [1, -1]) g.leaf([cloth(a, end(a) - 0.13, s * 0.012), cloth(b, end(b) - 0.13, s * 0.012), cloth(b, end(b), s * 0.012), cloth(a, end(a), s * 0.012)], [0, 0.3, s], ramp(trim, s > 0 ? 0.56 : 0.4))
       }
+      crest(g, (x, y) => cloth(x * 0.62, 0.72 - y * 0.29, 0.016), () => ramp(trim, 0.56), [0, 2, -1])
+      g.bend = () => 0
       break
     }
     default:
@@ -471,12 +624,14 @@ function propGeo(piece: PieceId, m: ItemId): Geo {
   return g
 }
 function lidGeo(m: ItemId) {
-  const g = new Geo()
-  const c = woodColor(m)
+  const g = new Hewn()
+  const c = timber(m)
   // Hinged at the back.
-  for (let i = 0; i < 3; i++) g.move(0, [0.05, 0.1, 0.05][i], 0.1 + i * 0.185, () => g.box(0.88, 0.1, 0.2, lum(c, 0.95 + (i % 2) * 0.1), 0.02, true), 0, [-0.42, 0, 0.42][i])
-  for (const x of [-0.3, 0.3]) for (let i = 0; i < 3; i++) g.move(x, [0.055, 0.106, 0.055][i], 0.1 + i * 0.185, () => g.box(0.076, 0.105, 0.2, C(0x6a6f78), 0.01, true), 0, [-0.42, 0, 0.42][i])
-  g.move(0, 0.0, 0.58, () => g.box(0.11, 0.13, 0.04, C(0xd9a654), 0.012, true))
+  for (let i = 0; i < 3; i++) g.move(0, [0.05, 0.11, 0.05][i], 0.1 + i * 0.185, () => g.box(0.9, 0.12, 0.21, ramp(c, 0.42 + (i % 2) * 0.12), 0.025, true), 0, [-0.42, 0, 0.42][i])
+  g.finish(0.55, 0, () => {
+    for (const x of [-0.32, 0.32]) for (let i = 0; i < 3; i++) g.move(x, [0.056, 0.118, 0.056][i], 0.1 + i * 0.185, () => g.box(0.1, 0.13, 0.215, IRON, 0.018, true), 0, [-0.42, 0, 0.42][i])
+    g.move(0, 0.0, 0.6, () => g.box(0.15, 0.18, 0.06, C(0xc78f4c), 0.02, true))
+  })
   return g
 }
 
@@ -486,7 +641,7 @@ export function pieceGeo(piece: PieceId, m: ItemId, shape?: RoofShape): Geo {
   if (piece === 'fence') return fenceGeo(m)
   if (piece === 'roof') return roofGeo(m, shape ?? { h: [0, 0, 0, 0, 1, 0, 0, 0, 0], open: [true, true, true, true] })
   if (piece === 'wall' || piece === 'window' || piece === 'door') {
-    const g = wallGeo(m, piece)
+    const g: Geo = wallGeo(m, piece)
     if (piece === 'door') for (const s of [-1, 1]) {
       const l = leafGeo(m)
       g.move(s * 0.84, 0, 0, () => copy(g, l), s < 0 ? 0 : Math.PI)
@@ -507,7 +662,9 @@ function copy(to: Geo, from: Geo) {
     to.pos.push(v.x, v.y, v.z)
     to.nor.push(n.x, n.y, n.z)
     to.col.push(from.col[i], from.col[i + 1], from.col[i + 2])
-    to.sway.push(0)
+    const k = i / 3
+    to.sway.push(from.sway[k])
+    to.mat.push(from.mat[k * 2], from.mat[k * 2 + 1])
   }
 }
 
@@ -531,9 +688,9 @@ export class HouseView {
   readonly group = new THREE.Group()
   private readonly batches = new Map<string, Batch>()
   private readonly world: World
-  private readonly wood = stylize(lambert({ side: THREE.DoubleSide }), { fx: true, rim: 0.35, key: 'house' })
-  private readonly walls = stylize(lambert({ side: THREE.DoubleSide }), { fx: true, hole: true, rim: 0.35, ...CUT })
-  private readonly roofs = stylize(lambert({ side: THREE.DoubleSide }), { fx: true, hole: true, rim: 0.4, key: 'roof' })
+  private readonly wood = stylize(lambert({ side: THREE.DoubleSide }), { fx: true, sway: true, gloss: true, rim: 0.25, key: 'house' })
+  private readonly walls = stylize(lambert({ side: THREE.DoubleSide }), { fx: true, hole: true, rim: 0.25, ...CUT })
+  private readonly roofs = stylize(lambert({ side: THREE.DoubleSide }), { fx: true, hole: true, rim: 0.25, key: 'roof' })
   private readonly glass = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.86, side: THREE.DoubleSide })
   private readonly panes: THREE.InstancedMesh
   dirty = true
@@ -694,7 +851,7 @@ export class HouseView {
         if (s.piece === 'window' && f < 0.5 && panes < 200) {
           const warm = lit.some((l) => l.kind !== 'furnace' && Math.hypot(l.x - s.x, l.z - s.z) < 7)
           this.panes.setMatrixAt(panes, M.compose(P.set(s.x, s.y + 1.4 + lift, s.z), Q, S.set(1, grow, 1)))
-          tint.setRGB(0.62, 0.82, 0.86).lerp(warm ? C(0xffb84d) : C(0x24344f), darkness * (warm ? 1 : 0.85))
+          tint.setRGB(0.6, 0.68, 0.82).lerp(warm ? C(0xffb84d) : C(0x24344f), darkness * (warm ? 1 : 0.85))
           if (warm && darkness > 0.5) tint.multiplyScalar(1.35)
           this.panes.setColorAt(panes++, tint)
         }

@@ -9,10 +9,11 @@ import { Decor, uFeet } from '../src/client/decor.ts'
 import { NodeView } from '../src/client/nodes.ts'
 import { HouseView, Ghost } from '../src/client/houses.ts'
 import { PersonView } from '../src/client/person.ts'
-import { U } from '../src/client/style.ts'
+import { markFloors, U } from '../src/client/style.ts'
 
 const w = new World(7)
 const me = w.addPlayer('me', '이름', { skin: 1, hair: 0, hairColor: 1, build: 0 })
+document.getElementById('boot')?.remove()
 const st = new Stage(document.getElementById('view') as HTMLCanvasElement, 'mid')
 const g = new Ground(st.gl, w.terrain, w.nodes.values(), 2048)
 const water = new Water(g)
@@ -103,9 +104,12 @@ prop('lamp', 1.5, 53, 3, 'oak')
 prop('pot', -3.5, 57, 0, 'flowerRed')
 build(4, 26, ['####', '####', '##..'], { floor: 'stone', wall: 'stone', roof: 'oak', door: [2, 2, 0], windows: [[0, 1, 1], [1, 0, 0], [4, 0, 1], [0, 3, 0]] })
 prop('campfire', 3, 61, 0, 'oak')
+prop('banner', 4.6, 58.6, 0, 'flowerBlue')
+prop('banner', -5.4, 58.8, 0, 'flowerRed')
 prop('bench', -5.5, 60.5, 0, 'oak')
 prop('furnace', 13.5, 60, 0, 'stone')
 prop('lamp', 5.5, 61.5, 0, 'oak')
 prop('chair', 1.5, 61, 1, 'oak')
 for (let i = 0; i < 6; i++) { rich(); me.x = -8 + i * 2; me.z = 64; w.place(me, 'fence', -7 + i * 2, 64.05, 0, i % 2 ? 'oak' : 'birch') }
+markFloors(w.floors.keys())
 void PIECES

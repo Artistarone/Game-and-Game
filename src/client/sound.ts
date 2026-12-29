@@ -544,6 +544,11 @@ export class Sound {
     } else if (sp === 'boar') {
       this.tone(to, { f: mood === 'hurt' ? 300 : 130, f2: mood === 'hurt' ? 170 : 78, d: 0.34, v: 0.55, type: 'sawtooth', low: 900, vib: 28, vibRate: 42 })
       this.hiss(to, { f: 500, q: 2, d: 0.2, v: 0.3 })
+    } else if (sp === 'moose') {
+      // A deep, nasal groan.
+      const f = mood === 'hurt' ? 210 : 138
+      this.tone(to, { f, f2: f * 0.74, d: 0.75, v: 0.5, type: 'sawtooth', low: 620, a: 0.1, vib: 9, vibRate: 17 })
+      this.tone(to, { f: f * 1.5, f2: f, d: 0.6, v: 0.2, type: 'triangle', a: 0.12 })
     } else if (sp === 'deer') this.tone(to, { f: 720, f2: 420, d: 0.22, v: 0.32, type: 'triangle', vib: 25, vibRate: 30 })
     else this.tone(to, { f: 1900, f2: 2600, d: 0.12, v: 0.2 })
   }

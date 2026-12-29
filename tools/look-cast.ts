@@ -7,6 +7,7 @@ import type { Act } from '../src/sim/world.ts'
 import { stylize, U } from '../src/client/style.ts'
 import { BeastView } from '../src/client/beasts.ts'
 
+document.getElementById('boot')?.remove()
 const st = new Stage(document.getElementById('view') as HTMLCanvasElement, 'high')
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80).rotateX(-Math.PI / 2), stylize(new THREE.MeshLambertMaterial({ color: 0x8fae5a })))
 floor.receiveShadow = true
@@ -14,7 +15,7 @@ st.scene.add(floor)
 const S = (id: ItemId, ...parts: ItemId[]): Stack => ({ id, n: 1, make: { parts, q: 1, by: '' } })
 const none = (): Record<GearSlot, Stack | null> => ({ hand: null, body: null, head: null, back: null, pack: null })
 interface Fig {
-  look?: [number, number, number, number]
+  look?: [number, number, number, number, number?]
   act?: Act
   speed?: number
   gear?: Partial<Record<GearSlot, [ItemId, ...ItemId[]]>>
@@ -25,9 +26,10 @@ interface Fig {
   dead?: number
   hurt?: number
   busy?: boolean
+  ride?: boolean
 }
 const cast: PersonView[] = []
-const zoo = (list: { sp: string; x: number; z: number; dir: number; st?: string; speed?: number; age?: number; run?: number; hurt?: number }[], keeper?: { x: number; z: number; dir: number; st: string; speed: number }, dark = 0) => {
+const zoo = (list: { sp: string; x: number; z: number; dir: number; st?: string; speed?: number; age?: number; run?: number; hurt?: number; owner?: string }[], keeper?: { x: number; z: number; dir: number; st: string; speed: number }, dark = 0) => {
   const world = { animals: list.map((a, i) => ({ id: i + 1, tint: (i * 0.37) % 1, age: 1, hurt: 0, st: 'idle', speed: 0, ...a })), keeper: { stride: 0.3, look: 0, t: 0, at: 0, ...(keeper ?? { x: 999, z: 999, dir: 0, st: 'walk', speed: 0 }) }, groundY: () => 0 }
   const v = new BeastView(world as never)
   for (const _ of v.build());
@@ -45,8 +47,8 @@ const look = (o: { zoo?: Parameters<typeof zoo>[0]; keeper?: Parameters<typeof z
   beasts = o.zoo ? zoo(o.zoo, o.keeper, o.dark) : null
   const gap = o.gap ?? 1.2
   o.figs.forEach((f, i) => {
-    const [skin, hair, hairColor, build] = f.look ?? [1, 0, 1, 0]
-    const v = new PersonView({ skin, hair, hairColor, build })
+    const [skin, hair, hairColor, build, beard = 0] = f.look ?? [1, 0, 1, 0]
+    const v = new PersonView({ skin, hair, hairColor, build, beard })
     st.scene.add(v.group)
     cast.push(v)
     const gear = none()
@@ -58,7 +60,9 @@ const look = (o: { zoo?: Parameters<typeof zoo>[0]; keeper?: Parameters<typeof z
     const d: Doing = { x: (i - (o.figs.length - 1) / 2) * gap, y: 0, z: 0, dir: f.dir ?? 0, speed: 0, act: { k: 'idle' }, gear, dead: f.dead ?? 0, wet: 0, hurt: f.hurt ?? 0, busy: f.busy }
     for (let k = 0; k < 40; k++) v.update(0.03, d)
     const act = f.act ?? d.act
-    for (let q = 0; q < (f.run ?? 0.6); q += 0.02) v.update(0.02, { ...d, speed: f.speed ?? 0, act })
+    const mount = f.ride ? { id: 900 + i, sp: 'moose', x: d.x, z: 0, dir: d.dir, tint: 0.5, age: 1, hurt: 0, st: 'walk', speed: f.speed ?? 0, owner: 'a', hp: 1 } : null
+    if (mount) for (let k = 0; k < 40; k++) beasts!.carry(0.02, mount as never, 0)
+    for (let q = 0; q < (f.run ?? 0.6); q += 0.02) v.update(0.02, { ...d, speed: f.speed ?? 0, act, seat: mount ? beasts!.carry(0.02, mount as never, 0) : null })
     if (act.k !== 'idle') for (let k = 0; k < 6; k++) v.update(0.012, { ...d, speed: 0, act })
   })
   U.uTime.value = 4
