@@ -346,7 +346,7 @@ export class World implements Ground {
   /** What two in the fighting ring have put down. */
   stake: { by: string; who: string; n: number } | null = null
   /** Whom the red sail has told to stop, and until when there is time to answer. */
-  parley: { who: string; until: number } | null = null
+  parley: { who: string; from: number; until: number; last?: boolean } | null = null
   floors = new Map<string, Struct>()
   edges = new Map<string, Struct>()
   roofs = new Map<string, Struct>()
@@ -1155,11 +1155,20 @@ export class World implements Ground {
     }
     if (d.dye !== undefined && d.kind === 'use') {
       const worn = p.gear.body ?? p.gear.back ?? p.gear.head
-      if (!worn) return this.say(p, '물들일 옷을 입고 있지 않습니다')
+      if (!worn && !p.helm) return this.say(p, '물들일 옷을 입고 있지 않습니다')
       this.dye(p, i, p.gear.body ? 'body' : p.gear.back ? 'back' : 'head')
     }
   }
   dye(p: Player, i: number, slot: GearSlot) {
+    // Whoever stands at the helm of their own boat dyes its sail.
+    const b = p.helm ? this.boats.get(p.aboard!) : undefined
+    const color = p.bag[i] ? item(p.bag[i]!.id).dye : undefined
+    if (b && b.own === p.id && color !== undefined) {
+      b.dye = color
+      this.take(p, p.bag[i]!.id, 1)
+      this.emit({ t: 'dyed', by: p.id, color })
+      return
+    }
     const s = p.bag[i]
     const worn = p.gear[slot]
     if (!s || !worn?.make || item(s.id).dye === undefined) return
@@ -1376,7 +1385,7 @@ export class World implements Ground {
         vz = p.input.z * pace_
       } else if (p.goal) [vx, vz] = this.pursue(p, dt, pace_)
       else if (p.path) [vx, vz] = this.follow(p, pace_, dt)
-      else if (!p.mind && p.heat > 0 && this.now - p.hurtAt < 4) {
+      else if (!p.mind && !p.swim && p.heat > 0 && this.now - p.hurtAt < 4) {
         // Whoever stands there being struck strikes back.
         const foe = this.nearFoe(p, p.x, p.z, 4.5, (b) => (isPerson(b) ? b.mind?.foe : b.foe) === p.id)
         if (foe) p.goal = aimAt(foe)
@@ -1836,7 +1845,8 @@ export class World implements Ground {
         }
       } else {
         this.emit({ t: 'fx', k: 'slash', who: p.id, x: p.x, z: p.z, dir: p.dir, r: reach + 0.5, time: 0.85, n: (hand ? (hand.id === 'hammer' || hand.id === 'pick' ? 2 : hand.id === 'torch' ? 6 : 0) : 4) + (a.n % 2) * (hand?.id === 'hammer' || hand?.id === 'pick' || hand?.id === 'torch' ? 0 : 1) })
-        if (n && Math.hypot(n.x - p.x, n.z - p.z) < girth(n) + reach + 0.6) {
+        // Over the side of a boat one leans out.
+        if (n && Math.hypot(n.x - p.x, n.z - p.z) < girth(n) + reach + (p.aboard === null ? 0.6 : 2.2)) {
           const dmg = power(this, p)
           // Whoever crowds in beside gets half of it.
           for (const q of [...this.players, ...this.animals]) {

@@ -2,7 +2,7 @@
 
 import { SPECIES, item, type Species } from './data.ts'
 import { bound, maxHp, put } from './fight.ts'
-import { berth, passage, provoke, SHIP_PRICE, strip, tribute } from './abroad.ts'
+import { berth, frisk, passage, provoke, SHIP_PRICE, strip, tribute } from './abroad.ts'
 import type { Errand } from './folk.ts'
 import { accord, call, duel, feel, jail, pay, speak, stir, surrender, warm, wronged } from './law.ts'
 import { JOBS, personOf } from './people.ts'
@@ -68,6 +68,7 @@ export function greet(w: World, p: Player, q: Player): string {
 
 /** What a guard says to someone with a price on their head. */
 export function halted(w: World, p: Player, g: Player): string {
+  if (g.band === 'pirate' && w.parley?.last) return `잠깐, 다들 멈춰! …죽은 사람은 통행세를 못 내거든. 조개돈 ${tribute(w, p)}개. 목숨값치고는 싸지?`
   if (g.band === 'pirate') return `돛 내려. 이 바다의 통행세는 조개돈 ${tribute(w, p)}개야. 없으면 짐칸으로 받고. 헤엄쳐서 돌아가고 싶으면 그것도 좋아.`
   const n = Math.round(p.deeds.bounty)
   return g.id === 's-daon' ? `거기 서. 네 앞으로 조개돈 ${n}개가 달렸어. 내든가, 초소에서 자고 가든가.` : `멈추십시오. 당신 앞으로 조개돈 ${n}개가 걸려 있습니다. 벌금을 내시겠습니까, 하룻밤 묵고 가시겠습니까?`
@@ -83,7 +84,7 @@ export function choices(w: World, p: Player, q: Player, arrest = false): Choice[
     const full = boatOf(w, p)?.hold.some(Boolean)
     return [
       { id: 'pay', label: `통행세 내기: 조개돈 ${n}`, off: have < n, note: have < n ? `${have}개뿐입니다` : '하루 동안 그냥 보내 줍니다' },
-      { id: 'strip', label: '짐칸 비워 주기', off: !full, note: full ? '배 짐칸에 든 것을 모두 넘깁니다' : '짐칸이 비어 있습니다' },
+      full ? { id: 'strip', label: '짐칸 비워 주기', note: '배 짐칸에 든 것을 모두 넘깁니다' } : { id: 'strip', label: '가방 열어 보이기', note: '값나가는 것 세 가지까지 가져갑니다' },
       { id: 'resist', label: '맞서기', bad: true },
     ]
   }
@@ -186,7 +187,16 @@ export function choose(w: World, p: Player, q: Player, id: Topic): Answer {
   if (q.band === 'pirate') {
     p.talking = null
     if (id === 'resist') provoke(w, p)
-    else if (id === 'strip') strip(w, p)
+    else if (id === 'strip') {
+      if (boatOf(w, p)?.hold.some(Boolean)) strip(w, p)
+      else if (!frisk(w, p)) {
+        // Nobody robs those who have nothing.
+        p.deeds.sea = Math.max(w.days, p.deeds.sea) + 1
+        w.give(p, { id: 'squid', n: 2 })
+        w.emit({ t: 'speak', who: q.id, text: '뭐야, 우리보다 가난하잖아. 두치, 오징어 좀 던져 줘. 가 봐.' })
+        return { open: 'close' }
+      }
+    }
     else if (!w.take(p, 'coin', tribute(w, p))) return { open: 'close' }
     if (id !== 'resist') {
       p.deeds.sea = Math.max(w.days, p.deeds.sea) + 1

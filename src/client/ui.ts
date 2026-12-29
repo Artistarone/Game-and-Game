@@ -380,6 +380,10 @@ export class UI {
     }
     const side = (name: string, two: [number, number], k: number) => h('div', { class: two[0] + two[1] > (k ? mine : his)[0] + (k ? mine : his)[1] ? 'won' : '' }, h('span', null, cube(two[0], k * 2), cube(two[1], k * 2 + 1)), h('b', null, `${name} ${two[0] + two[1]}`))
     const el = h('div', { id: 'dice', role: 'status' }, side('나', mine, 0), side(who, his, 1))
+    // Above the one who throws, so that both faces and numbers can be seen.
+    const talk = document.getElementById('talk')
+    const face = talk?.querySelector('.face') ?? talk
+    if (face) el.style.bottom = `${Math.round(innerHeight - face.getBoundingClientRect().top + 14)}px`
     this.hud.append(el)
     setTimeout(() => el.classList.add('off'), 3400)
     setTimeout(() => el.remove(), 4000)

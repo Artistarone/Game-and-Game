@@ -10,7 +10,7 @@ import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type No
 import { CAST, castLine, grown, pull, watery, WINDOW } from '../sim/field.ts'
 import type { Crime } from '../sim/law.ts'
 import { JOBS } from '../sim/people.ts'
-import { boatOf, deckOf, hullName, HULLS, leaveBoat, nearSide } from '../sim/sea.ts'
+import { boatOf, deckOf, hullName, HULLS, leaveBoat, nearSide, type Boat } from '../sim/sea.ts'
 import { trusts, WHALE } from '../sim/whale.ts'
 import { board, hear } from '../sim/talk.ts'
 import { LAKE, SPAWN } from '../sim/terrain.ts'
@@ -83,6 +83,8 @@ class Game {
   private boats!: BoatView
   /** How far the view has moved from the head of the whale to its middle. */
   private back = 0
+  /** How far the view leans over to a ship that means harm. */
+  private readonly aside = { x: 0, z: 0 }
   private readonly weather = new Weather()
   private strokes = 0
   private readonly lines = new Lines()
@@ -1574,6 +1576,14 @@ class Game {
         this.back = lerp(this.back, big ? 0.9 : 0.3, 1 - Math.exp(-dt * 4))
         focus.x = lerp(focus.x, deck.x, this.back)
         focus.z = lerp(focus.z, deck.z, this.back)
+      }
+      let red: Boat | null = null
+      if (deck && p && w.parley?.who === p.id) for (const b of w.boats.values()) if (b.own === 'pirate' && Math.hypot(b.x - p.x, b.z - p.z) < 30) red = b
+      const k = red && !q && p ? 0.45 * Math.min(1, 14 / Math.hypot(red.x - p.x, red.z - p.z)) : 0
+      if (k) st.leanTo = Math.max(st.leanTo, 1.8)
+      for (const c of ['x', 'z'] as const) {
+        this.aside[c] = lerp(this.aside[c], k ? (red![c] - p![c]) * k : 0, 1 - Math.exp(-dt * 1.8))
+        focus[c] += this.aside[c]
       }
       if (q) {
         const down = st.camera.aspect > 1 ? 1.5 : 2.2

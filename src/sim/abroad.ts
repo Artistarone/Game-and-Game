@@ -16,6 +16,7 @@ import { range, turn } from './rng.ts'
 import { alight, boatOf, chart, helm, HULLS, launch, type Boat } from './sea.ts'
 import type { Mime } from './talk.ts'
 import { SPAWN } from './terrain.ts'
+import { dearest, worth } from './trade.ts'
 import { clearPlot, raiseHouse, type House } from './village.ts'
 import { aimAt, type Player, type Toil, type World } from './world.ts'
 
@@ -305,6 +306,8 @@ export function deckhand(w: World, p: Player) {
       // Companions leave those alone who leave them alone.
       if (L && !(isPerson(q) ? q.band === 'pirate' || q.mind?.foe === L.id : q.foe === L.id || q.sp === 'shark')) continue
       if (!L && !isPerson(q)) continue
+      // While the two captains talk nobody else opens the quarrel.
+      if (L && isPerson(q) && q.band === 'pirate' && truce(w, L)) continue
       ;[best, bd] = [q, d]
     }
     if (best && m.foe === null) speak(w, p, 'see', 0.3)
@@ -315,6 +318,12 @@ export function deckhand(w: World, p: Player) {
     m.foe = null
     if (p.goal) w.halt(p)
     return
+  }
+  // Between two blows the red sail shouts, reloads, and holds on to something.
+  if (p.band === 'pirate' && p.beat !== m.seen) {
+    m.seen = p.beat
+    m.tries = w.now + range(w.rng, 1.5, 2.9)
+    p.goal = null
   }
   if (p.act.k !== 'idle') return
   const d = Math.hypot(foe.x - p.x, foe.z - p.z)
@@ -332,11 +341,6 @@ export function deckhand(w: World, p: Player) {
     w.cast(p, s, foe.x + Math.sin(dir) * v * lead, foe.z + Math.cos(dir) * v * lead, 0.45)
     m.wait = range(w.rng, 2.2, 4.4) * (1.5 - 0.6 * m.nerve) * (p.helm ? 2 : 1.3)
     return
-  }
-  // Between two blows they shout, reload, and hold on to something.
-  if (p.band === 'pirate' && p.beat !== m.seen) {
-    m.seen = p.beat
-    m.tries = w.now + range(w.rng, 0.5, 1.3)
   }
   if (p.band === 'pirate' && w.now < m.tries) return void (p.goal && w.halt(p))
   if (!p.helm && !(p.goal && 'hit' in p.goal && p.goal.hit && p.goal.id === foe.id)) w.use(p, aimAt(foe))
@@ -415,13 +419,23 @@ export function tickPirates(w: World, dt: number) {
     const b = boatOf(w, prey)
     if (w.parley?.who !== prey.id) {
       if (pd < 17) {
-        w.parley = { who: prey.id, until: w.now + 15 }
-        m.hush = 0
-        speak(w, cap, 'halt', 2)
-        prey.talking = cap.id
-        w.emit({ t: 'talk', by: prey.id, who: cap.id, arrest: true })
+        w.parley = { who: prey.id, from: w.now, until: w.now + 15 }
+        hail(w, cap, prey)
       }
-    } else if (w.now < w.parley.until && pd > 34) provoke(w, prey)
+    } else if (w.now < w.parley.until) {
+      if (pd > 34) provoke(w, prey)
+    } else if (!w.parley.last && prey.hp < maxHp(prey) * 0.4 && pd < 26) {
+      // The dead pay nothing. Before it comes to that they ask once more.
+      w.parley = { who: prey.id, from: w.now, until: w.now + 13, last: true }
+      for (const p of [prey, ...w.players.filter((q) => q.aboard === ship!.id || q.mind?.with === prey.id)]) {
+        if (p.mind) p.mind.foe = null
+        if (p.goal && 'hit' in p.goal && p.goal.hit) w.halt(p)
+        if (p.act.k === 'swing') p.act = { k: 'idle' }
+      }
+      const ours = (s: { by: Body['id'] }) => s.by === prey.id || crew.some((p) => p.id === s.by)
+      for (const k of ['shots', 'zones', 'marks'] as const) for (let i = w[k].length; i--; ) if (ours(w[k][i] as { by: Body['id'] })) w[k].splice(i, 1)
+      hail(w, cap, prey)
+    }
     // Alongside, a little ahead, on the side where they already are.
     const side = b ? Math.sign(turn(b.dir, Math.atan2(ship.x - b.x, ship.z - b.z))) || 1 : 1
     const dir = b?.dir ?? prey.dir
@@ -436,18 +450,40 @@ export function tickPirates(w: World, dt: number) {
   if (Math.hypot(l.ox + px - ship.x, l.oz + pz - ship.z) < 14) m.at++
   else if (!cap.path?.length) cap.path = w.route('boat', ship.x, ship.z, l.ox + px, l.oz + pz, 6, 9000)
 }
+function hail(w: World, cap: Player, prey: Player) {
+  cap.mind!.hush = 0
+  speak(w, cap, 'halt', 2)
+  prey.talking = cap.id
+  // They do not all let go at the same moment.
+  for (const p of w.players) if (p.band === 'pirate') p.mind!.wait = w.parley!.until - w.now + range(w.rng, 0.3, 5)
+  w.emit({ t: 'talk', by: prey.id, who: cap.id, arrest: true })
+}
+/** Whether there is still time to answer them. */
+export const truce = (w: World, p: Player) => w.parley?.who === p.id && w.now < w.parley.until
 /** Whether the red sail lets someone pass. */
 export const passage = (w: World, p: Player) => p.deeds.sea > w.days
 /** Whoever runs or strikes has given an answer too. */
 export function provoke(w: World, by: Body) {
   const p = isPerson(by) ? (by.mind ? w.players.find((q) => q.id === by.mind!.with) : by) : w.players.find((q) => q.id === by.owner)
-  if (!p || p.mind || (w.parley?.who === p.id && w.now >= w.parley.until)) return
-  w.parley = { who: p.id, until: w.now }
-  for (const q of w.players) if (q.band === 'pirate' && q.mind) q.mind.look = 0
+  // An arrow that was already on its way breaks no word.
+  if (!p || p.mind || (w.parley?.who === p.id && (w.now >= w.parley.until || w.now < w.parley.from + 1))) return
+  w.parley = { who: p.id, from: 0, until: w.now, last: w.parley?.who === p.id && w.parley.last }
+  for (const q of w.players) if (q.band === 'pirate' && q.mind) [q.mind.look, q.mind.wait] = [0, range(w.rng, 0.3, 5)]
   if (p.talking && w.players.some((q) => q.id === p.talking && q.band === 'pirate')) p.talking = null
 }
 /** What they want for letting one go. */
-export const tribute = (w: World, p: Player) => Math.round(Math.min(200, Math.max(40, w.count(p, 'coin') * 0.3)))
+export const tribute = (w: World, p: Player) => Math.round(Math.min(200, Math.max(40, w.count(p, 'coin') * 0.3)) * (w.parley?.who === p.id && w.parley.last ? 1.5 : 1))
+/** The three best things out of someone's bag. True if it was worth the trouble. */
+export function frisk(w: World, p: Player): boolean {
+  const red = [...w.boats.values()].find((q) => q.own === 'pirate')
+  const best = dearest(p.bag, 3).filter((i) => worth(p.bag[i]!) * p.bag[i]!.n >= 4)
+  for (const i of best) {
+    const at = red?.hold.indexOf(null) ?? -1
+    if (red && at >= 0) red.hold[at] = p.bag[i]
+    p.bag[i] = null
+  }
+  return best.length > 0
+}
 /** Hands over what is in the hold. */
 export function strip(w: World, p: Player) {
   const [b, red] = [boatOf(w, p), [...w.boats.values()].find((q) => q.own === 'pirate')]
@@ -471,4 +507,3 @@ export function berth(w: World): { x: number; z: number; r: number } | null {
   }
   return null
 }
-export const strong = (p: Player) => p.hp > maxHp(p) * 0.5

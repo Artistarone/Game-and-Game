@@ -6,7 +6,7 @@ import { ARTS, SIGNS, type ArtId } from './arts.ts'
 import { fellAnimal, provoke } from './animals.ts'
 import { attacked, fellPerson, friends } from './folk.ts'
 import { endDuel } from './law.ts'
-import { hurtBoats, overboard } from './sea.ts'
+import { boatOf, hurtBoats, overboard } from './sea.ts'
 import { HALF } from './terrain.ts'
 import type { Animal, Player, World } from './world.ts'
 
@@ -251,6 +251,8 @@ export function hit(w: World, src: Body | null, dst: Body, amount: number, o: Bl
   if (!o.dot) {
     const arm = isPerson(dst) ? w.armor(dst) : (SPECIES[dst.sp].armor ?? 0)
     n *= 1 - arm / (arm + 34)
+    // Behind the rail of a ship half of it goes into the planks.
+    if (src && isPerson(dst) && dst.aboard !== null && !(isPerson(src) && src.aboard === dst.aboard) && boatOf(w, dst)?.kind === 'sail') n *= 0.68
     // The people of the island hold back against a player: a fight should last long enough to be one.
     if (src && isPerson(src) && src.mind && !fair) n *= isPerson(dst) ? (dst.mind ? (src.mind.with ? 0.75 : src.band === 'raider' || src.band === 'pirate' ? 0.62 : 0.3) : HOLD) : dst.owner ? 0.6 : 1
   }

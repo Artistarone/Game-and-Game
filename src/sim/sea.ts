@@ -373,7 +373,8 @@ export function tickBoat(w: World, b: Boat, dt: number) {
     const next = b.dir + clamp(off, -bend * dt, bend * dt)
     if (floats(w, b.kind, b.x, b.z, next, b.id)) b.dir = next
     else nudge(w, b, next)
-    let want = h.speed * much * blow * (b.rush > 0 ? 1.55 : 1) * clamp(0.25 + 0.75 * Math.cos(off), 0.18, 1)
+    // The red sail is heavy with what was never theirs. A good hand gets away.
+    let want = h.speed * much * blow * (b.rush > 0 ? 1.55 : 1) * (b.own === 'pirate' ? 0.88 : 1) * clamp(0.25 + 0.75 * Math.cos(off), 0.18, 1)
     // Whoever only says where to go can rely on a careful hand at the helm.
     if (p.path) for (const s of [0.9, 1.8]) if (b.v > 1.5 && !floats(w, b.kind, b.x + Math.sin(b.dir) * b.v * s, b.z + Math.cos(b.dir) * b.v * s, b.dir, b.id)) want = Math.min(want, s < 1 ? 1.4 : 3)
     b.v += clamp(want - b.v, -h.gain * 1.3 * dt, h.gain * (b.rush > 0 ? 2.4 : 1) * dt)

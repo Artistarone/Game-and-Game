@@ -195,7 +195,7 @@ canvas:focus-visible { outline: none; }
 #log .old { opacity: 0; }
 
 /* Aboard: hull, wind, and what can be done with the boat */
-#deck { position: absolute; left: 16px; bottom: 14px; width: 318px; display: grid; grid-template-columns: 96px 1fr; gap: 0 13px; align-items: center; padding: 9px 13px 9px 9px; border-radius: 14px; color: #fff; background: rgba(53, 35, 44, 0.86); box-shadow: 0 0 0 1.5px rgba(201, 154, 85, 0.75), var(--shadow); }
+#deck { position: absolute; left: 16px; bottom: 14px; width: 346px; display: grid; grid-template-columns: 96px 1fr; gap: 0 13px; align-items: center; padding: 9px 13px 9px 9px; border-radius: 14px; color: #fff; background: rgba(53, 35, 44, 0.86); box-shadow: 0 0 0 1.5px rgba(201, 154, 85, 0.75), var(--shadow); }
 #deck svg { width: 100%; display: block; overflow: visible; }
 #deck .sea { fill: #40528f; stroke: var(--brass); stroke-width: 3; }
 #deck .tick { stroke: #e9cf9d; stroke-width: 1.6; opacity: 0.75; }
