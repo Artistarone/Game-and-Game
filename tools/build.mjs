@@ -1,0 +1,33 @@
+// Bundles the game into one HTML file: dist/index.html
+import { build, context } from 'esbuild'
+import { readFile, writeFile, mkdir } from 'node:fs/promises'
+import { createServer } from 'node:http'
+
+const serve = process.argv.includes('--serve')
+const entry = process.argv.find((a) => a.endsWith('.ts')) ?? 'src/client/main.ts'
+const opts = { entryPoints: [entry], bundle: true, write: false, format: 'iife', target: 'es2022', minify: !serve, legalComments: 'none', logLevel: 'warning' }
+
+async function page(js) {
+  const html = await readFile('src/index.html', 'utf8')
+  const css = await readFile('src/style.css', 'utf8')
+  return html.replace('/*STYLE*/', () => css).replace('/*SCRIPT*/', () => js.replaceAll('</script', '<\\/script'))
+}
+if (serve) {
+  const ctx = await context(opts)
+  createServer(async (_q, res) => {
+    try {
+      const r = await ctx.rebuild()
+      res.setHeader('content-type', 'text/html; charset=utf-8')
+      res.end(await page(r.outputFiles[0].text))
+    } catch (e) {
+      res.statusCode = 500
+      res.end(String(e))
+    }
+  }).listen(5173, () => console.log('http://localhost:5173'))
+} else {
+  const r = await build(opts)
+  await mkdir('dist', { recursive: true })
+  const out = await page(r.outputFiles[0].text)
+  await writeFile('dist/index.html', out)
+  console.log(`dist/index.html ${(out.length / 1024).toFixed(0)} KB`)
+}

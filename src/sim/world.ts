@@ -1,7 +1,7 @@
 // The world's rules. No drawing here, so the same code can run on a server later.
 
 import { clamp, lerp, mulberry, range, segDist, smoothstep, type Rng } from './rng.ts'
-import { HALF, HUT, SIZE, SPAWN, Terrain } from './terrain.ts'
+import { HALF, HUT, RUINS, RUIN_STONES, SIZE, SPAWN, Terrain } from './terrain.ts'
 import { makeNode, populate, type Node } from './populate.ts'
 import { clear, findPath, type Ground } from './path.ts'
 import {
@@ -154,11 +154,18 @@ export class World implements Ground {
   private walker: 'person' | 'beast' = 'person'
   private tideWas = 0
   private clock = 0
+  /** Old stones that never move. */
+  private readonly stones = [
+    ...RUIN_STONES.map((s) => ({ x: s.x, z: s.z, r: s.fallen ? 0.8 : 0.62 })),
+    { x: RUINS.x - 1.65, z: RUINS.z - 8.6, r: 0.6 },
+    { x: RUINS.x + 1.65, z: RUINS.z - 8.6, r: 0.6 },
+  ]
 
   constructor(seed = 7) {
     this.terrain = new Terrain(seed)
     this.rng = mulberry(seed * 31 + 1)
     for (const n of populate(this.terrain)) this.addNode(n)
+    for (const s of this.stones) this.blockDisc(s.x, s.z, s.r, 1)
     this.baseCount = this.nodes.size
     populateAnimals(this)
     this.keeper = makeKeeper()
@@ -281,6 +288,14 @@ export class World implements Ground {
         const s = NODES[n.kind].solid
         if (n.gone || s === 0) continue
         const min = s * n.s + r
+        const d = Math.hypot(x - n.x, z - n.z)
+        if (d < min && d > 1e-4) {
+          x = n.x + ((x - n.x) / d) * min
+          z = n.z + ((z - n.z) / d) * min
+        }
+      }
+      if (Math.hypot(x - RUINS.x, z - RUINS.z) < 13) for (const n of this.stones) {
+        const min = n.r + r
         const d = Math.hypot(x - n.x, z - n.z)
         if (d < min && d > 1e-4) {
           x = n.x + ((x - n.x) / d) * min

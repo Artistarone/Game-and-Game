@@ -1,7 +1,7 @@
 // The island itself: heights, ground types and where one can walk.
 // x runs east, z runs south, y is up. Sea level is y = 0.
 
-import { clamp, fbm, lerp, noise2, polyDist, smoothstep } from './rng.ts'
+import { clamp, fbm, hash2, lerp, noise2, polyDist, smoothstep } from './rng.ts'
 
 export const SIZE = 256
 export const HALF = SIZE / 2
@@ -53,6 +53,14 @@ export const STREAM: Line = smooth([
 export const KEEPER_ROUTE: Line = smooth([
   [2, 60], [-13, 47], [-17, 24], [-2, 14], [14, 22], [30, 26], [46, 34], [50, 52], [36, 60], [18, 64],
 ], true)
+/** Standing stones around the ruins. Some have fallen. */
+export const RUIN_STONES: { x: number; z: number; r: number; w: number; h: number; fallen: boolean }[] = Array.from({ length: 11 }, (_, i) => {
+  // The gap to the south lets the path in, the one to the north holds the arch.
+  const a = 0.5 + (i < 5 ? i * 0.38 + 1.55 : (i - 5) * 0.38 + 4.75) + (hash2(i, 3) - 0.5) * 0.14
+  const d = 8.7 + (hash2(i, 5) - 0.5) * 0.8
+  const fallen = i === 3 || i === 8
+  return { x: RUINS.x + Math.cos(a) * d, z: RUINS.z + Math.sin(a) * d, r: Math.PI / 2 - a + Math.PI + (hash2(i, 7) - 0.5) * 0.3, w: 1.15 + hash2(i, 9) * 0.5, h: 1.6 + hash2(i, 11) * 1.7, fallen }
+})
 const RAMPS = [
   { x: 28, z: -19, r: 13 },
   { x: -63, z: -17, r: 13 },
