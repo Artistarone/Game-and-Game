@@ -2101,9 +2101,17 @@ class Game {
 
 /** What has happened since one was last here, in not too many lines. What concerns oneself is never left out. */
 function story(news: Tale[]): string {
-  const own = news.filter((t) => t.of)
-  const rest = news.filter((t) => !t.of).slice(-Math.max(4, 11 - own.length))
-  return [...own.slice(-8), ...rest].sort((a, b) => a.day - b.day).map((t) => `${Math.floor(t.day) + 1}일째. ${t.text}`).join('\n')
+  // The same thing told once more only adds a day to the line.
+  const lines = new Map<string, { text: string; own: boolean; days: number[] }>()
+  for (const t of news) {
+    const day = Math.floor(t.day) + 1
+    const one = lines.get(t.text)
+    if (!one) lines.set(t.text, { text: t.text, own: !!t.of, days: [day] })
+    else if (!one.days.includes(day)) one.days.push(day)
+  }
+  const own = [...lines.values()].filter((l) => l.own).slice(-8)
+  const rest = [...lines.values()].filter((l) => !l.own).slice(-Math.max(4, 11 - own.length))
+  return [...own, ...rest].sort((a, b) => a.days[0] - b.days[0]).map((l) => `${l.days.slice(-3).join(', ')}일째. ${l.text}`).join('\n')
 }
 
 async function start(from: Next) {

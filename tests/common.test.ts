@@ -183,6 +183,8 @@ test('a year without anybody is gone through in a moment', () => {
   assert.ok(performance.now() - at < 4000, `took ${performance.now() - at} ms`)
   assert.ok(w.day >= 365)
   assert.ok(w.tales.length <= 80 && w.tales.every((t) => t.day <= w.days))
+  const raids = w.tales.filter((t) => /털어 갔다/.test(t.text))
+  assert.ok(raids.length > 1 && raids.every((t) => /마을의 .+[을를] 털어 갔다/.test(t.text) && !/undefined/.test(t.text)), raids.map((t) => t.text).join(' '))
   const n = w.animals.length
   assert.ok(n > 20 && n < 400, `${n} beasts`)
   JSON.parse(JSON.stringify(w.save()))

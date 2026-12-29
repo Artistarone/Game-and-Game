@@ -2,7 +2,7 @@
 // each with its night, its dawn and its trade, so that whoever comes back finds that life went on.
 
 import { balance } from './animals.ts'
-import { SPECIES, type Species } from './data.ts'
+import { nameOf, SPECIES, type Species } from './data.ts'
 import { maxHp } from './fight.ts'
 import { personOf } from './people.ts'
 import { clamp } from './rng.ts'
@@ -55,17 +55,23 @@ function night(w: World) {
     const own = (who: string) => [...w.structs.values()].filter((s) => s.own === who && s.piece === 'chest' && s.box)
     const from = own('village').filter((s) => s.box!.some(Boolean))
     const into = own('raider')
+    const took = new Set<string>()
     let n = 0
     for (const s of from.slice(0, 3)) for (let k = 0; k < 2; k++) {
       const i = s.box!.findIndex(Boolean)
       const at = into[n % Math.max(1, into.length)]?.box
       const j = at?.indexOf(null) ?? -1
       if (i < 0 || j < 0) continue
+      took.add(nameOf(s.box![i]!))
       at![j] = s.box![i]
       s.box![i] = null
       n++
     }
-    if (n) return w.tell('약탈자들이 밤에 마을 상자를 털어 갔다.')
+    if (n) {
+      const [a, b] = took
+      const what = b ? `${a}${josa(a, '과', '와')} ${b}` : a
+      return w.tell(`약탈자들이 밤에 마을의 ${what}${josa(what, '을', '를')} 털어 갔다.`)
+    }
   }
   // Somebody has to pay for having tried.
   const down = band.filter((p) => p.mind!.job !== 'chief')[Math.floor(w.rng() * (band.length - 1))]
