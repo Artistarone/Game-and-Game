@@ -2,33 +2,18 @@
 // Clothes and arms are the very shapes people wear and hold.
 
 import * as THREE from 'three'
-import { hash2, lerp, mulberry } from '../sim/rng.ts'
+import { lerp, mulberry } from '../sim/rng.ts'
 import { item, type ItemId, type Stack } from '../sim/data.ts'
 import { wearOf, type Wear } from './body.ts'
 import { Figure, Shape, weightsOf } from './figure.ts'
 import { crest, gearBody, gearHead, gearPack } from './gear.ts'
-import { C, Geo, brushed, curve, mix, ramp, tufts, type Paint, type V3 } from './geo.ts'
+import { C, Geo, brushed, curve, lump, mix, planes, ramp, tufts, type V3 } from './geo.ts'
+import { barley, bowl, coins, fish, isFish, loaf, pearl, pumpkin, rodPicture } from './goods.ts'
 import { arrowGeo, BOW, toolGeo } from './tools.ts'
 
 const TAU = Math.PI * 2
 const RED = C(0xb5322a)
 const CREAM = C(0xf3e4c6)
-
-/** Every plane its own tone, light from above. */
-const planes = (c: THREE.Color, k = 0.16): Paint => (_x, _y, _z, nx, ny, nz) => ramp(c, 0.48 + ny * 0.3 + nz * 0.07 + (hash2(Math.round(nx * 40), Math.round(ny * 40 + nz * 700)) - 0.5) * k)
-const lump = (g: Geo, p: V3, r: number, c: THREE.Color, seed: number, sq = 0.8, n = 13) => {
-  const rng = mulberry(seed)
-  const pts: V3[] = []
-  for (let i = 0; i < n; i++) {
-    // Spread evenly, then knocked about.
-    const y = 1 - ((i + 0.5) / n) * 2
-    const a = i * 2.39996 + rng() * 0.7
-    const s = Math.sqrt(1 - y * y)
-    const k = r * (0.84 + rng() * 0.26)
-    pts.push([p[0] + Math.cos(a) * s * k, p[1] + y * k * sq, p[2] + Math.sin(a) * s * k])
-  }
-  g.hull(pts, planes(c))
-}
 
 const BARK: Partial<Record<ItemId, number>> = { birch: 0xddd2c4, oak: 0x7a4f40, pine: 0x9c573c, palm: 0xb07c56 }
 const HEART: Partial<Record<ItemId, number>> = { birch: 0xf2deb6, oak: 0xcf9a62, pine: 0xe5a868, palm: 0xe6c088 }
@@ -129,6 +114,8 @@ const FOOD: Partial<Record<ItemId, (g: Geo, p: V3, s: number) => void>> = {
     g.blob([p[0], p[1] + 0.055 * s, p[2] + 0.05 * s], 0.088 * s, planes(C(0xf7efdf), 0.08), { detail: 1, flat: true })
   },
   meat: (g, p, s) => lumpAt(g, p, 0.13 * s, C(0xa85a38)),
+  pumpkin: (g, p, s) => lumpAt(g, p, 0.125 * s, C(0xe8832c)),
+  ...Object.fromEntries((['carp', 'sweetfish', 'bream', 'squid', 'moonfish'] as ItemId[]).map((id) => [id, (g: Geo, p: V3, s: number) => g.move(p[0], p[1], p[2], () => fish(g, id), Math.PI / 2, 0, 0, 0.34 * s)])),
 }
 const lumpAt = (g: Geo, p: V3, r: number, c: THREE.Color) => lump(g, p, r, c, 21, 0.8, 15)
 
@@ -305,6 +292,14 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
       }, 0.7)
       break
     }
+    case 'stew': bowl(g, parts ?? ['meat', 'mushroom', 'pumpkin'], FOOD); break
+    case 'carp': case 'sweetfish': case 'bream': case 'squid': case 'moonfish': fish(g, id); break
+    case 'barley': barley(g); break
+    case 'pumpkin': pumpkin(g, [0, 0, 0], 0.4); break
+    case 'bread': loaf(g); break
+    case 'pearl': pearl(g); break
+    case 'coin': coins(g); break
+    case 'rod': rodPicture(g, parts?.[0] ?? 'birch'); break
     case 'flowerRed': case 'flowerBlue': case 'flowerYellow': flower(g, c); break
     case 'dyeRed': case 'dyeBlue': case 'dyeYellow': case 'dyeWhite': case 'dyeInk': case 'dyeJade': bottle(g, C(item(id).dye!)); break
     case 'bandage': {
@@ -337,6 +332,10 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
 /** How a picture is turned towards the viewer: around the upright, then towards one, then on the page. */
 export function iconTurn(id: ItemId): [number, number, number] {
   const d = item(id)
+  if (isFish(id)) return id === 'squid' ? [0.1, 0.35, -0.7] : [0.16, 0.42, 0.3]
+  if (id === 'rod') return [0.1, 0.2, 0]
+  if (id === 'barley') return [0.14, 0.4, -0.4]
+  if (id === 'coin') return [0.5, 0.3, 0]
   // Tools lie along the page, broad side up, head at the upper right.
   if (id === 'bow') return [0.12, -Math.PI / 2 + 0.34, -Math.PI * 0.72]
   if (d.slot === 'hand') return id === 'twin' ? [0.1, -Math.PI / 2 + 0.3, -Math.PI / 2 - 0.1] : [0.12, -Math.PI / 2 + 0.34, -Math.PI * 0.75]

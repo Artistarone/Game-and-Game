@@ -3,11 +3,14 @@
 
 import * as THREE from 'three'
 import { clamp, hash2, mulberry, type Rng } from '../sim/rng.ts'
-import { ITEMS, PIECES, type ItemId, type PieceId } from '../sim/data.ts'
+import { ITEMS, PIECES, item, type ItemId, type PieceId, type Stack } from '../sim/data.ts'
+import { grown } from '../sim/field.ts'
 import type { Struct, World } from '../sim/world.ts'
 import { Batch } from './batch.ts'
 import { C, Geo, curve, mix, norm, ramp, type Paint, type V3 } from './geo.ts'
 import { boulder, stonePaint } from './flora.ts'
+import { crop, soil, stageOf } from './goods.ts'
+import { iconGeo } from './things.ts'
 import { crest } from './gear.ts'
 import { lambert, stylize, U } from './style.ts'
 
@@ -672,8 +675,89 @@ function propGeo(piece: PieceId, m: ItemId): Geo {
       }
       break
     }
+    case 'plot': soil(g); break
+    case 'stall': {
+      // A counter that leans towards whoever comes by, under a striped awning.
+      const wood = C(0x8a6248)
+      const dye = mix(C(ITEMS[m].color), C(0x5a2434), 0.22)
+      const cream = C(0xf0dcb8)
+      for (const x of [-0.92, 0.92]) {
+        for (const [z, h] of [[-0.42, 2.34], [0.46, 1.96]]) g.move(x, h / 2, z, () => g.box(0.12, h, 0.12, ramp(wood, x < 0 ? 0.42 : 0.54), 0.03, true))
+        g.move(x, 2.13, 0.02, () => g.box(0.1, 0.1, 1.04, ramp(wood, 0.36), 0.025, true), 0, 0.408)
+      }
+      for (let i = 0; i < 3; i++) g.move(0, 0.86 - i * 0.028, -0.2 + i * 0.26, () => board(g, 1.98, 0.09, 0.27, wood, r, 0.025), 0, 0.12)
+      g.move(0, 0.8, 0.46, () => g.box(2.02, 0.17, 0.07, ramp(wood, 0.6), 0.02, true))
+      for (const y of [0.18, 0.46]) g.move(0, y, 0.4, () => board(g, 1.72, 0.2, 0.05, ramp(wood, 0.4), r))
+      // Cloth hung over the front, with the island's crest.
+      const front: Paint = (x) => ramp(dye, 0.5 + (Math.floor(x * 9 + 40) % 2) * 0.1)
+      g.plate((u, v) => [(u - 0.5) * 0.74, 0.74 - v * 0.5 - (1 - Math.abs(u - 0.5) * 2) * v * 0.16, 0.505 + Math.sin(u * 9) * 0.012 * v], [0, 0.5, -1], { nu: 6, nv: 3, main: front, rim: ramp(cream, 0.56), ru: 0.09, rv: 0.12, sides: [true, true, false, true], lift: 0.004, thick: 0.014 })
+      crest(g, (x, y) => [x * 0.17, 0.46 + y * 0.17, 0.53], ramp(cream, 0.6), [0, 0.46, -1])
+      // Seven strips of cloth from the ridge to the eave, each hanging a little.
+      const n = 7
+      const at = (u: number, v: number, dy = 0): V3 => [(u - 0.5) * 2.3, 2.44 - v * 0.56 - Math.sin(v * Math.PI) * 0.05 + Math.sin(u * n * Math.PI) ** 2 * 0.025 + dy, -0.6 + v * 1.36]
+      for (let i = 0; i < n; i++) {
+        const c = i % 2 ? cream : dye
+        for (let j = 0; j < 4; j++) {
+          const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([a, b]) => at(a / n, b / 4))
+          g.leaf(q, norm([((i % 2) - 0.5) * 0.12, 1, 0.42]), ramp(c, 0.44 + j * 0.05 + (i % 2) * 0.02))
+          g.leaf(q.map(([x, y, z]) => [x, y - 0.018, z] as V3), [0, -1, -0.3], ramp(c, 0.18))
+        }
+        // The edge is cut in rounds.
+        const [a, b, mid] = [at(i / n, 1), at((i + 1) / n, 1), at((i + 0.5) / n, 1)]
+        g.leaf([a, b, [b[0] - 0.02, b[1] - 0.17, b[2] + 0.03], [mid[0], mid[1] - 0.25, mid[2] + 0.035], [a[0] + 0.02, a[1] - 0.17, a[2] + 0.03]], [0, 0.3, 1], ramp(c, 0.58))
+        g.leaf([a, b, [b[0] - 0.02, b[1] - 0.17, b[2] + 0.015], [mid[0], mid[1] - 0.25, mid[2] + 0.02], [a[0] + 0.02, a[1] - 0.17, a[2] + 0.015]], [0, 0.1, -1], ramp(c, 0.26))
+      }
+      g.finish(0.6, 0, () => { for (const x of [-0.92, 0.92]) g.loft([{ p: [x, 2.34, -0.42], r: 0.09 }, { p: [x, 2.44, -0.42], r: 0.1 }, { p: [x, 2.6, -0.42], r: 0.01 }], 5, C(0xc78f4c), { flat: true }) })
+      break
+    }
+    case 'sign':
+      g.move(0, 0.75, 0, () => g.box(0.13, 1.5, 0.13, d, 0.03, true), 0.1)
+      g.move(0, 1.2, 0.08, () => {
+        for (const [y, w] of [[0.15, 0.98], [-0.13, 0.9]]) g.move(0, y, 0, () => board(g, w, 0.27, 0.07, c, r, 0.03), 0, 0, (r() - 0.5) * 0.03)
+        g.finish(0.6, 0, () => { for (const y of [0.15, -0.13]) for (const x of [-0.06, 0.06]) g.move(x, y, 0.045, () => g.box(0.04, 0.04, 0.03, IRON, 0.01, true)) })
+        // Somebody has written on it.
+        for (const [y, list] of [[0.15, [[-0.32, 0.16], [-0.13, 0.12], [0.2, 0.2], [0.38, 0.08]]], [-0.13, [[-0.28, 0.2], [0.02, 0.24], [0.27, 0.1]]]] as [number, [number, number][]][]) for (const [x, w] of list) g.move(x, y + (r() - 0.5) * 0.05, 0.039, () => g.box(w, 0.032, 0.008, ramp(d, 0.2), 0.002, true), 0, 0, (r() - 0.5) * 0.12)
+      }, 0, -0.08, -0.03)
+      break
     default:
   }
+  return g
+}
+/** A thing as it lies on a counter: no wider than a hand's span or two. */
+function goodGeo(s: Stack): THREE.BufferGeometry {
+  const made = iconGeo(s)
+  const g = made instanceof Geo ? made.build() : made
+  const slot = item(s.id).slot
+  if (slot === 'hand') g.rotateY(Math.PI / 2 - 0.3)
+  else if (slot === 'body' || slot === 'back') g.rotateX(-1.2)
+  g.computeBoundingBox()
+  const b = g.boundingBox!
+  const k = (slot === 'hand' ? 0.62 : 0.4) / Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z)
+  g.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2)
+  g.scale(k, k, k)
+  return g
+}
+/** Where a whole village leaves word: a roofed board with papers pinned to it. */
+function noticeGeo(m: ItemId): Geo {
+  const g = new Hewn()
+  const [c, d] = [timber(m), dark(m)]
+  const r = mulberry(77)
+  for (const x of [-0.92, 0.92]) {
+    g.move(x, 1.06, 0, () => g.box(0.17, 2.12, 0.17, d, 0.04, true))
+    g.move(x, 0.08, 0, () => g.box(0.36, 0.2, 0.36, STONES[x > 0 ? 0 : 2], 0.06, true), 0.2)
+    g.move(x * 0.84, 1.9, 0, () => g.box(0.09, 0.42, 0.09, d, 0.02, true), 0, 0, x > 0 ? 0.75 : -0.75)
+  }
+  for (let i = 0; i < 4; i++) g.move(0, 0.78 + i * 0.25, 0, () => board(g, 1.76, 0.245, 0.08, c, r, 0.025))
+  for (const y of [0.62, 1.7]) g.move(0, y, 0.02, () => g.box(1.9, 0.09, 0.13, ramp(d, 0.6), 0.025, true))
+  // Shingles in two rows on either side of the ridge.
+  for (const k of [-1, 1]) for (let j = 0; j < 2; j++) for (let i = 0; i < 6; i++) g.move(-0.98 + i * 0.392 + (j ? 0.04 : -0.03), 2.2 - j * 0.15, k * (0.12 + j * 0.2), () => board(g, 0.38, 0.055, 0.3, mix(C(0x9c4a3c), C(0x7a3c40), r()), r, 0.02), 0, k * 0.62)
+  g.move(0, 2.32, 0, () => g.box(2.4, 0.11, 0.13, d, 0.035, true))
+  // What people have pinned up.
+  for (const [x, y, w, h, a] of [[-0.6, 1.36, 0.3, 0.38, 0.05], [-0.2, 1.22, 0.34, 0.44, -0.06], [0.24, 1.4, 0.28, 0.34, 0.08], [0.62, 1.2, 0.32, 0.4, -0.03], [-0.56, 0.9, 0.28, 0.24, -0.09], [0.2, 0.92, 0.36, 0.24, 0.04]]) g.move(x, y, 0.052, () => {
+    g.box(w, h, 0.012, ramp(C(0xf3e2ba), 0.46 + r() * 0.2), 0.004, true)
+    for (let i = 0; i < Math.round(h * 13) - 1; i++) g.move((r() - 0.5) * 0.04, h / 2 - 0.075 - i * 0.07, 0.008, () => g.box(w * (0.45 + r() * 0.3), 0.018, 0.004, C(0x7a5a4c), 0.001, true))
+    g.finish(0.5, 0, () => g.move(0, h / 2 - 0.03, 0.014, () => g.box(0.045, 0.045, 0.03, C(0xc23c30), 0.012, true)))
+  }, 0, 0, a)
   return g
 }
 function lidGeo(m: ItemId) {
@@ -705,7 +789,7 @@ export function pieceGeo(piece: PieceId, m: ItemId, shape?: RoofShape): Geo {
   if (piece === 'chest') g.move(0, 0.42, -0.28, () => copy(g, lidGeo(m)))
   return g
 }
-function copy(to: Geo, from: Geo) {
+export function copy(to: Geo, from: Geo) {
   const v = new THREE.Vector3()
   const n = new THREE.Vector3()
   const nm = new THREE.Matrix3().getNormalMatrix(to.at)
@@ -754,6 +838,8 @@ export class HouseView {
   private wallCut = new Map<number, number>()
   private doors = new Map<number, number>()
   private lids = new Map<number, number>()
+  private glance = 0
+  private glanced = ''
   openChest = -1
   private born = new Map<number, number>()
   private region = new Set<string>()
@@ -770,10 +856,11 @@ export class HouseView {
     this.group.add(this.panes)
   }
 
-  private batch(key: string, make: () => Geo, mat: THREE.Material): Batch {
+  private batch(key: string, make: () => Geo | THREE.BufferGeometry, mat: THREE.Material): Batch {
     let b = this.batches.get(key)
     if (!b) {
-      b = new Batch(make().build(), mat, true, 320)
+      const g = make()
+      b = new Batch(g instanceof Geo ? g.build() : g, mat, true, 320)
       this.batches.set(key, b)
       this.group.add(b.mesh)
     }
@@ -811,6 +898,15 @@ export class HouseView {
     }
   }
 
+  /** Whether a place lies under a roof that is closed, at least `edge` metres in from its rim. */
+  covered(x: number, z: number, edge = 0): boolean {
+    for (const [a, b] of edge ? [[-edge, -edge], [edge, -edge], [-edge, edge], [edge, edge]] : [[0, 0]]) {
+      const k = `${Math.floor((x + a) / 2)},${Math.floor((z + b) / 2)}`
+      if (!this.world.roofs.has(k) || (this.open.get(k) ?? 0) > 0.05) return false
+    }
+    return true
+  }
+
   update(dt: number, p: { x: number; z: number }, focus: THREE.Vector3, radius: number, yaw: number, darkness: number) {
     const w = this.world
     const now = U.uTime.value
@@ -837,6 +933,18 @@ export class HouseView {
       if (near || this.doors.has(s.id)) this.dirty = true
     }
     if (this.openChest >= 0 || this.lids.size) this.dirty = true
+    // Now and then, a look at what has grown and what has been sold.
+    if ((this.glance -= dt) < 0) {
+      this.glance = 0.5
+      let sum = ''
+      for (const s of w.structs.values()) {
+        if (Math.hypot(s.x - focus.x, s.z - focus.z) > radius + 3) continue
+        if (s.crop) sum += s.id + s.crop.id + stageOf(grown(w, s))
+        else if (s.piece === 'stall') for (const q of s.box!) sum += q ? q.id[0] + q.id.length : '-'
+      }
+      if (sum !== this.glanced) this.dirty = true
+      this.glanced = sum
+    }
     if (!this.dirty && this.born.size === 0 && !this.fading) return
     this.at.copy(focus)
     this.dirty = false
@@ -928,7 +1036,18 @@ export class HouseView {
       } else {
         const a = s.r * (Math.PI / 2)
         Q.setFromAxisAngle(up, a)
-        this.batch(s.piece + s.mat, () => propGeo(s.piece, s.mat), this.wood).add(M.compose(P.set(s.x, s.y + lift, s.z), Q, S.setScalar(grow)), tint, -9, glow, 0)
+        const all = s.piece === 'sign' && s.own === 'village'
+        this.batch((all ? 'notice' : s.piece) + s.mat, () => (all ? noticeGeo(s.mat) : propGeo(s.piece, s.mat)), this.wood).add(M.compose(P.set(s.x, s.y + lift, s.z), Q, S.setScalar(grow)), tint, -9, glow, 0)
+        if (s.crop) {
+          const { id } = s.crop
+          const k = stageOf(grown(w, s))
+          this.batch(`crop${id}${k}`, () => crop(id, k), this.wood).add(M, tint, -9, glow, 0)
+        }
+        if (s.piece === 'stall') s.box!.filter((q) => q && q.id !== 'coin').slice(0, 8).forEach((q, i) => {
+          const [x, z] = [-0.72 + (i % 4) * 0.48, i < 4 ? 0.2 : -0.14]
+          P.set(s.x + x * Math.cos(a) + z * Math.sin(a), s.y + 0.9 - (z + 0.2) * 0.12 + lift, s.z - x * Math.sin(a) + z * Math.cos(a))
+          this.batch(`good${q!.id}${q!.make?.parts.join() ?? ''}${q!.make?.dye ?? ''}`, () => goodGeo(q!), this.wood).add(M.compose(P, Q, S.setScalar(grow)), WHITE, -9, glow, 0)
+        })
         if (s.piece === 'chest') {
           const o = step(this.lids, s.id, s.id === this.openChest ? 1 : 0, 5)
           Q2.setFromAxisAngle(side, -o * 1.25)

@@ -42,7 +42,7 @@ const mirror = (s: Spec): Spec => {
 // ----------------------------------------------------------------------- legs
 
 /** Left foot in front, weight in the middle. */
-const STAND: Spec = { legL: [-0.42, 0, 0.12], shinL: [0.52, 0, 0], footL: [-0.1, 0, 0], legR: [0.26, -0.2, -0.16], shinR: [0.42, 0, 0], footR: [0.12, 0, 0], y: -0.07 }
+export const STAND: Spec = { legL: [-0.42, 0, 0.12], shinL: [0.52, 0, 0], footL: [-0.1, 0, 0], legR: [0.26, -0.2, -0.16], shinR: [0.42, 0, 0], footR: [0.12, 0, 0], y: -0.07 }
 const LUNGE: Spec = { legL: [-1.02, 0, 0.1], shinL: [1.02, 0, 0], footL: [0, 0, 0], legR: [0.74, -0.1, -0.12], shinR: [0.26, 0, 0], footR: [0.5, 0, 0], y: -0.23, z: 0.2 }
 const LUNGE_R = mirror(LUNGE)
 const COIL: Spec = { legL: [-0.5, 0, 0.12], shinL: [0.75, 0, 0], footL: [-0.25, 0, 0], legR: [0.05, -0.25, -0.2], shinR: [0.85, 0, 0], footR: [-0.1, 0, 0], y: -0.14, z: -0.08 }

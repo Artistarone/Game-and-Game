@@ -199,7 +199,10 @@ const grab = (p: Player, id: ItemId, n: number) => Math.min(n, id === 'coin' ? 1
 /** Into somebody else's pocket. */
 export function pinch(w: World, p: Player, q: Player, i: number): 'got' | 'felt' | null {
   const s = q.bag[i]
-  if (!s || q.dead || Math.hypot(q.x - p.x, q.z - p.z) > 3) return null
+  if (!s || q.dead || (p.act.k !== 'idle' && p.act.k !== 'sit') || Math.hypot(q.x - p.x, q.z - p.z) > 3) return null
+  // Even a quick hand takes a moment.
+  p.act = { k: 'toil', what: 'pick', t: 0, len: 0.5 }
+  p.dir = Math.atan2(q.x - p.x, q.z - p.z)
   const n = grab(p, s.id, s.n)
   const v = worth(s) * n
   const ok = w.rng() < deft(p, q, i)

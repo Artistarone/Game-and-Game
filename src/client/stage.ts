@@ -252,10 +252,14 @@ export class Stage {
     U.uCloudy.value = cloudy * (1 - this.dark * 0.7)
   }
 
+  /** Below 1 the view comes closer, whatever distance one has chosen. */
+  leanTo = 1
+  private lean = 1
   update(dt: number, target: THREE.Vector3, snap = false) {
     const k = snap ? 1 : 1 - Math.exp(-dt * 9)
     this.focus.lerp(target, k)
-    this.dist = lerp(this.dist, this.distTo * this.back, snap ? 1 : 1 - Math.exp(-dt * 7))
+    this.lean = lerp(this.lean, this.leanTo, snap ? 1 : 1 - Math.exp(-dt * 4))
+    this.dist = lerp(this.dist, this.distTo * this.back * this.lean, snap ? 1 : 1 - Math.exp(-dt * 7))
     this.yaw = lerp(this.yaw, this.yawTo, snap ? 1 : 1 - Math.exp(-dt * 8))
     const zoom = clamp((this.dist - 7) / 20)
     const pitch = this.pitch ?? lerp(0.56, 0.87, zoom)

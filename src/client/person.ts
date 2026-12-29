@@ -6,12 +6,13 @@ import type { GearSlot, Stack } from '../sim/data.ts'
 import type { Act, Aura, Look } from '../sim/world.ts'
 import type { Seat } from './beasts.ts'
 import { BONES, buildBody, faceGeometry, joints, paintFace, wearOf, type BoneName, type Mood } from './body.ts'
+import { angling, HELD, miming, seated, toiling } from './daily.ts'
 import { grip } from './figure.ts'
 import { CREST } from './gear.ts'
 import { Geo, mix, ramp, C, type V3 } from './geo.ts'
 import { MOVES, READY, STROKES, read, type Move, type Spec } from './moves.ts'
 import { lambert, stylize } from './style.ts'
-import { arrowGeo, BOW, inLeft, otherHand, secondHold, STAFF_TIP, toolGeo } from './tools.ts'
+import { arrowGeo, BOW, heldGeo, inLeft, otherHand, PROP_HOLD, ROD_TIP, secondHold, STAFF_TIP, toolGeo, type Prop } from './tools.ts'
 
 export interface Doing {
   x: number
@@ -34,6 +35,8 @@ export interface Doing {
   auras?: Aura[]
   /** The weapon is on its way through the air. */
   thrown?: boolean
+  /** There is a chair under them. */
+  chair?: boolean
 }
 
 type Angles = Record<BoneName, V3>
@@ -96,6 +99,8 @@ export class PersonView {
   private hitWhite = 0
   private hurtWas = 0
   private frozen = 0
+  /** What the work at hand asks for in place of the weapon. */
+  private readonly props = new Map<Prop, THREE.Mesh>()
   /** The pointer is on this one. */
   glow = 0
   chest = new THREE.Vector3()
@@ -148,6 +153,7 @@ export class PersonView {
   dispose() {
     this.mesh?.geometry.dispose()
     this.mesh?.skeleton.dispose()
+    for (const m of this.props.values()) m.geometry.dispose()
     this.cape.dispose()
   }
 
@@ -202,7 +208,7 @@ export class PersonView {
     if (old[4] !== now[4]) {
       this.string?.dispose()
       this.string = null
-      for (const h of [this.handR, this.handL]) for (const c of [...h.children]) if (c !== this.tip) {
+      for (const h of [this.handR, this.handL]) for (const c of [...h.children]) if (c !== this.tip && !c.userData.prop) {
         h.remove(c)
         ;(c as THREE.Mesh).geometry.dispose()
       }
@@ -216,7 +222,8 @@ export class PersonView {
       }
       if (left) this.string = new Bowstring(this.handL, this.handR, new THREE.Mesh(arrowGeo(gear.hand!.make?.parts[1]), this.mat))
       this.second = secondHold(gear.hand)
-      this.tip.position.set(0, 0, gear.hand?.id === 'staff' ? STAFF_TIP : gear.hand?.id === 'torch' ? 0.5 : 0.8)
+      if (gear.hand?.id === 'rod') this.tip.position.set(...ROD_TIP)
+      else this.tip.position.set(0, 0, gear.hand?.id === 'staff' ? STAFF_TIP : gear.hand?.id === 'torch' ? 0.5 : 0.8)
       this.torch = gear.hand?.id === 'torch'
     }
   }
@@ -275,15 +282,31 @@ export class PersonView {
     this.turner.rotation.x = this.now.pitch
     this.turner.rotation.y = this.now.yaw
     const blink = this.clock % 3.7 < 0.13 || this.clock % 9.1 < 0.12
-    this.setMood(d.dead > 0 || d.act.k === 'sleep' || (d.act.k === 'wake' && d.act.t < d.act.len * 0.35) ? 'asleep' : d.hurt > 0.2 || d.auras?.some((a) => a.k === 'stun' || a.k === 'air') ? 'hurt' : d.act.k === 'eat' ? 'glad' : blink ? 'blink' : 'calm')
+    this.setMood(d.dead > 0 || d.act.k === 'sleep' || (d.act.k === 'wake' && d.act.t < d.act.len * 0.35) ? 'asleep' : d.hurt > 0.2 || d.auras?.some((a) => a.k === 'stun' || a.k === 'air') ? 'hurt' : d.act.k === 'eat' || (d.act.k === 'mime' && ['dance', 'laugh', 'cheer', 'clap', 'wave'].includes(d.act.what)) ? 'glad' : blink ? 'blink' : 'calm')
     this.shine(dt, d)
     if (this.cape.mesh.visible) this.cape.update(dt, Math.max(d.speed, d.act.k === 'cast' ? this.pace : 0, Math.abs(p.yaw) > 0.1 ? 6 : 0, this.now.lift * 5), this.clock, spin, p.pitch)
-    const held = this.handR.children.find((c) => c !== this.tip)
-    if (held) held.visible = !d.thrown
+    const prop = this.holds(d)
+    const show = !d.thrown && !prop
+    for (const h of [this.handR, this.handL]) for (const c of h.children) if (c !== this.tip) c.visible = c.userData.prop ? c.userData.prop === prop : show
     this.group.updateMatrixWorld()
-    if (this.second !== null && this.now.grip > 0.02 && !d.thrown) this.reach(this.second, this.now.grip)
+    const second = prop ? (PROP_HOLD[prop] ?? null) : this.second
+    if (second !== null && this.now.grip > 0.02 && !d.thrown) this.reach(second, this.now.grip)
     if (this.string) this.string.update(this.now.draw, d.ready || d.act.k === 'swing' || d.act.k === 'cast')
     this.byName.chest.getWorldPosition(this.chest)
+  }
+
+  /** What is in the hand instead of the weapon. Nobody dances, eats or sleeps with an axe in their fist. */
+  private holds(d: Doing): Prop | null {
+    const a = d.act
+    const p: Prop | null = d.dead > 0 ? null : a.k === 'toil' ? (HELD[a.what] ?? 'none') : a.k === 'sit' || a.k === 'eat' || a.k === 'sleep' || (a.k === 'mime' && a.what !== 'laugh') ? 'none' : null
+    if (p && p !== 'none' && !this.props.has(p)) {
+      const m = new THREE.Mesh(heldGeo(p), this.mat)
+      m.castShadow = true
+      m.userData.prop = p
+      this.handR.add(m)
+      this.props.set(p, m)
+    }
+    return p
   }
 
   /** White where a blow lands, then red; blue in ice; glowing when on fire. */
@@ -358,6 +381,10 @@ export class PersonView {
     if (s.yaw !== undefined) p.yaw = s.yaw
     p.a.armR[2] -= this.bulk * 0.5 * much
     p.a.armL[2] += this.bulk * 0.5 * much
+  }
+  private set(p: Pose, s: Spec, k: number) {
+    this.take(p, s)
+    p.k = k
   }
   private act(p: Pose, m: Move, t: number) {
     if (t < 0) this.wound = true
@@ -490,8 +517,16 @@ export class PersonView {
     } else if (act.k === 'cast') {
       const m = MOVES[act.art]
       if (m) this.act(p, m, act.t)
-    } else if (act.k === 'sit') this.rest(p)
-    else if (act.k === 'craft' || d.busy) {
+    } else if (act.k === 'sit') {
+      if (!d.chair) this.rest(p)
+    } else if (act.k === 'toil') this.set(p, toiling(act.what, act.t, act.len), act.what === 'forge' || act.what === 'hoe' ? 26 : 15)
+    else if (act.k === 'fish') this.set(p, angling(act.t, act.bite, t), act.t < 0 ? 20 : 12)
+    else if (act.k === 'mime') {
+      if (act.what === 'lie') this.sprawl(p)
+      else this.set(p, miming(act.what, act.t, act.len), act.what === 'yield' ? 9 : 16)
+    }
+    if (d.chair) this.sitUp(p, act.k === 'mime')
+    if (act.k === 'craft' || d.busy) {
       const w = t * 7
       this.kneel(p, 0.92)
       a.spine = [0.32, Math.sin(w * 0.5) * 0.05, 0]
@@ -639,6 +674,30 @@ export class PersonView {
     a.footL = [0.4, 0, 0]
     a.footR = [0.4, 0, 0]
     p.k = 9
+  }
+
+  /** On a chair. Whoever is saying something with the hands keeps them free for it. */
+  private sitUp(p: Pose, busy: boolean) {
+    const s = seated(this.clock)
+    if (!busy) return this.set(p, s, 8)
+    this.take(p, { legL: s.legL, shinL: s.shinL, footL: s.footL, legR: s.legR, shinR: s.shinR, footR: s.footR, hips: s.hips, y: s.y, z: s.z, lift: 0, yaw: 0 })
+  }
+  /** On one's back in the grass, hands behind the head, looking at the sky. */
+  private sprawl(p: Pose) {
+    this.lie(p, 0)
+    const a = p.a
+    a.head = [0.28, 0, 0]
+    a.armL = [-2.75, 0, 0.75]
+    a.foreL = [-2.2, 0, 0]
+    a.armR = [-2.75, 0, -0.75]
+    a.foreR = [-2.2, 0, 0]
+    a.legL = [-0.75, 0, 0.1]
+    a.shinL = [1.5, 0, 0]
+    a.footL = [0, 0, 0]
+    a.legR = [-0.9, 0.2, 0.25]
+    a.shinR = [0.9, 0, 0]
+    p.y += 0.02
+    p.k = 6
   }
 
   private kneel(p: Pose, k: number) {

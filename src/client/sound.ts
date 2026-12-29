@@ -7,6 +7,13 @@ type Surface = 'sand' | 'grass' | 'wood' | 'stone' | 'water' | 'dirt'
 /** Five notes, in the low, middle and high reach of the strings. */
 const SCALE = [0, 2, 5, 7, 9]
 const hz = (n: number) => 146.83 * 2 ** (n / 12)
+/** How high each islander speaks. */
+const VOICES: Record<string, number> = {
+  's-hangyeol': 112, 's-daon': 176, 's-bomi': 226, 's-mujin': 92, 's-saebyeok': 198, 's-ideun': 134, 's-garam': 122, 's-sol': 98, 's-onyu': 184, 's-noeul': 152,
+  'r-mugyeom': 82, 'r-jopil': 116, 'r-dalgu': 76, 'r-yeondu': 208, 'r-sayul': 126, 'r-myoun': 190, 'r-gomchi': 130,
+}
+/** Where the mouth resonates for five vowels. */
+const VOWELS = [[760, 1250], [420, 2100], [520, 920], [340, 820], [560, 1750]]
 
 export class Sound {
   private ctx: AudioContext | null = null
@@ -757,6 +764,139 @@ export class Sound {
   }
   wake() {
     this.notes([-5, 0, 7, 12], 0.4, 0.24)
+  }
+
+  // -------------------------------------------------------------------- people
+
+  /** One murmured syllable. */
+  voice(id: string, code: number) {
+    if (this.often('voice', 0.062)) return
+    const to = this.dest(undefined, undefined, 0.5, 26, 0.05)
+    if (!to) return
+    const c = this.ctx!
+    const t = c.currentTime
+    const f = (VOICES[id] ?? 140) * (0.93 + ((code * 7) % 11) / 72)
+    const s = c.createOscillator()
+    s.type = 'sawtooth'
+    s.frequency.setValueAtTime(f * 1.05, t)
+    s.frequency.linearRampToValueAtTime(f * 0.95, t + 0.08)
+    const g = c.createGain()
+    g.gain.setValueAtTime(0, t)
+    g.gain.linearRampToValueAtTime(0.2, t + 0.014)
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.085)
+    VOWELS[code % 5].forEach((v, i) => {
+      const b = c.createBiquadFilter()
+      b.type = 'bandpass'
+      b.frequency.value = v * (f > 150 ? 1.14 : 1)
+      b.Q.value = 5
+      const k = c.createGain()
+      k.gain.value = i ? 0.55 : 1.1
+      s.connect(b).connect(k).connect(g)
+    })
+    g.connect(to)
+    s.start(t)
+    s.stop(t + 0.1)
+  }
+  /** Shells changing hands. */
+  coins() {
+    const to = this.dest(undefined, undefined, 0.55, 26, 0.08)
+    if (!to) return
+    for (let i = 0; i < 5; i++) {
+      const at = i * 0.055 + Math.random() * 0.03
+      this.tone(to, { f: 2100 + Math.random() * 1900, d: 0.09, v: 0.16, type: 'triangle', at })
+      this.hiss(to, { f: 5200, q: 2, d: 0.02, v: 0.16, at })
+    }
+  }
+  /** Something slipped out without a word. */
+  pilfer() {
+    const to = this.dest(undefined, undefined, 0.5)
+    if (!to) return
+    this.hiss(to, { f: 1700, f2: 900, q: 0.6, d: 0.2, v: 0.2, a: 0.07 })
+    this.tone(to, { f: 2500, d: 0.05, v: 0.05, type: 'triangle', at: 0.13 })
+  }
+  /** Low strings when one has been seen. */
+  caughtOut() {
+    this.notes([-10, -9, -10], 0.13, 0.42)
+    const to = this.dest(undefined, undefined, 0.7, 26, 0.3)
+    if (to) this.boom(to, 0.5, 70, 0.6)
+  }
+  /** Somebody thinks better or worse of one. */
+  feel(up: boolean) {
+    if (this.often('feel', 0.4)) return
+    const to = this.dest(undefined, undefined, 0.5)
+    if (to) (up ? [14, 19] : [7, 3]).forEach((n, i) => this.pluck(to, n, 0.2, i * 0.09))
+  }
+  promise() {
+    this.notes([7, 12, 14], 0.12, 0.28)
+  }
+  duel(on: boolean) {
+    const to = this.dest(undefined, undefined, 0.8, 26, 0.25)
+    if (!to) return
+    if (on) for (const at of [0, 0.22, 0.44, 0.55]) this.boom(to, at > 0.5 ? 0.9 : 0.6, 96, 0.3, at)
+    else this.notes([5, 9, 12, 17], 0.1, 0.32)
+  }
+  /** The village's bell, struck by someone in a hurry. */
+  bell(x: number, z: number) {
+    const to = this.dest(x, z, 0.9, 120, 0.5)
+    if (!to) return
+    for (let i = 0; i < 7; i++) for (const [k, v, d] of [[0.5, 0.2, 1.6], [1, 0.34, 1.3], [1.19, 0.2, 0.9], [1.5, 0.14, 0.7], [2, 0.18, 0.6], [2.74, 0.1, 0.35], [3.76, 0.06, 0.2]]) this.tone(to, { f: 523 * k * (1 + (Math.random() - 0.5) * 0.004), d, v: v * (i % 2 ? 0.8 : 1), at: i * 0.42 })
+  }
+  /** Far off, others are getting ready. */
+  horn() {
+    const to = this.dest(undefined, undefined, 0.32, 26, 1)
+    if (!to) return
+    for (const [f, at, d] of [[98, 0, 1.3], [146.8, 1.15, 2]]) for (const [k, v] of [[1, 0.5], [2, 0.3], [3, 0.16]]) this.tone(to, { f: f * k, d, v, a: 0.16, hold: d * 0.6, type: 'sawtooth', low: 620, vib: f * k * 0.008, vibRate: 5, at })
+  }
+  clap(x: number, z: number) {
+    const to = this.dest(x, z, 0.4, 18, 0.1)
+    if (to) this.hiss(to, { f: 1500 + Math.random() * 500, q: 1.4, d: 0.05, v: 0.5 })
+  }
+
+  // -------------------------------------------------------------- field and water
+
+  /** The line goes out and the float comes down. */
+  line(x: number, z: number, far: number) {
+    const to = this.dest(x, z, 0.7, 26)
+    if (!to) return
+    this.whoosh(to, 1.6, 0.16, 0.1)
+    this.drop(to, 0.35, 0.3 + far * 0.028)
+  }
+  private drop(to: AudioNode, v: number, at = 0) {
+    this.tone(to, { f: 520, f2: 1250, d: 0.07, v, at })
+    this.hiss(to, { f: 1400, f2: 2600, q: 1.2, d: 0.13, v: v * 0.4, at: at + 0.01 })
+  }
+  bite(x: number, z: number) {
+    const to = this.dest(x, z, 1, 26)
+    if (!to) return
+    this.drop(to, 0.5)
+    this.drop(to, 0.6, 0.11)
+    this.tone(to, { f: 170, f2: 90, d: 0.2, v: 0.5, at: 0.1 })
+    this.pluck(to, 24, 0.22, 0.04)
+  }
+  slip(x: number, z: number) {
+    const to = this.dest(x, z, 0.6, 24)
+    if (to) this.drop(to, 0.3)
+  }
+  landed(x: number, z: number, rare: boolean) {
+    this.splash(x, z)
+    this.notes(rare ? [12, 17, 21, 24, 29] : [12, 17], 0.09, 0.3)
+  }
+  /** Hands and tools at their everyday work. */
+  toil(what: string, x: number, z: number) {
+    const to = this.dest(x, z, 0.75, 22, what === 'forge' ? 0.2 : 0.05)
+    if (!to) return
+    const j = 0.92 + Math.random() * 0.16
+    if (what === 'forge') {
+      this.bells(to, [1560 * j, 2340 * j, 3710 * j], 0.2, 0.34)
+      this.tone(to, { f: 300 * j, f2: 190, d: 0.07, v: 0.3, type: 'triangle' })
+    } else if (what === 'hoe') {
+      this.hiss(to, { f: 700 * j, f2: 300, q: 0.7, d: 0.14, v: 0.5 })
+      this.tone(to, { f: 130, f2: 70, d: 0.1, v: 0.35 })
+    } else if (what === 'stir') this.hiss(to, { f: 480 * j, f2: 900, q: 2.2, d: 0.3, v: 0.22, a: 0.1 })
+    else if (what === 'stoke') this.hiss(to, { f: 300, f2: 900, q: 0.6, d: 0.5, v: 0.4, a: 0.2 })
+    else if (what === 'knead') this.tone(to, { f: 120 * j, f2: 74, d: 0.12, v: 0.4 })
+    else if (what === 'sow') for (let i = 0; i < 5; i++) this.hiss(to, { f: 3400, q: 3, d: 0.02, v: 0.14, at: i * 0.03 + Math.random() * 0.02 })
+    else this.hiss(to, { f: 2400 * j, f2: 1300, q: 0.7, d: 0.12, v: 0.2, a: 0.02 })
   }
 
   // ----------------------------------------------------------------- creatures

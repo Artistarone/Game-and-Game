@@ -151,6 +151,8 @@ function bow(g: Geo, id: ItemId, head: ItemId) {
     g.move(0, -0.042, k * 0.3, () => g.finish(f.shine, f.glow * 0.5, () => g.hull([[0.024, 0, 0], [-0.024, 0, 0], [0, 0.02, 0.05], [0, 0.02, -0.05], [0, -0.03, 0]], (_x, _y, _z, nx, ny) => ramp(GOLD, 0.5 + ny * 0.3 + nx * 0.12))))
   }
 }
+/** The end of a fishing rod. */
+export const ROD_TIP: V3 = [0, 0.16, 1.72]
 /** Where the stone of a staff sits, and the light it gives. */
 export const STAFF_TIP = 0.98
 export const STAFF_LIGHT: Partial<Record<ItemId, number>> = { crystal: 0x6fd8ff, obsidian: 0xff7a2a, copper: 0xb58cff, bone: 0x7dffb0, star: 0xffc46a }
@@ -189,7 +191,7 @@ export function arrowGeo(head: ItemId = 'flint') {
 /** Which hand holds it. */
 export const inLeft = (s: Stack | null) => s?.id === 'bow'
 /** Things one takes in both hands when it matters, and how far up the shaft the other hand goes. */
-export const secondHold = (s: Stack | null): number | null => (s?.id === 'hammer' ? -0.28 : s?.id === 'spear' ? 0.42 : s?.id === 'staff' ? -0.42 : s?.id === 'pick' ? -0.16 : null)
+export const secondHold = (s: Stack | null): number | null => (s?.id === 'hammer' ? -0.28 : s?.id === 'rod' ? -0.2 : s?.id === 'spear' ? 0.42 : s?.id === 'staff' ? -0.42 : s?.id === 'pick' ? -0.16 : null)
 
 /** Handles point forward (+z) from a hand that hangs down. */
 export function toolGeo(s: Stack): THREE.BufferGeometry | null {
@@ -213,6 +215,15 @@ export function toolGeo(s: Stack): THREE.BufferGeometry | null {
     slab(g, a, [[0, 1.26], [0.056, 1.04], [0.072, 0.92], [0.03, 0.86], [0.018, 0.8], [-0.018, 0.8], [-0.03, 0.86], [-0.072, 0.92], [-0.056, 1.04]], 0.044, 0.026, { hub: [0, 0.98] })
     wrap(g, 0.74, 0.83, 0.03, CORD, 4)
     for (const [k, L] of [[1, 0.2], [-1, 0.15]]) g.strand([[k * 0.018, -0.012, 0.77], [k * 0.05, -0.07, 0.72], [k * 0.036, -L, 0.7]], 0.02, C(0xb5322a), C(0xd9553c), { flat: 0.3, n: 3, up: [0, 0, 1], root: 0.8 })
+  } else if (s.id === 'rod') {
+    // Springy, with a red grip and rings for the line.
+    const c = a === 'birch' ? C(0xe9dcc4) : mix(woodColor(a), C(0x5a3040), 0.18)
+    const at = (t: number): V3 => [0, 0.16 * t ** 2.2, -0.34 + t * (ROD_TIP[2] + 0.34)]
+    g.loft(Array.from({ length: 9 }, (_, i) => ({ p: at(i / 8), r: 0.023 * (1 - (i / 8) * 0.74), c: ramp(c, 0.42 + (i % 2) * 0.18) })), 6, c, { along: true, flat: true })
+    wrap(g, -0.22, 0.12, 0.0285, C(0xa3322c), 6)
+    ferrule(g, 0.13, 0.155, 0.031, GOLD)
+    ferrule(g, -0.36, -0.325, 0.032, GOLD)
+    g.finish(0.8, 0, () => { for (const t of [0.45, 0.68, 0.86, 1]) g.move(...at(t), () => g.box(0.012, 0.05 - t * 0.02, 0.012, GOLD, 0.003, true)) })
   } else if (s.id === 'sword') sword(g, a, b, 0.86, 0.054)
   else if (s.id === 'twin') sword(g, a, b, 0.68, 0.062)
   else if (s.id === 'hammer') hammer(g, a, b)
@@ -225,6 +236,29 @@ export function toolGeo(s: Stack): THREE.BufferGeometry | null {
     ferrule(g, 0.485, 0.505, 0.058, C(0x4c4660))
     g.finish(0, 1.6, () => g.blob([0, 0, 0.52], [0.036, 0.036, 0.04], C(0xff8a2a), { detail: 0, flat: true }))
   } else return null
+  return g.build()
+}
+/** Small things that only come out for the work at hand. */
+export type Prop = 'hoe' | 'ladle' | 'mallet' | 'needle' | 'none'
+/** How far up the shaft the left hand goes, for those that take two. */
+export const PROP_HOLD: Partial<Record<Prop, number>> = { hoe: 0.4 }
+export function heldGeo(p: Prop): THREE.BufferGeometry {
+  const g = new Geo()
+  if (p === 'hoe') {
+    handle(g, 'birch', -0.42, 0.92, 0.0205)
+    ferrule(g, 0.84, 0.93, 0.03, C(0x5c5a72))
+    g.finish(0.7, 0, () => g.hull([[-0.085, -0.02, 0.9], [0.085, -0.02, 0.9], [-0.085, 0.0, 0.93], [0.085, 0.0, 0.93], [-0.11, -0.26, 0.85], [0.11, -0.26, 0.85], [-0.11, -0.265, 0.865], [0.11, -0.265, 0.865]], C(0x8f8bae)))
+  } else if (p === 'ladle') {
+    handle(g, 'oak', -0.1, 0.52, 0.015)
+    g.move(0, -0.03, 0.56, () => g.grid([0.075, 0.062, 0.02].map((r, i) => Array.from({ length: 7 }, (_, k): V3 => [Math.cos((k / 7) * Math.PI * 2) * r, 0.035 - i * 0.034, Math.sin((k / 7) * Math.PI * 2) * r])), ramp(woodColor('oak'), 0.55), { loop: true, cap: [false, true] }))
+  } else if (p === 'mallet') {
+    handle(g, 'oak', -0.12, 0.34, 0.017)
+    wrap(g, -0.05, 0.07, 0.021, HIDE, 3)
+    g.finish(0.9, 0, () => {
+      g.move(0, -0.012, 0.34, () => g.box(0.062, 0.17, 0.068, C(0x77738f), 0.012, true))
+      g.move(0, -0.1, 0.34, () => g.box(0.074, 0.024, 0.08, C(0xa9a5c4), 0.008, true))
+    })
+  } else if (p === 'needle') g.finish(1, 0.1, () => g.move(0, 0, 0.09, () => g.box(0.006, 0.006, 0.12, C(0xe6e4f2), 0.001, true)))
   return g.build()
 }
 /** What goes in the other hand. */

@@ -54,9 +54,12 @@ export interface Found {
 }
 
 /** Things one can do something with, as against things one walks past. */
-export const USEFUL: PieceId[] = ['chest', 'bed', 'tent', 'campfire', 'bench', 'furnace']
+export const USEFUL: PieceId[] = ['chest', 'bed', 'tent', 'campfire', 'bench', 'furnace', 'plot', 'stall', 'sign', 'chair']
+/** How wide and how tall they are under the pointer. */
+const SIZES: Partial<Record<PieceId, [number, number]>> = { bed: [0.95, 0.7], tent: [1.2, 1.5], furnace: [0.75, 1.5], plot: [1.15, 0.45], stall: [1.25, 1.7], sign: [0.5, 1.35], chair: [0.42, 0.9] }
 
-export function targetHit(w: World, ray: THREE.Ray, hit: THREE.Vector3, me?: Player): Found | null {
+/** `covered` tells what is out of sight under a roof. */
+export function targetHit(w: World, ray: THREE.Ray, hit: THREE.Vector3, me?: Player, covered: (x: number, z: number) => boolean = () => false): Found | null {
   let best: Found | null = null
   let score = 1.0001
   const see = (target: Target, x: number, z: number, y: number, r: number, tall: number, ease = 1) => {
@@ -74,10 +77,11 @@ export function targetHit(w: World, ray: THREE.Ray, hit: THREE.Vector3, me?: Pla
     see({ t: 'node', id: n.id }, n.x, n.z, w.groundY(n.x, n.z), d.pick * Math.max(0.8, n.s), d.tall * n.s, d.solid > 0.5 ? 1 : 0.8)
   }
   for (const a of w.animals) if (Math.hypot(a.x - hit.x, a.z - hit.z) < 8) see({ t: 'animal', id: a.id }, a.x, a.z, w.groundY(a.x, a.z), SPECIES[a.sp].radius + 0.5, SPECIES[a.sp].tall, 0.6)
-  for (const p of w.players) if (p !== me && !p.dead && Math.hypot(p.x - hit.x, p.z - hit.z) < 8 && !p.auras.some((a) => a.k === 'hidden')) see({ t: 'person', id: p.id }, p.x, p.z, w.groundY(p.x, p.z), 0.75, 1.8, 0.6)
+  for (const p of w.players) if (p !== me && !p.dead && Math.hypot(p.x - hit.x, p.z - hit.z) < 8 && !p.auras.some((a) => a.k === 'hidden') && !covered(p.x, p.z)) see({ t: 'person', id: p.id }, p.x, p.z, w.groundY(p.x, p.z), 0.75, 1.8, 0.6)
   for (const s of w.propsNear(hit.x, hit.z, 4)) {
-    if (!USEFUL.includes(s.piece)) continue
-    see({ t: 'struct', id: s.id }, s.x, s.z, s.y, s.piece === 'bed' ? 0.95 : s.piece === 'tent' ? 1.2 : 0.75, s.piece === 'furnace' || s.piece === 'tent' ? 1.5 : 0.7, 0.8)
+    if (!USEFUL.includes(s.piece) || covered(s.x, s.z)) continue
+    const [r, tall] = SIZES[s.piece] ?? [0.75, 0.7]
+    see({ t: 'struct', id: s.id }, s.x, s.z, s.y, r, tall, s.piece === 'plot' || s.piece === 'chair' ? 1 : 0.8)
   }
   for (const p of w.piles.values()) if (Math.hypot(p.x - hit.x, p.z - hit.z) < 6) see({ t: 'pile', id: p.id }, p.x, p.z, w.groundY(p.x, p.z), 0.75, 0.7, 0.6)
   const k = w.keeper

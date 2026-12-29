@@ -97,6 +97,14 @@ export class MapPainter {
 
   private marks(p: Player) {
     const list: { x: number; z: number; color: string; name: string }[] = []
+    // Places one has set eyes on.
+    const c = SIZE / SEEN
+    const place = (at: [number, number] | null, color: string, name: string) => {
+      if (at && p.seen[Math.floor((at[1] + HALF) / c) * SEEN + Math.floor((at[0] + HALF) / c)]) list.push({ x: at[0], z: at[1], color, name })
+    }
+    place(this.w.village, '#e0a02e', '마을')
+    place(this.w.camp, '#6a3550', '약탈자 야영지')
+    for (const q of this.w.players) if (q.mind?.with === p.id && !q.dead) list.push({ x: q.x, z: q.z, color: '#8db83a', name: '동행' })
     if (p.home) list.push({ x: p.home.x, z: p.home.z, color: '#2f9a94', name: '잠자리' })
     for (const a of this.w.animals) if (a.owner === p.id && a !== p.ride) list.push({ x: a.x, z: a.z, color: '#7a4a35', name: '길들인 큰뿔' })
     for (const q of this.w.piles.values()) if (q.kind === 'grave' && q.owner === p.id) list.push({ x: q.x, z: q.z, color: '#4aa3f0', name: '두고 온 가방' })

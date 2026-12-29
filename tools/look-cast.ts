@@ -26,6 +26,7 @@ interface Fig {
   dead?: number
   hurt?: number
   busy?: boolean
+  chair?: boolean
   ride?: boolean
 }
 const cast: PersonView[] = []
@@ -57,7 +58,7 @@ const look = (o: { zoo?: Parameters<typeof zoo>[0]; keeper?: Parameters<typeof z
       if (f.dye !== undefined && (k === 'body' || k === 'back')) s.make!.dye = f.dye
       gear[k as GearSlot] = s
     }
-    const d: Doing = { x: (i - (o.figs.length - 1) / 2) * gap, y: 0, z: 0, dir: f.dir ?? 0, speed: 0, act: { k: 'idle' }, gear, dead: f.dead ?? 0, wet: 0, hurt: f.hurt ?? 0, busy: f.busy }
+    const d: Doing = { x: (i - (o.figs.length - 1) / 2) * gap, y: 0, z: 0, dir: f.dir ?? 0, speed: 0, act: { k: 'idle' }, gear, dead: f.dead ?? 0, wet: 0, hurt: f.hurt ?? 0, busy: f.busy, chair: f.chair }
     for (let k = 0; k < 40; k++) v.update(0.03, d)
     const act = f.act ?? d.act
     const mount = f.ride ? { id: 900 + i, sp: 'moose', x: d.x, z: 0, dir: d.dir, tint: 0.5, age: 1, hurt: 0, st: 'walk', speed: f.speed ?? 0, owner: 'a', hp: 1, auras: [], cds: {}, cast: null } : null

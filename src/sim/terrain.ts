@@ -53,6 +53,13 @@ export const STREAM: Line = smooth([
 export const KEEPER_ROUTE: Line = smooth([
   [2, 60], [-13, 47], [-17, 24], [-2, 14], [14, 22], [30, 26], [46, 34], [50, 52], [36, 60], [18, 64],
 ], true)
+/** Where the people of the village have worn the grass away, in metres from its middle: lines, and how far beside them grass begins. */
+const TRODDEN: [Line, number][] = [
+  [[[-3.5, 0.5], [-3.5, 0.6]], 1.5],
+  [[[15, -0.4], [9, 0.3], [3.6, 1.6], [-1.5, 1.2]], -0.35], [[[-6, 1], [-8.2, 0.6]], -0.5], [[[5, -3.6], [5, -1.4], [3, 0.4]], -0.45], [[[2.9, -1.3], [7.2, -1.2], [10, -1.9], [12, -0.6]], -0.5],
+  [[[-5, -3.6], [-4.4, -1.6]], -0.45], [[[0.4, 1.4], [1.4, 4.4], [1.6, 9], [-1, 11]], -0.5], [[[1.5, 5.6], [4.4, 6.9], [7, 7.7]], -0.55], [[[-9.4, 4.6], [-7, 2.6], [-5.4, 1.8]], -0.6],
+  [[[4.6, 9], [9.4, 9], [9.4, 13], [4.6, 13], [4.6, 9]], 0.3],
+]
 /** Standing stones around the ruins. Some have fallen. */
 export const RUIN_STONES: { x: number; z: number; r: number; w: number; h: number; fallen: boolean }[] = Array.from({ length: 11 }, (_, i) => {
   // The gap to the south lets the path in, the one to the north holds the arch.
@@ -86,6 +93,10 @@ export class Terrain {
   readonly trail = new Float32Array(N * N)
   /** 1 where the ground can be stood on, per 1 m cell. */
   readonly walk = new Uint8Array(SIZE * SIZE)
+
+  /** The middle of the village and of the raiders' camp, once there are any. */
+  yard: readonly [number, number] | null = null
+  pit: readonly [number, number] | null = null
 
   constructor(seed: number) {
     this.seed = seed
@@ -210,8 +221,12 @@ export class Terrain {
   coastal(x: number, z: number) {
     return this.sample(this.coast, x, z)
   }
+  /** Metres to the nearest bare earth. */
   trailAt(x: number, z: number) {
-    return this.sample(this.trail, x, z)
+    let d = this.sample(this.trail, x, z)
+    if (this.yard && Math.abs(x - this.yard[0]) < 20 && Math.abs(z - this.yard[1]) < 20) for (const [line, wide] of TRODDEN) d = Math.min(d, polyDist(x - this.yard[0], z - this.yard[1], line) - wide)
+    if (this.pit) d = Math.min(d, Math.hypot(x - this.pit[0], z - this.pit[1]) - 3.5 - noise2(x * 0.22, z * 0.22, 88) * 1.3 - noise2(x * 0.9, z * 0.9, 89) * 0.35)
+    return d
   }
   /** Rise over run. */
   slope(x: number, z: number): number {

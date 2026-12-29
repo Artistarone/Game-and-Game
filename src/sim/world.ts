@@ -261,9 +261,19 @@ export class World implements Ground {
   /** Day on which the old stones get up again. */
   stoneBack = 0
   /** Where the raiders have settled. */
-  camp: [number, number] | null = null
+  get camp() {
+    return this.terrain.pit as [number, number] | null
+  }
+  set camp(at: [number, number] | null) {
+    this.terrain.pit = at
+  }
   /** The middle of the village. */
-  village: [number, number] | null = null
+  get village() {
+    return this.terrain.yard as [number, number] | null
+  }
+  set village(at: [number, number] | null) {
+    this.terrain.yard = at
+  }
   raid: Raid | null = null
   /** The last day on which the raiders thought about it. */
   raidDay = -1
@@ -311,6 +321,11 @@ export class World implements Ground {
 
   // ---------------------------------------------------------------- time
 
+  /** Tiles where nothing grows by itself: under floors, and in fields. */
+  *bare() {
+    yield* this.floors.keys()
+    for (const s of this.structs.values()) if (s.piece === 'plot') yield tileKey(s.tx, s.tz)
+  }
   get hour() {
     return (this.days % 1) * 24
   }
@@ -1406,6 +1421,11 @@ export class World implements Ground {
       const s = this.structs.get(g.id)!
       p.goal = null
       if (s.piece === 'plot') return tend(this, p, s)
+      if (s.piece === 'chair') {
+        if (this.players.some((q) => q !== p && !q.dead && q.act.k !== 'work' && Math.hypot(q.x - s.x, q.z - s.z) < 0.35)) return this.say(p, '누가 앉아 있습니다')
+        Object.assign(p, { x: s.x, z: s.z, dir: s.r * (Math.PI / 2), act: { k: 'sit' } })
+        return
+      }
       if ((s.piece === 'bed' || s.piece === 'tent') && s.own) return this.say(p, '남의 잠자리입니다')
       if (s.piece === 'bed' || s.piece === 'tent') {
         p.home = { x: s.x, z: s.z }

@@ -2,6 +2,7 @@
 
 import * as THREE from 'three'
 import type { Player, World } from '../sim/world.ts'
+import { strokeOf } from './daily.ts'
 import { PersonView } from './person.ts'
 
 interface One {
@@ -10,6 +11,16 @@ interface One {
   hurt: number
   steps: number
   on: boolean
+  chair: boolean
+  stroke: number
+}
+
+/** Whether somebody has a chair under them. Those who live here keep to it between one thing and the next. */
+export function onChair(w: World, p: Player) {
+  const a = p.act
+  if (p.speed > 0.3 || !(a.k === 'sit' || a.k === 'eat' || (a.k === 'idle' && p.mind) || (a.k === 'mime' && ['clap', 'laugh', 'wave', 'cheer'].includes(a.what)))) return false
+  for (const s of w.propsNear(p.x, p.z, 1)) if (s.piece === 'chair' && Math.hypot(s.x - p.x, s.z - p.z) < 0.35) return true
+  return false
 }
 
 export class Crowd {
@@ -21,6 +32,10 @@ export class Crowd {
   hover = ''
   /** Somebody's foot came down. */
   onStep: (p: Player) => void = () => {}
+  /** One stroke of the work somebody is at. */
+  onStroke: (p: Player) => void = () => {}
+  /** Whether a place is out of sight under a roof. */
+  covered: (x: number, z: number) => boolean = () => false
 
   constructor(w: World) {
     this.w = w
@@ -35,7 +50,7 @@ export class Crowd {
   }
   private make(p: Player): One {
     const v = new PersonView({ ...p.look })
-    const o: One = { v, hurt: -9, steps: 0, on: true }
+    const o: One = { v, hurt: -9, steps: 0, on: true, chair: false, stroke: -1 }
     v.settle({ x: p.x, y: p.y, z: p.z, dir: p.dir, speed: 0, act: { k: 'idle' }, gear: p.gear, dead: 0, wet: 0, hurt: 0 })
     this.group.add(v.group)
     this.all.set(p.id, o)
@@ -70,16 +85,20 @@ export class Crowd {
         this.wait = 0.12
         o = this.make(p)
       }
-      const on = d < radius + 5 && !(p.auras.some((a) => a.k === 'hidden') && p.hp > 0)
+      const on = d < radius + 5 && !(p.auras.some((a) => a.k === 'hidden') && p.hp > 0) && !this.covered(p.x, p.z)
       if (on !== o.on) {
         o.on = on
         o.v.group.visible = on
       }
       if (!on) continue
       o.v.glow = this.hover === p.id ? 0.22 : 0
+      o.chair = onChair(w, p)
+      const s = strokeOf(p.act)
+      if (s > o.stroke && s >= 0) this.onStroke(p)
+      o.stroke = s
       o.v.update(dt, {
         x: p.x, y: p.y, z: p.z, dir: p.dir, speed: p.speed, act: p.act, gear: p.gear, dead: p.dead, wet: w.wet(p.x, p.z), auras: p.auras,
-        hurt: Math.max(0, 1 - (this.clock - o.hurt) * 4), ready: ready(p), thrown: w.shots.some((s) => s.by === p.id && (s.k === 'axe' || s.k === 'spear')),
+        hurt: Math.max(0, 1 - (this.clock - o.hurt) * 4), ready: ready(p), chair: o.chair, thrown: w.shots.some((s) => s.by === p.id && (s.k === 'axe' || s.k === 'spear')),
       })
       if (o.v.steps !== o.steps) {
         o.steps = o.v.steps

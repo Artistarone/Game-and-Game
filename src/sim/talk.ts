@@ -2,6 +2,7 @@
 
 import { SPECIES, item, type Species } from './data.ts'
 import { bound, maxHp } from './fight.ts'
+import type { Errand } from './folk.ts'
 import { accord, call, duel, feel, jail, pay, speak, stir, surrender, warm } from './law.ts'
 import { JOBS, personOf } from './people.ts'
 import { HUT, RUINS } from './terrain.ts'
@@ -53,6 +54,12 @@ export function greet(w: World, p: Player, q: Player): string {
   if (f >= 20) return pick(w, ['왔어?', '오늘은 뭐 하다 왔어?', '마침 네 얘기 하고 있었어.'])
   const h = w.hour
   return h < 9 ? pick(w, ['좋은 아침.', '바다가 뭘 두고 갔대?']) : h > 18 ? pick(w, ['불 좀 쬐다 가.', '늦었네. 늑대 조심하고.']) : pick(w, ['무슨 일이야?', '응, 듣고 있어.', '일하는 중인데, 말해.'])
+}
+
+/** What a guard says to someone with a price on their head. */
+export function halted(p: Player, g: Player): string {
+  const n = Math.round(p.deeds.bounty)
+  return g.id === 's-daon' ? `거기 서. 네 앞으로 조개돈 ${n}개가 달렸어. 내든가, 초소에서 자고 가든가.` : `멈추십시오. 당신 앞으로 조개돈 ${n}개가 걸려 있습니다. 벌금을 내시겠습니까, 하룻밤 묵고 가시겠습니까?`
 }
 
 /** What can be done with somebody, here and now. */
@@ -111,7 +118,7 @@ export function choose(w: World, p: Player, q: Player, id: Topic): Answer {
       return { say: pick(w, ['으음… 누구야?', '한밤중이잖아….', '불이라도 났어?']) }
     case 'ask': {
       const a = m.ask!
-      return { say: a.t === 'hunt' ? `${NAMES[a.sp!] ?? SPECIES[a.sp as Species].name} ${a.n}${a.sp === 'raider' ? '명' : '마리'}만 처리해 줘. ${WHY[a.sp!] ?? ''} 조개돈 ${a.pay}개 줄게.` : `${item(a.id!).name}${josa(item(a.id!).name, '이', '가')} ${a.n}개 필요해. 구해 오면 조개돈 ${a.pay}개 줄게.` }
+      return { say: a.t === 'hunt' ? `${errand(a)}만 처리해 줘. ${WHY[a.sp!] ?? ''} 조개돈 ${a.pay}개 줄게.` : `${item(a.id!).name}${josa(item(a.id!).name, '이', '가')} ${a.n}개 필요해. 구해 오면 조개돈 ${a.pay}개 줄게.` }
     }
     case 'promise': {
       m.ask!.by = p.id
@@ -240,6 +247,8 @@ export function rumour(w: World, p: Player, q: Player): string {
   return pick(w, out)
 }
 
+/** What somebody needs, in short. */
+export const errand = (a: Errand): string => (a.t === 'hunt' ? `${NAMES[a.sp!] ?? SPECIES[a.sp as Species].name} ${a.n}${a.sp === 'raider' ? '명' : '마리'}` : `${item(a.id!).name} ${a.n}개`)
 /** What hangs on the board in the middle of the village. */
 export function board(w: World, p: Player): string {
   const out: string[] = []
@@ -247,7 +256,7 @@ export function board(w: World, p: Player): string {
   const asks = w.players.filter((q) => q.band === 'settler' && q.mind?.ask && !q.mind.ask.by)
   for (const q of asks) {
     const a = q.mind!.ask!
-    out.push(`${q.name}(${JOBS[q.mind!.job]}): ${a.t === 'hunt' ? `${NAMES[a.sp!] ?? SPECIES[a.sp as Species].name} ${a.n}` : `${item(a.id!).name} ${a.n}개`}, 조개돈 ${a.pay}`)
+    out.push(`${q.name}(${JOBS[q.mind!.job]}): ${errand(a)}, 조개돈 ${a.pay}`)
   }
   if (!asks.length) out.push('오늘은 부탁이 없습니다.')
   const news = w.tales.slice(-5).reverse()

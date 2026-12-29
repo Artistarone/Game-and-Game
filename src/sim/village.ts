@@ -34,7 +34,7 @@ const HOUSES: House[] = [
   // The guards.
   { at: [6, 2], w: 2, d: 2, door: ['w', 1], wall: 'stone', trim: 'pine', roof: 'pine', floor: 'oak', things: [['bed', 7.2, 3.2, 'oak', 0], ['bed', 9, 3.2, 'oak', 0], ['chest', 9.4, 5.4, 'oak', 1], ['lamp', 8, 5.3, 'oak']] },
   // The farmer and the fisherman.
-  { at: [-4, 4], w: 2, d: 2, door: ['s', 1], wall: 'oak', trim: 'birch', roof: 'fiber', floor: 'pine', things: [['bed', -3, 5.8, 'pine', 0], ['bed', -1, 5.8, 'pine', 0], ['chest', -3.4, 7.4, 'pine', 1], ['lamp', -2, 4.8, 'oak']] },
+  { at: [-4, 6], w: 2, d: 2, door: ['s', 1], wall: 'oak', trim: 'birch', roof: 'fiber', floor: 'pine', things: [['bed', -3, 7.8, 'pine', 0], ['bed', -1, 7.8, 'pine', 0], ['chest', -3.4, 9.4, 'pine', 1], ['lamp', -2, 6.8, 'oak']] },
 ]
 /** What stands out in the open. */
 const YARD: [PieceId, number, number, ItemId, number?][] = [
@@ -277,22 +277,26 @@ function bed(w: World, p: Player) {
   p.path = null
   p.act = { k: 'sleep', t: 0, len: 9 }
 }
+/** Where there is room between the chairs around the fire. */
+const GAPS = [3.2, 3.75, 4.3, 1.05, 2.1, 5.4, 6.2]
 /** By the fire: to eat, to sit, to talk, and when the mood is right to dance. */
 function hearth(w: World, p: Player, plan: Plan) {
   const m = p.mind!
   const [cx, cz] = w.village!
   const [fx, fz] = [cx - 3.5, cz + 0.5]
-  const all = SETTLERS.length
+  // Chairs for those who come first, the grass between them for the others.
   const i = SETTLERS.findIndex((q) => q.id === p.id)
-  const a = (i / all) * Math.PI * 2 + 0.3
-  const r = 2.3 + (i % 3) * 0.35
-  const [x, z] = [fx + Math.sin(a) * r, fz + Math.cos(a) * r]
-  if (near(p, x, z) > 0.9 && m.at++ < 3) {
+  const seats = [...w.propsNear(fx, fz, 3.4)].filter((s) => s.piece === 'chair' && s.own)
+  const seat = seats[i] && !w.players.some((q) => !q.mind && near(q, seats[i].x, seats[i].z) < 0.5) ? seats[i] : null
+  const a = GAPS[(i + GAPS.length * 2 - seats.length) % GAPS.length]
+  const [x, z] = seat ? [seat.x, seat.z] : [fx + Math.sin(a) * 2.6, fz + Math.cos(a) * 2.6]
+  if (near(p, x, z) > (seat ? 0.3 : 0.9) && m.at++ < 3) {
     w.goTo(p, x, z)
     m.wait = 0.3
     return
   }
-  p.dir = Math.atan2(fx - p.x, fz - p.z)
+  if (seat && near(p, x, z) < 1.3) Object.assign(p, { x, z })
+  p.dir = seat ? seat.r * (Math.PI / 2) : Math.atan2(fx - p.x, fz - p.z)
   const crowd = w.players.some((q) => !q.mind && near(q, fx, fz) < 14)
   if (plan === 'meal') {
     if (w.rng() < 0.5) p.act = { k: 'eat', t: 0, len: 1.4 }
@@ -303,7 +307,7 @@ function hearth(w: World, p: Player, plan: Plan) {
   }
   // Dancing catches on.
   const dancing = w.players.filter((q) => q.act.k === 'mime' && q.act.what === 'dance' && near(q, fx, fz) < 9).length
-  if (w.hour > 19 && w.hour < 21 && w.rng() < (dancing ? 0.6 : 0.05)) {
+  if (!seat && w.hour > 19 && w.hour < 21 && w.rng() < (dancing ? 0.6 : 0.09)) {
     p.act = { k: 'mime', what: 'dance', t: 0, len: range(w.rng, 5, 9) }
     m.wait = range(w.rng, 6, 11)
     return

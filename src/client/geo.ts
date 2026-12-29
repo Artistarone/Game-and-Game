@@ -3,7 +3,7 @@
 
 import * as THREE from 'three'
 import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js'
-import { mulberry } from '../sim/rng.ts'
+import { hash2, mulberry } from '../sim/rng.ts'
 
 export type V3 = [number, number, number]
 export type Paint = THREE.Color | ((x: number, y: number, z: number, nx: number, ny: number, nz: number) => THREE.Color)
@@ -31,6 +31,23 @@ export const brushed = (c: THREE.Color, o: { from?: number; to?: number; k?: num
     const h = from === undefined || to === undefined ? 0 : ((y - from) / (to - from) - 0.5) * k * 1.5
     return ramp(c, at + ny * k + nz * k * 0.25 + h)
   }
+}
+
+/** Every plane its own tone, light from above. */
+export const planes = (c: THREE.Color, k = 0.16): Paint => (_x, _y, _z, nx, ny, nz) => ramp(c, 0.48 + ny * 0.3 + nz * 0.07 + (hash2(Math.round(nx * 40), Math.round(ny * 40 + nz * 700)) - 0.5) * k)
+/** A knocked-about lump. */
+export const lump = (g: Geo, p: V3, r: number, c: THREE.Color, seed: number, sq = 0.8, n = 13) => {
+  const rng = mulberry(seed)
+  const pts: V3[] = []
+  for (let i = 0; i < n; i++) {
+    // Spread evenly, then knocked about.
+    const y = 1 - ((i + 0.5) / n) * 2
+    const a = i * 2.39996 + rng() * 0.7
+    const s = Math.sqrt(1 - y * y)
+    const k = r * (0.84 + rng() * 0.26)
+    pts.push([p[0] + Math.cos(a) * s * k, p[1] + y * k * sq, p[2] + Math.sin(a) * s * k])
+  }
+  g.hull(pts, planes(c))
 }
 
 export interface Ring {

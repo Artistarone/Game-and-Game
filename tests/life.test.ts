@@ -127,6 +127,7 @@ test('pockets are easier to pick from behind, and easiest while their owner slee
   for (let k = 0; k < 20; k++) {
     const j = cook.bag.findIndex(Boolean)
     cook.act = { k: 'sleep', t: 0, len: 9 }
+    p.act = { k: 'idle' }
     if (pinch(w, p, cook, j) === 'got') got++
   }
   assert.ok(got > 8 && p.skills.sneak > 0)

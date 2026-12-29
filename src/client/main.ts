@@ -6,11 +6,17 @@ import { ARTS, artAt } from '../sim/arts.ts'
 import { begin, hostile, isPerson, maxHp, SLOTS, type Body, type Ref, type Slot } from '../sim/fight.ts'
 import { clamp, lerp, smoothstep } from '../sim/rng.ts'
 import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type NodeKind } from '../sim/data.ts'
+import { CAST, castLine, grown, pull, watery, WINDOW } from '../sim/field.ts'
+import type { Crime } from '../sim/law.ts'
+import { JOBS } from '../sim/people.ts'
+import { board, hear } from '../sim/talk.ts'
 import { LAKE, SPAWN } from '../sim/terrain.ts'
 import { World, aimAt, josa, type Ev, type Look, type Player } from '../sim/world.ts'
+import { Lines, type Angler } from './angle.ts'
 import { Bang } from './bang.ts'
 import { BeastView } from './beasts.ts'
-import { Crowd } from './crowd.ts'
+import { Crowd, onChair } from './crowd.ts'
+import { strokeOf } from './daily.ts'
 import { Decor, uFeet } from './decor.ts'
 import { Fx, SHAPE } from './fx.ts'
 import { C } from './geo.ts'
@@ -46,6 +52,8 @@ const LEAFY: Partial<Record<NodeKind, number>> = { oak: 0x8c9240, birch: 0xc6a83
 const STONY: Partial<Record<NodeKind, number>> = { obsidianRock: 0x4e3d6c, copperRock: 0xd9814a, ironRock: 0x8f8bae, crystalRock: 0x7fe0ff }
 const SAND = C(0xf0b88a)
 const EARTH = C(0xb98d68)
+/** What the village calls what one has done. */
+const WRONGS: Record<Crime, string> = { theft: '도둑질', assault: '주먹질', murder: '살인', felling: '마을 나무에 손댄 것' }
 
 class Game {
   readonly w: World
@@ -61,6 +69,7 @@ class Game {
   private fx!: Fx
   private bang!: Bang
   private crowd!: Crowd
+  private readonly lines = new Lines()
   private readonly ghost = new Ghost()
   private readonly pins = new Pins(document.getElementById('over')!)
   private readonly tip = h('div', { id: 'tip', hidden: true })
@@ -75,7 +84,7 @@ class Game {
   private saveDue = 10
   private readonly ray = new THREE.Raycaster()
   private readonly keys = new Set<string>()
-  private readonly mouse = { x: -1, y: -1, down: false, since: 0, moved: false, button: 0, over: false }
+  private readonly mouse = { x: -1, y: -1, down: false, since: 0, moved: false, button: 0, over: false, spent: false }
   private readonly touches = new Map<number, { x: number; y: number }>()
   private pinch: { d: number; a: number; dist: number; yaw: number } | null = null
   private spin: { x: number; yaw: number } | null = null
@@ -92,6 +101,9 @@ class Game {
   private stall = 0
   private readonly tipAt = new THREE.Vector3()
   private steps = 0
+  private stroke = -1
+  /** Where the line is meant to go as soon as one is close enough. */
+  private toss: { x: number; z: number } | null = null
   private zoomIn = 0
   private titleYaw = 0
   private readonly titleHour = 14.8
@@ -125,7 +137,7 @@ class Game {
     this.nodes = new NodeView(this.w)
     for (const p of this.nodes.build()) await progress(0.6 + p * 0.2)
     this.houses = new HouseView(this.w)
-    markFloors(this.w.floors.keys())
+    markFloors(this.w.bare())
     this.beasts = new BeastView(this.w)
     await progress(0.82, '짐승을 깨우고 있습니다')
     for (const p of this.beasts.build()) await progress(0.82 + p * 0.07)
@@ -139,8 +151,10 @@ class Game {
       this.sound.step(s, p.x, p.z)
       if (p.speed > 3.5) this.kick(p.x, p.z, 2)
     }
+    this.crowd.onStroke = (p) => this.toil(p)
+    this.crowd.covered = (x, z) => this.houses.covered(x, z, 0.7)
     this.icons = new Icons()
-    st.scene.add(this.ground.mesh, this.water.mesh, this.decor.group, this.nodes.group, this.houses.group, this.beasts.group, this.crowd.group, this.bang.group, this.fx.group, this.ghost.group)
+    st.scene.add(this.ground.mesh, this.water.mesh, this.decor.group, this.nodes.group, this.houses.group, this.beasts.group, this.crowd.group, this.bang.group, this.fx.group, this.lines.group, this.ghost.group)
     document.getElementById('app')!.append(this.tip)
     await progress(0.93, '아침이 옵니다')
     this.makeMan(this.me?.look ?? this.look)
@@ -260,6 +274,7 @@ class Game {
     this.ui.onArt = (s) => this.art(s)
     this.ui.onSay = (t) => {
       this.words.set(p.id, { text: t, until: this.clock + 5 })
+      hear(this.w, p, t)
     }
     this.ui.show(true)
     if (coarse) document.getElementById('app')!.classList.add('touch')
@@ -366,7 +381,10 @@ class Game {
   private down(e: PointerEvent) {
     if (!this.playing) return
     this.sound.start()
+    // A press beside the line one speaks into only puts it away.
+    const said = this.ui?.hush()
     ;(document.activeElement as HTMLElement | null)?.blur?.()
+    if (said) return
     this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY })
     try {
       canvas.setPointerCapture(e.pointerId)
@@ -385,7 +403,7 @@ class Game {
       this.spin = { x: e.clientX, yaw: this.stage.yawTo }
       return
     }
-    Object.assign(this.mouse, { x: e.clientX, y: e.clientY, down: true, since: this.clock, moved: false, button: e.button, over: true })
+    Object.assign(this.mouse, { x: e.clientX, y: e.clientY, down: true, since: this.clock, moved: false, button: e.button, over: true, spent: false })
     this.aim()
     this.press()
   }
@@ -433,7 +451,7 @@ class Game {
     const p = new THREE.Vector2(((this.mouse.x - r.left) / r.width) * 2 - 1, 1 - ((this.mouse.y - r.top) / r.height) * 2)
     this.ray.setFromCamera(p, this.stage.camera)
     this.hit = groundHit(this.w, this.ray.ray)
-    this.found = this.hit && this.me && !this.ui?.build.on ? targetHit(this.w, this.ray.ray, this.hit, this.me) : null
+    this.found = this.hit && this.me && !this.ui?.build.on ? targetHit(this.w, this.ray.ray, this.hit, this.me, (x, z) => this.houses.covered(x, z)) : null
   }
   private press() {
     const { w, me, ui } = this
@@ -447,15 +465,66 @@ class Game {
       this.placeNow(true)
       return
     }
-    if (this.found && this.mouse.button !== 2) {
-      const b = this.bodyAt(this.found)
-      if (b && this.harm(b)) this.attack(b)
+    const right = this.mouse.button === 2
+    const b = this.found && this.bodyAt(this.found)
+    const foe = !!b && this.harm(b)
+    this.toss = null
+    if (!foe && this.tug()) this.mouse.spent = true
+    else if (right && b && isPerson(b) && !foe) {
+      // Up to them from behind, for what is in their pockets.
+      w.use(me, { t: 'person', id: b.id, sly: true })
+      this.fx.click(b.x, b.z, 0xd9c4ff)
+      this.mouse.spent = true
+    } else if (this.found && !right) {
+      if (b && foe) this.attack(b)
       else w.use(me, this.found.target)
-      this.fx.click(this.found.x, this.found.z, b && this.harm(b) ? 0xff7a5c : 0xfff2b8)
-    } else if (this.hit) {
+      this.fx.click(this.found.x, this.found.z, foe ? 0xff7a5c : 0xfff2b8)
+    } else if (!right && this.angle()) this.mouse.spent = true
+    else if (this.hit) {
       w.goTo(me, this.hit.x, this.hit.z)
       this.fx.click(this.hit.x, this.hit.z, 0xf4fffb)
     }
+  }
+  /** Where the pointer meets open water. */
+  private pool(): { x: number; z: number } | null {
+    const { origin: o, direction: d } = this.ray.ray
+    const level = this.w.tide()
+    const t = (level - o.y) / d.y
+    if (!this.hit || this.hit.y > level || t < 0) return null
+    const [x, z] = [o.x + d.x * t, o.z + d.z * t]
+    return watery(this.w, x, z) ? { x, z } : null
+  }
+  /** Pulls on the line. Says whether that was all the press was meant for. */
+  private tug(): boolean {
+    const { w, me } = this
+    if (me?.act.k !== 'fish') return false
+    const a = me.act
+    if (pull(w, me)) return true
+    const at = this.pool()
+    return !!at && Math.hypot(at.x - a.x, at.z - a.z) < 1.4
+  }
+  /** Throws the line out, if there is a rod in the hand and water under the pointer. */
+  private angle(): boolean {
+    const { w, me } = this
+    const at = me?.gear.hand?.id === 'rod' ? this.pool() : null
+    if (!me || !at) return false
+    const [dx, dz] = [me.x - at.x, me.z - at.z]
+    const d = Math.hypot(dx, dz)
+    this.fx.click(at.x, at.z, 0xbfeaff)
+    if (d < CAST && !me.ride && w.wet(me.x, me.z) <= 0.5) {
+      const why = castLine(w, me, at.x, at.z)
+      if (why) this.refuse(why)
+      return true
+    }
+    // Too far off: first to where it can be reached from.
+    for (let r = 2.2; r < CAST - 0.6; r += 0.4) {
+      const [x, z] = [at.x + (dx / d) * r, at.z + (dz / d) * r]
+      if (!w.terrain.canStand(x, z) || w.wet(x, z) > 0.25) continue
+      w.goTo(me, x, z)
+      this.toss = at
+      return true
+    }
+    return false
   }
   private bodyAt(f: Found): Body | null {
     return f.target.t === 'animal' || f.target.t === 'person' ? (this.w.body(f.target.id) ?? null) : null
@@ -525,6 +594,8 @@ class Game {
   private roll() {
     const { me, w } = this
     if (!me) return
+    // By the water the same key pulls.
+    if (me.act.k === 'fish') return void pull(w, me)
     let [x, z] = this.stick()
     if (!x && !z && me.speed < 1 && this.hit && !coarse) [x, z] = [this.hit.x - me.x, this.hit.z - me.z]
     w.roll(me, x, z)
@@ -542,6 +613,7 @@ class Game {
   private nearest() {
     const { w, me } = this
     if (!me) return
+    if (me.act.k === 'fish') return void pull(w, me)
     let best: Found['target'] | null = null
     let bd = 5.5
     const see = (target: Found['target'], x: number, z: number, ease = 0) => {
@@ -554,9 +626,9 @@ class Game {
     }
     // What threatens comes first, then one's own mount, then one that would take a treat.
     for (const a of w.animals) see({ t: 'animal', id: a.id, hit: this.harm(a) }, a.x, a.z, a.owner === me.id ? 1.6 : a.foe === me.id ? 2.5 : w.treat(me, a) ? 1 : 0)
-    for (const p of w.players) if (p !== me && !p.dead) see({ t: 'person', id: p.id, hit: this.harm(p) }, p.x, p.z, p.mind?.foe === me.id ? 2.5 : 0.5)
+    for (const p of w.players) if (p !== me && !p.dead && !this.houses.covered(p.x, p.z)) see({ t: 'person', id: p.id, hit: this.harm(p) }, p.x, p.z, p.mind?.foe === me.id ? 2.5 : 0.5)
     for (const p of w.piles.values()) see({ t: 'pile', id: p.id }, p.x, p.z, 1)
-    for (const s of w.propsNear(me.x, me.z, 4)) if (USEFUL.includes(s.piece)) see({ t: 'struct', id: s.id }, s.x, s.z, 0.4)
+    for (const s of w.propsNear(me.x, me.z, 4)) if (USEFUL.includes(s.piece) && !this.houses.covered(s.x, s.z)) see({ t: 'struct', id: s.id }, s.x, s.z, s.piece === 'chair' ? -0.6 : s.piece === 'plot' && s.crop && grown(w, s) < 1 ? -3 : 0.4)
     for (const n of w.nodesNear(me.x, me.z, 5.5)) if (!n.gone) see({ t: 'node', id: n.id }, n.x, n.z, NODES[n.kind].solid)
     if (best) w.use(me, best)
   }
@@ -571,8 +643,9 @@ class Game {
     if (e.repeat) return
     this.keys.add(code)
     this.sound.start()
-    const n = /^Digit([1-8])$/.exec(code)
-    if (n && !ui.build.on) return ui.quick('bag', Number(n[1]) - 1)
+    const n = /^Digit([1-9])$/.exec(code)
+    if (n && ui.meet.pick(Number(n[1]) - 1)) return
+    if (n && Number(n[1]) < 9 && !ui.build.on) return ui.quick('bag', Number(n[1]) - 1)
     if (!ui.build.on) {
       const keys = KEYS[this.settings.hands]
       for (const q of SLOTS) if (keys[q] === code) return this.art(q, true)
@@ -589,7 +662,12 @@ class Game {
       case 'KeyM': return ui.toggleMap()
       case 'KeyR': if (ui.build.on) ui.turnPiece(); return
       case 'KeyX': if (ui.build.on) ui.toggleRemove(); else this.stage.yawTo += Math.PI / 4; return
-      case 'Enter': if (!(e.target instanceof HTMLButtonElement)) ui.talk(); return
+      case 'KeyV': return ui.talk()
+      case 'Enter':
+        if (e.target instanceof HTMLButtonElement) return
+        if (ui.meet.page === 'trade') ui.meet.strike()
+        else if (ui.meet.page !== 'talk') ui.talk()
+        return
       case 'Escape': if (!ui.close()) ui.openWin('set'); return
     }
   }
@@ -605,13 +683,18 @@ class Game {
       w.steer(me, 0, 0)
       this.keyed = false
     }
-    if (this.keys.has('KeyG') && me.act.k === 'idle' && !me.goal && !this.keyed) this.nearest()
+    if (this.keys.has('KeyG') && me.act.k === 'idle' && !me.goal && !this.keyed && !ui.meet.page) this.nearest()
+    if (this.toss && me.act.k === 'idle' && !me.goal && !me.path) {
+      const at = this.toss
+      this.toss = null
+      if (!this.keyed && !this.steering && Math.hypot(at.x - me.x, at.z - me.z) < CAST) castLine(w, me, at.x, at.z)
+    }
     if (this.mouse.over) this.aim()
     else if (!this.mouse.down) {
       this.hit = null
       this.found = null
     }
-    const held = this.mouse.down && this.clock - this.mouse.since > 0.2
+    const held = this.mouse.down && !this.mouse.spent && this.clock - this.mouse.since > 0.2
     if (ui.build.on) {
       if (this.mouse.down && this.mouse.moved && this.mouse.button === 0) this.placeNow(false)
       const b = ui.build
@@ -683,7 +766,7 @@ class Game {
       return [d.name, d.tool ? SKILLS[d.skill].name : n.kind === 'bottle' ? '읽기' : n.kind === 'crate' ? '열기' : '줍기']
     }
     const b = this.bodyAt(f)
-    if (b && isPerson(b)) return [b.name, this.harm(b) ? '싸우기' : '말 걸기']
+    if (b && isPerson(b)) return [b.mind && b.band !== 'raider' ? `${JOBS[b.mind.job]} ${b.name}` : b.name, this.harm(b) ? '싸우기' : `${b.act.k === 'sleep' ? '깨우기' : '말 걸기'} · 오른쪽 버튼 주머니`]
     if (b && !isPerson(b)) {
       const does = this.harm(b) ? (SPECIES[b.sp].fierce ? '싸우기' : '사냥') : b.owner === me!.id ? (b.sp === 'moose' ? '타기' : b.stay ? '따라오게 하기' : '기다리게 하기') : `${item(w.treat(me!, b)!).name} 주기`
       return [b.age < 0.7 ? `어린 ${SPECIES[b.sp].name}` : SPECIES[b.sp].name, does]
@@ -694,7 +777,13 @@ class Game {
     }
     if (f.target.t !== 'struct') return ['섬지기', '']
     const s = w.structs.get(f.target.id)
-    return s ? [PIECES[s.piece].name, { chest: '열기', bed: '눕기', tent: s.own ? '' : '눕기', campfire: '굽기', bench: '만들기', furnace: '녹이기' }[s.piece as string] ?? ''] : null
+    if (!s) return null
+    if (s.piece === 'plot') {
+      const g = grown(w, s)
+      return s.crop ? [`${item(s.crop.id).name} 밭`, g < 1 ? `${Math.floor(g * 100)}% 자람` : s.own ? '남의 밭에서 거두기' : '거두기'] : ['빈 밭', '심기']
+    }
+    const does: Record<string, string> = { chest: '열기', bed: s.own ? '' : '눕기', tent: s.own ? '' : '눕기', campfire: '굽기', bench: '만들기', furnace: '녹이기', stall: '보기', sign: s.own ? '읽기' : '쓰기', chair: '앉기' }
+    return [`${s.own === 'village' ? '마을 ' : s.own === 'raider' ? '약탈자 ' : ''}${PIECES[s.piece].name}`, does[s.piece] ?? '']
   }
 
   // --------------------------------------------------------------- what happened
@@ -791,14 +880,14 @@ class Game {
       }
       case 'built':
         houses.built(e.id)
-        if (PIECES[e.piece].layer === 'floor') markFloors(w.floors.keys())
+        if (PIECES[e.piece].layer === 'floor' || e.piece === 'plot') markFloors(w.bare())
         this.nodes.dirty = true
         sound.place(w.structs.get(e.id)?.mat === 'stone' || e.piece === 'furnace' || e.piece === 'campfire')
         fx.dust(e.x, e.z, 6, EARTH, 0.55, 1.4)
         break
       case 'removed':
         houses.changed()
-        if (PIECES[e.piece].layer === 'floor') markFloors(w.floors.keys())
+        if (PIECES[e.piece].layer === 'floor' || e.piece === 'plot') markFloors(w.bare())
         sound.undo()
         fx.dust(e.x, e.z, 6, EARTH, 0.6, 1.2)
         break
@@ -893,10 +982,146 @@ class Game {
         if (!mine) break
         const s = w.structs.get(e.id)
         if (!s) break
-        if (s.piece === 'chest') ui.openBox(s)
+        if (s.box) ui.openBox(s)
+        else if (s.piece === 'sign' && s.own) {
+          sound.read()
+          ui.letter(s.own === 'village' ? '마을 알림판' : '팻말', s.own === 'village' ? board(w, me) : (s.text ?? '아무것도 적혀 있지 않습니다'))
+        } else if (s.piece === 'sign' || s.piece === 'plot') ui.openSpot(s)
         else ui.openCraft(s.piece === 'campfire' ? '요리' : s.piece === 'furnace' ? '제련' : '옷')
         break
       }
+      case 'talk': {
+        const q = mine && this.person(e.who)
+        if (q) ui.talkTo(q, { arrest: e.arrest, page: e.page })
+        break
+      }
+      case 'pocket': {
+        const q = mine && this.person(e.who)
+        if (q) ui.pocketOf(q)
+        break
+      }
+      case 'feel': {
+        const q = this.person(e.who)
+        if (!mine || !q || q.dead || !this.near(q.x, q.z) || houses.covered(q.x, q.z)) break
+        this.pins.float(e.n > 0 ? 'note love' : 'note hate', e.n >= 6 ? '♥♥' : e.n > 0 ? '♥' : e.n < -8 ? '이런!' : '쳇', q.x, q.y + 2.35, q.z, 1.3, 0.7)
+        sound.feel(e.n > 0)
+        break
+      }
+      case 'crime': {
+        if (!mine) break
+        const name = this.nameOf(e.who)
+        ui.news(`${name}${josa(name, '이', '가')} 보았습니다`, `${WRONGS[e.kind]}. 현상금 조개돈 ${e.all}`)
+        sound.caughtOut()
+        break
+      }
+      case 'fled':
+        if (!mine) break
+        ui.hint('경비에게 등을 돌렸습니다. 현상금이 늘었습니다', 3.5)
+        sound.caughtOut()
+        break
+      case 'truce':
+        if (!mine) break
+        ui.hint('약탈자들이 당분간은 건드리지 않습니다', 3.5)
+        sound.promise()
+        break
+      case 'deal': {
+        const q = this.person(e.who)
+        if (!mine || !q) break
+        sound.coins()
+        if (e.loved || e.gift) fx.sparkle(q.x, q.y + 1.3, q.z, e.loved ? 16 : 7, C(e.loved ? 0xffb0bc : 0xfff0c0), 0.5)
+        break
+      }
+      case 'task': {
+        if (!mine) break
+        const name = this.nameOf(e.who)
+        if (!e.got) sound.promise()
+        ui.log(e.got ? `${name}의 부탁 ${e.got} / ${e.n}` : `${name}의 부탁을 맡았습니다`, { skill: true, key: `task:${e.who}` })
+        if (e.got === e.n) ui.hint(`${name}에게 알려 주러 가면 됩니다`, 3.5)
+        break
+      }
+      case 'done': {
+        const q = this.person(e.who)
+        if (!mine || !q) break
+        ui.news('부탁을 마쳤습니다', `${q.name}${josa(q.name, '이', '가')} 고마워합니다`)
+        sound.coins()
+        sound.promise()
+        fx.sparkle(q.x, q.y + 1.3, q.z, 16, C(0xffe39a), 0.5)
+        break
+      }
+      case 'join': {
+        const name = mine ? this.nameOf(e.who) : ''
+        if (!name) break
+        if (e.on) sound.promise()
+        ui.news(name, e.on ? '이제 함께 다닙니다' : '제 갈 길로 돌아갑니다')
+        break
+      }
+      case 'duel': {
+        const won = e.a === me.id
+        if (!won && e.b !== me.id) break
+        const name = this.nameOf(won ? e.b : e.a)
+        if (e.on) ui.news(`${name}${josa(name, '과', '와')} 겨루기`, '먼저 무릎 꿇는 쪽이 집니다. 죽지는 않습니다')
+        else ui.news(won ? '이겼습니다' : '졌습니다', won ? `${name}${josa(name, '이', '가')} 손을 내밉니다` : `${name}의 솜씨가 한 수 위였습니다`)
+        if (!e.on) this.foe = null
+        sound.duel(e.on)
+        break
+      }
+      case 'field': {
+        const s = w.structs.get(e.id)
+        houses.changed()
+        if (!s || !this.near(s.x, s.z)) break
+        if (e.k === 'sown') fx.dust(s.x, s.z, 5, EARTH, 0.4, 0.8)
+        else fx.leaves(s.x, s.y + 0.4, s.z, 10, C(0xd9b04c), 0.9)
+        if (e.k === 'eaten' && !s.own) ui.log('짐승이 밭을 뜯어 먹었습니다', { skill: true, key: 'eaten' })
+        break
+      }
+      case 'line': {
+        const p = this.person(e.by)
+        if (p && this.near(e.x, e.z)) sound.line(e.x, e.z, Math.hypot(e.x - p.x, e.z - p.z))
+        break
+      }
+      case 'bite':
+        if (!this.near(e.x, e.z)) break
+        fx.splash(e.x, w.tide(), e.z, 5, 0.5)
+        if (mine) sound.bite(e.x, e.z)
+        else sound.slip(e.x, e.z)
+        break
+      case 'slip':
+        if (mine) this.pins.float('note', '놓쳤다', e.x, w.tide() + 0.8, e.z, 1, 0.6)
+        if (this.near(e.x, e.z)) sound.slip(e.x, e.z)
+        break
+      case 'caught': {
+        const p = this.person(e.by)
+        if (!p || !this.near(e.x, e.z)) break
+        const v = mine ? this.man : this.crowd.view(p.id)
+        fx.splash(e.x, w.tide(), e.z, 12, 1.1)
+        this.lines.leap(e.id, e.x, w.tide(), e.z, () => new THREE.Vector3(p.x, p.y + 1.1, p.z).add(new THREE.Vector3(Math.sin(p.dir) * 0.45, v?.high ?? 0, Math.cos(p.dir) * 0.45)), () => fx.sparkle(p.x + Math.sin(p.dir) * 0.45, p.y + 1.1, p.z + Math.cos(p.dir) * 0.45, 6, C(0xd8f4ff), 0.3))
+        const rare = e.id === 'moonfish' || e.id === 'pearl'
+        if (!mine) break
+        sound.landed(e.x, e.z, rare)
+        if (rare) ui.news(item(e.id).name, e.id === 'pearl' ? '조개 하나가 줄에 딸려 왔습니다' : '달빛을 머금은 고기가 올라왔습니다', this.icons.kind(e.id))
+        break
+      }
+      case 'sold': {
+        const s = w.structs.get(e.id)
+        const name = this.nameOf(e.who)
+        ui.log(`${name}${josa(name, '이', '가')} ${nameOf(e.stack)} ${e.stack.n}개를 사 갔습니다. 조개돈`, { icon: this.icons.kind('coin'), n: e.n })
+        if (!s || !this.near(s.x, s.z)) break
+        this.pins.float('note gold', `+${e.n}`, s.x, s.y + 1.9, s.z, 1.4, 0.8)
+        sound.coins()
+        break
+      }
+      case 'march':
+        sound.horn()
+        ui.log('멀리서 뿔피리 소리가 들립니다', { skill: true })
+        break
+      case 'bell':
+        sound.bell(e.x, e.z)
+        if (Math.hypot(e.x - me.x, e.z - me.z) < 110) ui.news('마을의 종이 울립니다', '약탈자들이 들이닥쳤습니다')
+        break
+      case 'news':
+        // What one did oneself one knows already.
+        if (!e.text.includes(me.name)) ui.log(e.text, { skill: true })
+        break
       case 'tide':
         ui.log(e.phase === 'in' ? '바닷물이 차오릅니다' : '물이 빠졌습니다. 해변에 무언가 남았습니다', { skill: true })
         break
@@ -941,6 +1166,30 @@ class Game {
         if (e.on) this.fx.dust(e.x, e.z, 4, EARTH, 0.5, 1.2)
         break
     }
+  }
+  private person(id: string) {
+    return this.w.players.find((q) => q.id === id)
+  }
+  private nameOf(id: string) {
+    return this.person(id)?.name ?? '누군가'
+  }
+  /** What is seen and heard of one stroke of everyday work. */
+  private toil(p: Player) {
+    const a = p.act
+    const { fx, sound } = this
+    if (a.k === 'mime') return sound.clap(p.x, p.z)
+    if (a.k !== 'toil') return
+    sound.toil(a.what, p.x, p.z)
+    const far = { hoe: 1.15, sow: 0.7, reap: 0.7, stoke: 0.9, stir: 0.85 }[a.what as string] ?? 0.6
+    const [x, z] = [p.x + Math.sin(p.dir) * far, p.z + Math.cos(p.dir) * far]
+    if (a.what === 'forge') {
+      fx.impact(x, p.y + 0.92, z, 0xffcf7a)
+      for (let i = 0; i < 4; i++) fx.add({ x, y: p.y + 0.95, z, vx: (Math.random() - 0.5) * 2.6, vy: 1 + Math.random() * 1.8, vz: (Math.random() - 0.5) * 2.6, life: 0.5, size: 0.07, grow: 0.3, color: C(0xffa63c), shape: SHAPE.dot, add: true, lit: true, grav: 7 })
+    } else if (a.what === 'hoe') fx.chips(x, p.y + 0.06, z, 5, C(0x8a5f49), p.dir + Math.PI, 1.6)
+    else if (a.what === 'sow') for (let i = 0; i < 5; i++) fx.add({ x: p.x + Math.sin(p.dir) * 0.4, y: p.y + 1.05, z: p.z + Math.cos(p.dir) * 0.4, vx: Math.sin(p.dir + (Math.random() - 0.5) * 1.6) * 1.6, vy: 0.7 + Math.random() * 0.6, vz: Math.cos(p.dir + (Math.random() - 0.5) * 1.6) * 1.6, life: 0.55, size: 0.065, color: C(0xe8c46a), shape: SHAPE.dot, grav: 6 })
+    else if (a.what === 'reap') fx.leaves(x, p.y + 0.4, z, 3, C(0xd9b04c), 0.3)
+    else if (a.what === 'stoke') for (let i = 0; i < 4; i++) fx.add({ x, y: p.y + 0.5, z, vx: (Math.random() - 0.5) * 0.7, vy: 1 + Math.random(), vz: (Math.random() - 0.5) * 0.7, life: 0.9, size: 0.07, grow: 0.3, color: C(0xff8a3a), shape: SHAPE.dot, add: true, lit: true, drag: 1 })
+    else if (a.what === 'stir') fx.add({ x, y: p.y + 0.75, z, vy: 0.6, life: 1.1, size: 0.3, grow: 2, color: C(0xfff4e4), a: 0.3, shape: SHAPE.puff, drag: 0.6 })
   }
   private asleep = false
   private later: (() => void) | null = null
@@ -1082,7 +1331,7 @@ class Game {
     if (man) {
       const ride = p?.ride ?? null
       const seat = ride ? this.beasts.carry(snap ? 0.5 : dt, ride, w.groundY(p!.x, p!.z)) : null
-      man.update(snap ? 0.5 : dt, { seat, x: spot.x, y: spot.y, z: spot.z, dir: this.playing ? spot.dir : st.yaw + 0.25, speed: spot.speed, act: spot.act, gear: spot.gear, dead: spot.dead, wet: w.wet(spot.x, spot.z), hurt: Math.max(0, 1 - (this.clock - this.lastHurt) * 4), auras: p?.auras, ready: !!p && p.heat > 0, thrown: !!p && w.shots.some((s) => s.by === p.id && (s.k === 'axe' || s.k === 'spear')) })
+      man.update(snap ? 0.5 : dt, { seat, chair: !!p && onChair(w, p), x: spot.x, y: spot.y, z: spot.z, dir: this.playing ? spot.dir : st.yaw + 0.25, speed: spot.speed, act: spot.act, gear: spot.gear, dead: spot.dead, wet: w.wet(spot.x, spot.z), hurt: Math.max(0, 1 - (this.clock - this.lastHurt) * 4), auras: p?.auras, ready: !!p && p.heat > 0, thrown: !!p && w.shots.some((s) => s.by === p.id && (s.k === 'axe' || s.k === 'spear')) })
       const beat = ride ? this.beasts.at(ride.id)!.steps + 0.5 : man.steps
       if (beat !== this.steps) {
         this.steps = beat
@@ -1091,6 +1340,12 @@ class Game {
         if (spot.speed > 3.5 || s === 'water') this.kick(spot.x, spot.z, 2)
         if (s === 'sand') this.fx.footprint(spot.x, spot.z, spot.dir, beat % 2 < 1)
       }
+    }
+
+    if (p) {
+      const s = strokeOf(p.act)
+      if (s > this.stroke && s >= 0) this.toil(p)
+      this.stroke = s
     }
 
     // Asleep or gone: the picture darkens and opens again elsewhere.
@@ -1119,7 +1374,17 @@ class Game {
       focus.x += Math.cos(a) * side
       focus.z -= Math.sin(a) * side
       focus.y += wide ? 0.1 : -1.15
-    } else if (this.zoomIn > 0) this.zoomIn -= dt
+    } else {
+      if (this.zoomIn > 0) this.zoomIn -= dt
+      // Closer to whoever one talks to, with both of them above the window.
+      const q = this.ui!.meet.page === 'talk' || this.ui!.meet.page === 'trade' ? this.ui!.meet.who : null
+      st.leanTo = q ? 0.72 : 1
+      if (q) {
+        const down = st.camera.aspect > 1 ? 1.5 : 2.2
+        focus.x += (q.x - spot.x) * 0.5 + Math.sin(st.yaw) * down
+        focus.z += (q.z - spot.z) * 0.5 + Math.cos(st.yaw) * down
+      }
+    }
     st.paintHour(this.playing ? w.hour : this.titleHour)
     st.update(this.zoomIn > 0 ? dt * 0.34 : dt, focus, snap || this.snap)
     this.snap = false
@@ -1150,6 +1415,13 @@ class Game {
       }
     }
     const level = w.tide()
+    const anglers: Angler[] = []
+    if (this.playing) for (const q of w.players) if (q.act.k === 'fish' && !q.dead) {
+      const v = q === me ? man : this.crowd.view(q.id)
+      if (v) anglers.push({ act: q.act, tip: v.tip.getWorldPosition(new THREE.Vector3()) })
+    }
+    this.lines.update(dt, anglers, level, st.camera.position, this.clock)
+    for (const { act: a } of anglers) if (a.t > 0 && Math.floor((this.clock - dt) * 0.8 + a.x) !== Math.floor(this.clock * 0.8 + a.x)) this.fx.add({ x: a.x, y: level + 0.03, z: a.z, life: 1.5, size: 0.24, grow: 3.4, color: C(0xe8fbff), a: 0.4, shape: SHAPE.ring, flat: true })
     this.water.uniforms.uLevel.value = level
     this.water.mesh.position.set(f.x, level, f.z)
     this.water.uniforms.uLight.value.copy(st.waterLight)
@@ -1194,6 +1466,7 @@ class Game {
     if (this.settings.names && !lying && st.dist < 32) pins.hold('me', 'tag', me.x, top, me.z, `${me.name}\n${titleOf(me.skills)}`)
     const a = me.act
     if (a.k === 'craft') pins.hold('making', 'life make', me.x, top + (this.settings.names ? 0.72 : 0.05), me.z, '', a.t / a.len)
+    if (a.k === 'fish' && a.t >= a.bite && a.t < a.bite + WINDOW) pins.hold('bite', 'bite', a.x, w.tide() + 0.75, a.z, '!')
     if (a.k === 'work' && a.tool !== 'hand') {
       const n = w.nodes.get(a.id)
       if (n && !n.gone) pins.hold('node', 'life node', n.x, w.groundY(n.x, n.z) + (NODES[n.kind].tool === 'pick' ? 1.9 : 2.3), n.z, '', n.hp / NODES[n.kind].hp)
@@ -1204,11 +1477,12 @@ class Game {
     }
     for (const q of w.players) {
       if (q === me || !this.crowd.view(q.id) || q.dead) continue
-      const y = q.y + 2.06 + (this.crowd.view(q.id)?.high ?? 0) + (q.act.k === 'sit' ? -0.7 : 0)
+      const y = q.y + 2.06 + (this.crowd.view(q.id)?.high ?? 0) + (q.act.k === 'sleep' ? -1.25 : onChair(w, q) ? -0.45 : q.act.k === 'sit' ? -0.7 : 0)
       const foe = hostile(w, q, me)
-      const near = Math.hypot(q.x - me.x, q.z - me.z) < 17
+      const far = Math.hypot(q.x - me.x, q.z - me.z)
+      const near = far < 17
       const hot = q.mind?.foe !== null || q.hp < maxHp(q) - 1
-      if (near && (this.settings.names || foe)) pins.hold(`p${q.id}`, foe ? 'tag foe' : 'tag', q.x, y + (hot ? 0.17 : 0), q.z, q.name)
+      if (near && (this.settings.names || foe)) pins.hold(`p${q.id}`, foe ? 'tag foe' : 'tag', q.x, y + (hot ? 0.17 : 0), q.z, far < 8 && q.mind && q.band !== 'raider' ? `${q.name}\n${q.mind.with === me.id ? '동행' : q.act.k === 'sleep' ? '자는 중' : JOBS[q.mind.job]}` : q.name)
       if (hot) pins.hold(`l${q.id}`, foe ? 'life' : 'life own', q.x, y, q.z, '', q.hp / maxHp(q))
     }
     for (const [id, t] of this.words) {
@@ -1217,8 +1491,9 @@ class Game {
         this.words.delete(id)
         continue
       }
-      if (this.near(q.x, q.z)) pins.hold(`t${id}`, 'talk', q.x, (q === me ? top : q.y + 2.06) + (this.settings.names ? 0.62 : 0.15), q.z, t.text)
+      if (this.near(q.x, q.z) && !this.houses.covered(q.x, q.z) && q.id !== this.ui!.meet.who?.id) pins.hold(`t${id}`, 'talk', q.x, (q === me ? top : q.y + 2.06) + (this.settings.names ? 0.62 : 0.15), q.z, t.text)
     }
+    for (const s of w.propsNear(me.x, me.z, 11)) if (s.piece === 'sign' && s.text && Math.hypot(s.x - me.x, s.z - me.z) < 10) pins.hold(`s${s.id}`, 'post', s.x, s.y + 1.75, s.z, s.text)
     for (const q of w.piles.values()) if (q.kind === 'grave' && q.owner === me.id && Math.hypot(q.x - me.x, q.z - me.z) < 24) pins.hold(`g${q.id}`, 'tag', q.x, w.groundY(q.x, q.z) + 1.5, q.z, '두고 온 가방')
     pins.end(dt)
   }

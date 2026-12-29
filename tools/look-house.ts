@@ -111,5 +111,5 @@ prop('furnace', 13.5, 60, 0, 'stone')
 prop('lamp', 5.5, 61.5, 0, 'oak')
 prop('chair', 1.5, 61, 1, 'oak')
 for (let i = 0; i < 6; i++) { rich(); me.x = -8 + i * 2; me.z = 64; w.place(me, 'fence', -7 + i * 2, 64.05, 0, i % 2 ? 'oak' : 'birch') }
-markFloors(w.floors.keys())
+markFloors(w.bare())
 void PIECES

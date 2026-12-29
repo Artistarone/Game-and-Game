@@ -2,9 +2,10 @@
 
 import * as THREE from 'three'
 import { item, type ItemId, type PieceId, type Stack } from '../sim/data.ts'
-import type { Look } from '../sim/world.ts'
+import type { Look, Player } from '../sim/world.ts'
 import { Geo } from './geo.ts'
-import { pieceGeo } from './houses.ts'
+import { crop } from './goods.ts'
+import { copy, pieceGeo } from './houses.ts'
 import { PersonView, type Doing } from './person.ts'
 import { lambert, stylize } from './style.ts'
 import { iconGeo, iconTurn } from './things.ts'
@@ -80,16 +81,44 @@ export class Icons {
     const plain: Partial<Record<ItemId, ItemId[]>> = {
       axe: ['stone', 'oak', 'fiber'], pick: ['stone', 'oak', 'fiber'], spear: ['stone', 'oak', 'fiber'], sword: ['iron', 'oak', 'fiber'], twin: ['crystal', 'oak', 'fiber'], bow: ['oak', 'flint', 'fiber'], staff: ['crystal', 'oak', 'fiber'], hammer: ['stone', 'oak', 'fiber'],
       torch: ['oak', 'fiber'], skewer: ['meat', 'mushroom'], leather: ['hideDeer', 'fiber'], hood: ['hideDeer', 'fiber'], pack: ['hideDeer', 'fiber'], cape: ['hideWolf', 'fiber'], fur: ['hideWolf', 'bone', 'fiber'], skull: ['hideWolf', 'bone', 'fiber'],
-      plate: ['iron', 'hideDeer', 'fiber'], helm: ['iron', 'hideDeer', 'fiber'], grass: ['fiber'], hat: ['fiber'],
+      rod: ['birch', 'fiber'], stew: ['meat', 'mushroom', 'pumpkin'], plate: ['iron', 'hideDeer', 'fiber'], helm: ['iron', 'hideDeer', 'fiber'], grass: ['fiber'], hat: ['fiber'],
     }
     return this.item({ id, make: plain[id] && { parts: plain[id]!, q: 1, by: '' } })
   }
+  /** Head and shoulders of somebody, dressed as they are right now. */
+  face(p: Pick<Player, 'id' | 'look' | 'gear'>): string {
+    const key = `@${p.id}${(['head', 'body', 'back'] as const).map((g) => (p.gear[g] ? p.gear[g].id + (p.gear[g].make?.parts.join('') ?? '') + (p.gear[g].make?.dye ?? '') : '-')).join()}`
+    const had = this.done.get(key)
+    if (had) return had
+    const v = new PersonView({ ...p.look })
+    v.settle({ x: 0, y: 0, z: 0, dir: 0.42, speed: 0, act: { k: 'idle' }, gear: { ...p.gear, hand: null, pack: null }, dead: 0, wet: 0, hurt: 0 })
+    const scene = new THREE.Scene()
+    light(scene, 3)
+    scene.add(v.group)
+    const cam = new THREE.PerspectiveCamera(17, FACE[0] / FACE[1], 0.1, 20)
+    cam.position.set(0, 1.74, 3.1)
+    cam.lookAt(0, 1.55, 0)
+    this.gl.setSize(FACE[0], FACE[1], false)
+    this.gl.render(scene, cam)
+    const url = this.gl.domElement.toDataURL('image/webp', 0.92)
+    this.gl.setSize(SIZE, SIZE, false)
+    v.dispose()
+    this.done.set(key, url)
+    return url
+  }
   piece(p: PieceId, m: ItemId): string {
     const turn: [number, number, number] = p === 'floor' || p === 'rug' ? [0.75, 0.7, 0] : [0.4, 0.62, 0]
-    return this.take(`:${p}${m}`, () => pieceGeo(p, m), turn, 1.08)
+    return this.take(`:${p}${m}`, () => {
+      const g = pieceGeo(p, m)
+      // A field without anything in it is only mud.
+      if (p === 'plot') copy(g, crop('barley', 4))
+      return g
+    }, turn, 1.08)
   }
 }
 
+/** Pixels of a face, as wide and as high. */
+const FACE = [232, 272]
 /** The figure in the bag window. */
 export class Portrait {
   private readonly gl: THREE.WebGLRenderer

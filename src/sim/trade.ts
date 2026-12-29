@@ -116,6 +116,25 @@ export function stow(q: Player, s: Stack) {
     s = { ...s, n: s.n - k }
   }
 }
+/** What is asked for so many of a thing on a stall that nobody stands behind. */
+export const tagged = (s: Stack, n = s.n): number => Math.max(1, Math.ceil(worth(s) * n * 1.25))
+/** Takes something off a stall and leaves the shells for it. */
+export function buy(w: World, p: Player, box: Bag, i: number, n = 1): string | null {
+  const s = box[i]
+  if (!s || s.id === 'coin') return null
+  const k = Math.min(n, s.n)
+  const price = tagged(s, k)
+  if (w.count(p, 'coin') < price) return `조개돈이 모자랍니다. ${price}개가 듭니다`
+  if (!room(p.bag, 0, [{ ...s, n: k }])) return '가방에 자리가 없습니다'
+  w.take(p, 'coin', price)
+  w.give(p, lift(box, [i, k])!)
+  const till = box.find((c) => c?.id === 'coin')
+  const free = box.indexOf(null)
+  if (till) till.n += price
+  else if (free >= 0) box[free] = { id: 'coin', n: price }
+  w.gain(p, 'trade', Math.min(1.5, price / 30))
+  return null
+}
 /** The best things in a bag, the dearest first. */
 export const dearest = (bag: Bag, n: number): number[] =>
   bag.map((s, i) => [s ? worth(s) * s.n : 0, i]).filter(([v]) => v > 0).sort((a, b) => b[0] - a[0]).slice(0, n).map(([, i]) => i)
