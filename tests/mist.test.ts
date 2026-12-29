@@ -129,6 +129,13 @@ test('one goes through, with whoever belongs to one, and back again by the way h
   assert.equal(first.n, order(w)[0])
   run(w, 2)
   assert.ok(Math.hypot(first.x - p.x, first.z - p.z) < 3, 'one is not taken back at once')
+  // Whoever comes after is put beside the first, not into them.
+  const q = w.addPlayer('you', '하늘', look)
+  q.act = { k: 'idle' }
+  Object.assign(q, { x: d.x, z: d.z })
+  run(w, 0.1)
+  assert.equal(w.terrain.over(q.x, q.z)?.id, 'mist')
+  assert.ok(Math.hypot(q.x - p.x, q.z - p.z) > 1 && w.stands(q.x, q.z) && !w.blocked(q.x, q.z))
   // Through the one that smells of home.
   const back = door(w, order(w)[3])!
   Object.assign(p, { x: back.x + Math.sin(back.r) * 3, z: back.z + Math.cos(back.r) * 3 })

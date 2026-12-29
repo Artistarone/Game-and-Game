@@ -444,7 +444,7 @@ export function tickPirates(w: World, dt: number) {
     const dir = b?.dir ?? prey.dir
     const v = b?.v ?? 0
     // They keep their distance until there is something to throw, and give way to a bow that comes towards them.
-    const gap = (b?.kind === 'sail' ? 8.5 : 6) + (w.parley?.who === prey.id && w.now >= w.parley.until ? 0 : 5) + (Math.abs(off) < 1.2 && pd > 14 ? 12 : 0)
+    const gap = (b?.kind === 'sail' ? 8.5 : 6) + (w.parley?.who === prey.id && w.now >= w.parley.until ? 0 : 5) + (v > 2 && Math.abs(off) < 1.2 && pd > 14 ? 12 : 0)
     const [x, z] = [prey.x + Math.cos(dir) * side * gap + Math.sin(dir) * v * 1.6, prey.z - Math.sin(dir) * side * gap + Math.cos(dir) * v * 1.6]
     cap.path = Math.hypot(x - ship.x, z - ship.z) < 3 ? null : w.route('boat', ship.x, ship.z, x, z, 3, 7000)
     if (pd > 30 && !ship.rush && w.rng() < 0.1) ship.rush = 5

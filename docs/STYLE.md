@@ -12,6 +12,7 @@
 - **절벽**은 크고 각진 기둥입니다. 윗면은 따뜻하고 옆면은 보랏빛입니다.
 - **나무**는 큰 잎을 겹겹이 얹고, **집**은 두꺼운 나무와 갈색 널지붕, 보랏빛 회색 돌입니다.
 - **물**은 남보라에 연보라 거품, **모래**는 복숭앗빛 주황입니다.
+- **안개 섬**은 땅과 그늘이 보라이고, 그 위에서 빛나는 것(풀, 버섯, 수정)만 하늘색입니다. 붉은 잎과 노란 은행나무는 멀리서 길을 알려 주는 표시라 드물게 둡니다.
 - **빛**은 따뜻하고 그림자는 보라입니다. 검은 그림자는 쓰지 않습니다.
 - **창**은 양피지와 나무와 놋쇠, 단추는 둥글고 어둡습니다.
 
@@ -29,6 +30,7 @@
 | 울타리 나무 | `#6f6339` | |
 | 널지붕 | `#754d32` | `#3a3028` |
 | 야자 | 잎 `#c6a145`, 줄기 `#e19468` | 잎 `#8d8539` |
+| 안개 섬의 땅 | 낮 `#693ec5`, `#8455b9` | 밤 `#392da3`, `#240e95` |
 
 화면에서 잰 색입니다. 코드의 색은 빛을 받기 전 색이라 이보다 연합니다.
 
@@ -45,12 +47,17 @@
 | 기술의 빛과 바닥 예고 | `src/client/bang.ts`, `fx.ts` |
 | 나무, 풀, 바위 | `src/client/flora.ts`, `nodes.ts`, `decor.ts` |
 | 땅과 물 색 | `src/client/ground.ts` |
-| 붉은 섬, 눈 섬, 항구의 풀과 바위 | `src/client/scenery.ts`, `decor.ts` |
+| 붉은 섬, 눈 섬, 항구의 풀과 바위 | `src/client/scenery.ts`, `decor-abroad.ts` |
+| 안개 섬의 나무, 그루터기, 수정, 빛나는 풀 | `src/client/glades.ts`, `decor-mist.ts` |
+| 등걸아비, 여우, 해뿔, 달토끼 | `src/client/shades.ts` |
+| 안개문 | `src/client/gates.ts` |
+| 섬마다의 땅 색 | `src/client/soils.ts` |
 | 배, 돛, 뱃머리 | `src/client/hulls.ts`, 물에 뜬 모습은 `boats.ts` |
 | 섬고래 | `src/client/whale.ts` |
 | 비, 눈보라, 모래바람, 번개 | `src/client/weather.ts` |
 | 지도와 해도 | `src/client/map.ts` |
 | 재료 그림 | `src/client/wares.ts` |
+| 기술 단추의 그림 | `src/client/glyphs.ts` |
 | 시간마다의 빛 | `src/client/stage.ts`의 표 |
 | 집과 살림 | `src/client/houses.ts` |
 | 밭과 작물, 좌판, 팻말, 물고기 | `src/client/goods.ts` |
@@ -70,7 +77,7 @@ node tools/shot.mjs tools/look.ts out '[{"name":"beach","x":2,"z":82,"dist":15,"
 node tools/shot.mjs tools/look-cast.ts out '…'    # 사람과 짐승
 node tools/shot.mjs tools/look-house.ts out '…'   # 집
 node tools/shot.mjs tools/look-icons.ts out '[{"name":"all"}]'
-node tools/shot.mjs tools/look.ts out '[{"name":"gate","land":"red","x":-62,"z":-4,"dist":30,"hour":10}]'   # 다른 섬
+node tools/shot.mjs tools/look.ts out '[{"name":"gate","land":"red","x":-62,"z":-4,"dist":30,"hour":10}]'   # 다른 섬. red, snow, port, mist
 ```
 
 무엇을 넣을 수 있는지는 각 파일의 첫머리와 `look` 함수에 있습니다.

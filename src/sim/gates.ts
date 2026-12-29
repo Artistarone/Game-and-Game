@@ -159,6 +159,9 @@ function cross(w: World, p: Player, from: Door) {
     if (w.stands(x, z) && !w.blocked(x, z)) spots.push([x, z])
   }
   if (!spots.length) spots.push([to.x, to.z])
+  // Not into the arms of whoever still stands there.
+  const taken = ([x, z]: [number, number]) => Number(w.players.some((q) => q !== p && !q.dead && !mates.includes(q) && Math.hypot(q.x - x, q.z - z) < 1))
+  spots.sort((a, b) => taken(a) - taken(b))
   const put = (q: Player | Animal, i: number) => {
     const [x, z] = spots[Math.min(i, spots.length - 1)]
     Object.assign(q, { x, z, dir: to.r, speed: 0 })
