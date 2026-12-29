@@ -632,8 +632,8 @@ export class PersonView {
     a.head = [-0.06 - q * 0.2, Math.sin(this.clock * 0.37) * 0.22 * (1 - q) * Math.max(0, Math.sin(this.clock * 0.21)), 0]
     for (const s of ['L', 'R'] as const) {
       const k = s === 'L' ? 1 : -1
-      a[`leg${s}`] = [-0.98 - q * 0.1, 0.3 * k, 0.74 * k]
-      a[`shin${s}`] = [1.12 + q * 0.12, 0, -0.56 * k]
+      a[`leg${s}`] = [-0.98 - q * 0.1 - seat.spread * 0.5, 0.3 * k, (0.74 + seat.spread) * k]
+      a[`shin${s}`] = [1.12 + q * 0.12 + seat.spread * 0.4, 0, -0.56 * k]
       a[`foot${s}`] = [-0.24, 0, 0.1 * k]
     }
     a.armL = [-0.62 - q * 0.12, 0, 0.16 + this.bulk * 0.6]

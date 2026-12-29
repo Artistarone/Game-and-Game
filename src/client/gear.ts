@@ -577,7 +577,7 @@ export function horn(g: Geo, pts: V3[], r: number, c0: THREE.Color, c1: THREE.Co
   g.loft(p.map((q, i) => {
     const t = i / n
     return { p: q, r: r * (1 - t) ** 0.72 * (i % 2 ? 0.93 : 1.05) + 0.001, c: mix(c0, c1, t * 1.1 - 0.05 + (i % 2) * 0.06) }
-  }), sides, c0, { along: true, flat: true })
+  }), sides, c0, { along: true, flat: true, carry: true })
 }
 
 /** A great skull worn over the brow, with the horns still on it. */

@@ -4,25 +4,14 @@ import * as THREE from 'three'
 import { lerp, mulberry, smoothstep } from '../sim/rng.ts'
 import type { Species } from '../sim/data.ts'
 import { clump, green } from './flora.ts'
-import { crest, horn } from './gear.ts'
+import { horn } from './gear.ts'
+import { ABROAD_FRAMES, buildMammoth, buildRunner, buildScorpion, buildSeal, buildShark } from './herds.ts'
+import { TACK, cloth, saddle, strapRing } from './tack.ts'
+import { buildGiant, buildWorm } from './titans.ts'
 import { buildGolem, buildSprite } from './stones.ts'
-import { C, Geo, brushed, curve, mix, ramp, tufts, type Paint, type V3 } from './geo.ts'
+import { C, brushed, curve, mix, ramp, tufts, type Geo, type V3 } from './geo.ts'
+import { LEGS, Skin, eye, facePair, leg, on, ridge, ruff, trunk, type Bone, type Frame } from './skin.ts'
 
-/** Four-legged frame. Everything faces +z. */
-export interface Frame {
-  /** Height of the spine, half length between hips and shoulders. */
-  h: number
-  half: number
-  /** Leg: distance from the middle, knee height, foot height. */
-  wide: number
-  knee: number
-  foot: number
-  neck: V3
-  head: V3
-  tail: V3
-  /** Joints that are not where a four-legged animal has them. */
-  at?: Partial<Record<Bone, V3>>
-}
 export const FRAMES: Record<Species | 'keeper', Frame> = {
   rabbit: { h: 0.19, half: 0.11, wide: 0.066, knee: 0.09, foot: 0.022, neck: [0, 0.25, 0.14], head: [0, 0.33, 0.19], tail: [0, 0.23, -0.2] },
   deer: { h: 1.04, half: 0.42, wide: 0.125, knee: 0.53, foot: 0.09, neck: [0, 1.2, 0.48], head: [0, 1.64, 0.7], tail: [0, 1.19, -0.56] },
@@ -38,111 +27,15 @@ export const FRAMES: Record<Species | 'keeper', Frame> = {
     h: 0.42, half: 0, wide: 0.15, knee: 0.18, foot: 0.05, neck: [0, 0.62, 0.02], head: [0, 0.64, 0.04], tail: [0, 0.5, -0.2],
     at: { fl: [0.33, 0.6, 0.02], flk: [0.41, 0.42, 0.05], fr: [-0.33, 0.6, 0.02], frk: [-0.41, 0.42, 0.05], bl: [0.14, 0.32, 0], blk: [0.16, 0.18, 0.02], br: [-0.14, 0.32, 0], brk: [-0.16, 0.18, 0.02] },
   },
+  ...ABROAD_FRAMES,
+  frostwolf: { h: 0.74, half: 0.43, wide: 0.14, knee: 0.38, foot: 0.075, neck: [0, 0.88, 0.5], head: [0, 1.05, 0.76], tail: [0, 0.82, -0.58] },
   keeper: { h: 1.35, half: 1.15, wide: 0.92, knee: 0.7, foot: 0.12, neck: [0, 1.35, 1.55], head: [0, 1.6, 2.35], tail: [0, 1.1, -1.75] },
 }
-export const NAMES = ['body', 'neck', 'head', 'tail', 'fl', 'flk', 'fr', 'frk', 'bl', 'blk', 'br', 'brk'] as const
-export type Bone = (typeof NAMES)[number]
-const I = Object.fromEntries(NAMES.map((n, i) => [n, i])) as Record<Bone, number>
-type LegName = 'fl' | 'fr' | 'bl' | 'br'
-const LEGS: LegName[] = ['fl', 'fr', 'bl', 'br']
-
-export class Skin {
-  readonly g = new Geo()
-  readonly si: number[] = []
-  readonly sw: number[] = []
-  part(w: (x: number, y: number, z: number) => [Bone, Bone, number], f: (g: Geo) => void, deg = 34) {
-    const from = this.g.pos.length / 3
-    f(this.g)
-    if (deg > 0) this.g.crease(deg, from)
-    for (let i = from; i < this.g.pos.length / 3; i++) {
-      const [a, b, k] = w(this.g.pos[i * 3], this.g.pos[i * 3 + 1], this.g.pos[i * 3 + 2])
-      this.si.push(I[a], I[b], 0, 0)
-      this.sw.push(1 - k, k, 0, 0)
-    }
-    return this
-  }
-  build() {
-    const g = this.g.build()
-    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(this.si, 4))
-    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(this.sw, 4))
-    return g
-  }
-}
-const on = (b: Bone) => (): [Bone, Bone, number] => [b, b, 0]
-
-// Outline of a trunk seen from the front, from the spine down one side.
-const RIB: [number, number][] = [[0, 1], [0.48, 0.88], [0.9, 0.46], [1, -0.06], [0.82, -0.6], [0.36, -0.96]]
-/** A ring of ten corners around the body at z. */
-const rib = ([z, y, rx, ry]: number[], tilt = 0): V3[] => {
-  const half = RIB.map(([a, b]) => [a * rx, y + b * ry, z - b * ry * tilt] as V3)
-  return [...half, ...half.slice().reverse().map(([a, b, c]) => [-a, b, c] as V3).slice(0, -1)]
-}
-/** Trunk, neck or muzzle from rows of [z, y, half width, half height]. `coat` picks a colour by row and corner. */
-function trunk(g: Geo, rows: number[][], coat: (i: number, k: number) => THREE.Color, o: { tilt?: number; k?: number; cap?: [boolean, boolean] } = {}) {
-  const k = o.k ?? 0.22
-  const n = RIB.length * 2 - 1
-  g.grid(rows.map((r) => rib(r, o.tilt ?? 0)), (i: number, c: number) => {
-    const side = c < RIB.length - 1 ? c : c >= RIB.length ? n - 1 - c : RIB.length - 1
-    const base = coat(i, side)
-    return (_x: number, _y: number, _z: number, _nx: number, ny: number, nz: number) => ramp(base, 0.5 + ny * k + nz * 0.05)
-  }, { loop: true, cells: true, cap: o.cap ?? [true, true] })
-}
-
-/** A leg in rows of [height, forward, half width, half depth, outward, peak], coloured per row, with a hoof or a paw. A peak draws the row up in front, so that a sock ends in a point. */
-function leg(s: Skin, F: Frame, name: LegName, rows: number[][], tone: (i: number) => THREE.Color, end: { hoof?: THREE.Color; paw?: THREE.Color; size: number }) {
-  const k = name[1] === 'l' ? 1 : -1
-  const z0 = name[0] === 'f' ? F.half : -F.half
-  s.part((_x, y) => [name, `${name}k` as Bone, smoothstep(F.knee + F.h * 0.07, F.knee - F.h * 0.07, y)], (g) => {
-    const ring = ([y, z, rx, rz, ox = 0, vee = 0]: number[]): V3[] => ([[0, 1], [0.76, 0.72], [1, -0.05], [0.7, -0.78], [0, -1], [-0.7, -0.78], [-1, -0.05], [-0.76, 0.72]] as [number, number][]).map(([a, c]) => [k * (F.wide + ox) + a * rx, y + vee * (c > 0.9 ? 1 : c < -0.9 ? 0.7 : c > 0.5 ? 0.1 : -0.35), z0 + z + c * rz])
-    g.grid(rows.map(ring), (i: number) => brushed(tone(i), { k: 0.24 }), { loop: true, cells: true, cap: [true, true] })
-    const x = k * F.wide
-    const q = end.size
-    const zf = z0 + rows[rows.length - 1][1]
-    if (end.hoof) {
-      for (const h of [-1, 1]) g.hull([[x + h * 0.06 * q, F.foot * 0.95, zf - 0.5 * q], [x + h * 0.52 * q, F.foot * 0.92, zf - 0.42 * q], [x + h * 0.05 * q, F.foot * 0.95, zf + 0.52 * q], [x + h * 0.46 * q, F.foot * 0.9, zf + 0.46 * q], [x + h * 0.05 * q, 0, zf - 0.6 * q], [x + h * 0.68 * q, 0, zf - 0.5 * q], [x + h * 0.05 * q, 0, zf + 1.05 * q], [x + h * 0.5 * q, 0, zf + 0.86 * q]], brushed(end.hoof, { k: 0.3 }))
-    } else if (end.paw) {
-      g.hull([[x - 0.75 * q, F.foot * 1.1, zf - 0.4 * q], [x + 0.75 * q, F.foot * 1.1, zf - 0.4 * q], [x - 0.95 * q, 0, zf - 0.7 * q], [x + 0.95 * q, 0, zf - 0.7 * q], [x - 0.85 * q, F.foot * 0.7, zf + 0.8 * q], [x + 0.85 * q, F.foot * 0.7, zf + 0.8 * q], [x - 0.95 * q, 0, zf + 0.9 * q], [x + 0.95 * q, 0, zf + 0.9 * q]], brushed(end.paw, { k: 0.3 }))
-      for (const h of [-1, 0, 1]) {
-        g.hull([[x + (h - 0.28) * 0.64 * q, 0, zf + 0.7 * q], [x + (h + 0.28) * 0.64 * q, 0, zf + 0.7 * q], [x + (h - 0.26) * 0.64 * q, F.foot * 0.62, zf + 0.7 * q], [x + (h + 0.26) * 0.64 * q, F.foot * 0.62, zf + 0.7 * q], [x + (h - 0.2) * 0.66 * q, 0, zf + (h ? 1.5 : 1.66) * q], [x + (h + 0.2) * 0.66 * q, 0, zf + (h ? 1.5 : 1.66) * q], [x + h * 0.66 * q, F.foot * 0.42, zf + (h ? 1.44 : 1.6) * q]], brushed(end.paw, { k: 0.3 }))
-        g.strand([[x + h * 0.66 * q, F.foot * 0.24, zf + (h ? 1.44 : 1.6) * q], [x + h * 0.68 * q, F.foot * 0.2, zf + (h ? 1.7 : 1.86) * q], [x + h * 0.68 * q, 0.004, zf + (h ? 1.95 : 2.1) * q]], 0.13 * q, C(0xd8ccc0), C(0x6d6068), { flat: 0.9, n: 2, root: 1 })
-      }
-    }
-  }, 36)
-}
-/** Points of fur lying backwards along the spine. */
-const ridge = (g: Geo, list: [number, number, number, number][], c: THREE.Color, tip: THREE.Color, seed: number, up = 0.55) => {
-  const rng = mulberry(seed)
-  for (const [x, y, z, L] of list) {
-    const l = L * (0.85 + rng() * 0.3)
-    g.strand([[x, y - 0.03, z + 0.03], [x * 1.15, y + l * up * 0.7, z - l * 0.35], [x * 1.25 + (rng() - 0.5) * 0.02, y + l * up, z - l]], L * 0.27, ramp(c, 0.34 + rng() * 0.2), mix(c, tip, 0.2 + rng() * 0.4), { flat: 0.5, n: 3, up: [x * 4, 1, 0], root: 0.95 })
-  }
-}
-/** Tufts hanging around a ring on the neck or chest: centre, radii, how far down and back they lie. */
-function ruff(g: Geo, cen: V3, rx: number, ry: number, lean: number, n: number, L: number, w: number, c: THREE.Color, tip: THREE.Color, seed: number, arc: [number, number] = [0, 1], down = 0.5) {
-  tufts(g, (t) => {
-    const a = lerp(arc[0], arc[1], t) * Math.PI * 2
-    const [s, u] = [Math.sin(a), Math.cos(a)]
-    return { p: [cen[0] + s * rx, cen[1] + u * ry, cen[2] - u * ry * lean], out: [s * 0.9, u * 0.9, 0.12], down: [s * 0.28, u * 0.25 - down, -0.78] }
-  }, n, L, w, c, tip, seed, 0.62)
-}
-const facePair = (g: Geo, pts: V3[], paint: Paint, from: V3) => {
-  for (const k of [1, -1]) g.face(pts.map(([x, y, z]) => [x * k, y, z] as V3), paint, [from[0] * k, from[1], from[2]])
-}
-/** A slanted eye: dark rim, colour, slit or round pupil, one light. */
-function eye(g: Geo, p: V3, w: number, h: number, slant: number, iris: THREE.Color, glow: number, turn: number) {
-  for (const k of [1, -1]) g.move(p[0] * k, p[1], p[2], () => {
-    const q = (x: number, y: number, z = 0): V3 => [x * w, y * h + x * slant * w, z]
-    g.face([q(-1.25, 0.05), q(-0.3, 1.35), q(0.8, 1.0), q(1.35, 0.2), q(0.4, -1.15), q(-0.6, -1.0)], C(0x1d1420), [0, 0, -1])
-    g.finish(0, glow, () => g.face([q(-0.85, 0.02, 0.0016), q(-0.2, 0.72, 0.0016), q(0.7, 0.5, 0.0016), q(0.9, 0.12, 0.0016), q(0.25, -0.75, 0.0016), q(-0.45, -0.62, 0.0016)], iris, [0, 0, -1]))
-    g.face([q(-0.02, 0.68, 0.003), q(0.28, 0.55, 0.003), q(0.3, -0.5, 0.003), q(0.04, -0.62, 0.003)], C(0x140d14), [0, 0, -1])
-    g.face([q(-0.34, 0.5, 0.0042), q(-0.08, 0.62, 0.0042), q(-0.08, 0.2, 0.0042), q(-0.34, 0.16, 0.0042)], C(0xffffff), [0, 0, -1])
-  }, k * turn, 0, 0, [k, 1, 1])
-}
-
 const RABBIT = { a: C(0x9c6a48), b: C(0x6f4534), w: C(0xf0e0cc) }
 const DEER = { a: C(0xb0683a), b: C(0x7c412c), w: C(0xf2e2cc) }
 const BOAR = { a: C(0x5b3f3c), b: C(0x35252c), w: C(0x9a6a4e) }
 const WOLF = { a: C(0x5d566c), b: C(0x322c40), w: C(0xb8aab0) }
+const FROST = { a: C(0xaebce6), b: C(0x6473b4), w: C(0xf3f6ff) }
 const BEAR = { a: C(0x70452f), b: C(0x3d2627), w: C(0xc29263) }
 const MOOSE = { a: C(0x3b323f), b: C(0x241d2a), w: C(0xe6d9d2) }
 
@@ -285,77 +178,17 @@ export const BUILD: Record<Species, (tack?: boolean) => THREE.BufferGeometry> = 
     return s.build()
   },
 
-  wolf() {
-    const s = new Skin()
-    const F = FRAMES.wolf
-    const { a, b, w } = WOLF
-    s.part((_x, _y, z) => ['body', 'neck', smoothstep(0.36, 0.56, z) * 0.55], (g) => {
-      trunk(g, [[-0.66, 0.8, 0.055, 0.075], [-0.6, 0.79, 0.135, 0.16], [-0.44, 0.78, 0.17, 0.2], [-0.18, 0.78, 0.15, 0.175], [0.1, 0.77, 0.19, 0.24], [0.36, 0.8, 0.21, 0.285], [0.54, 0.86, 0.175, 0.245], [0.64, 0.92, 0.12, 0.17]], (_i, k) => (k <= 1 ? b : k >= 4 ? w : a))
-      const list: [number, number, number, number][] = []
-      const top = (z: number) => (z > 0.36 ? 1.08 + (z - 0.36) * 0.1 : z > -0.18 ? 0.955 + (z + 0.18) * 0.23 : 0.955 + (-0.18 - z) * 0.06)
-      for (let i = 0; i < 11; i++) {
-        const z = 0.56 - i * 0.108
-        const L = z > 0.1 ? 0.27 : z > -0.3 ? 0.19 : 0.16
-        list.push([0, top(z), z, L], [0.06, top(z - 0.05) - 0.025, z - 0.05, L * 0.9], [-0.06, top(z - 0.05) - 0.025, z - 0.05, L * 0.9])
-      }
-      ridge(g, list, b, a, 3, 0.52)
-      for (const k of [1, -1]) {
-        // Shoulder, elbow, flank and thigh.
-        tufts(g, (t) => ({ p: [k * 0.195, 0.93 - t * 0.12, 0.42 - t * 0.5], out: [k, 0.3, 0], down: [k * 0.05, -0.42, -0.86] }), 8, 0.2, 0.048, a, b, 11 + k, 0.45)
-        tufts(g, (t) => ({ p: [k * 0.17, 0.62 + t * 0.03, 0.28 - t * 0.66], out: [k * 0.8, -0.3, 0], down: [k * 0.05, -0.55, -0.72] }), 8, 0.15, 0.042, a, w, 21 + k, 0.4)
-      }
-      ruff(g, [0, 0.82, 0.6], 0.12, 0.2, 0.4, 9, 0.24, 0.05, w, a, 9, [0.3, 0.7], 1.0)
-    })
-    s.part((_x, y, z) => ['neck', 'head', smoothstep(0.66, 0.78, z) * smoothstep(0.92, 1.02, y) * 0.55], (g) => {
-      trunk(g, [[0.46, 0.9, 0.17, 0.215], [0.6, 0.98, 0.15, 0.185], [0.74, 1.05, 0.12, 0.14]], (_i, k) => (k <= 1 ? b : k >= 4 ? w : a), { tilt: 0.35 })
-      // The mane, in three rings.
-      ruff(g, [0, 0.92, 0.5], 0.175, 0.215, 0.3, 17, 0.27, 0.056, a, b, 5, [0, 1], 0.24)
-      ruff(g, [0, 0.99, 0.62], 0.15, 0.18, 0.3, 15, 0.24, 0.052, b, a, 6, [0, 1], 0.2)
-      ruff(g, [0, 1.03, 0.73], 0.122, 0.142, 0.2, 13, 0.2, 0.046, a, w, 7, [0, 1], 0.24)
-    })
-    s.part(on('head'), (g) => {
-      trunk(g, [[0.7, 1.07, 0.09, 0.09], [0.76, 1.095, 0.13, 0.125], [0.87, 1.075, 0.118, 0.112], [0.95, 1.035, 0.07, 0.076], [1.08, 1.005, 0.054, 0.053], [1.17, 0.998, 0.042, 0.042]], (i, k) => (i >= 3 ? (k <= 1 ? a : w) : k <= 1 ? b : k >= 3 ? w : a))
-      // Lower jaw, a little open.
-      trunk(g, [[0.8, 0.985, 0.068, 0.038], [0.96, 0.95, 0.046, 0.026], [1.1, 0.925, 0.034, 0.02], [1.135, 0.924, 0.02, 0.014]], (_i, k) => (k <= 1 ? C(0x8a3338) : w))
-      g.hull([[-0.026, 1.03, 1.16], [0.026, 1.03, 1.16], [-0.018, 0.996, 1.185], [0.018, 0.996, 1.185], [0, 1.034, 1.194]], brushed(C(0x1f1822), { k: 0.35 }))
-      for (const k of [-1, 1]) {
-        g.strand([[k * 0.034, 0.975, 1.135], [k * 0.035, 0.945, 1.142], [k * 0.032, 0.905, 1.134]], 0.0115, C(0xfff6e4), C(0xffffff), { flat: 0.9, n: 2, up: [0, 0, 1], root: 1 })
-        g.strand([[k * 0.027, 0.938, 1.11], [k * 0.028, 0.96, 1.116], [k * 0.026, 0.985, 1.112]], 0.0085, C(0xfff6e4), C(0xffffff), { flat: 0.9, n: 2, up: [0, 0, 1], root: 1 })
-        for (let i = 0; i < 3; i++) g.strand([[k * (0.043 + i * 0.004), 0.972, 1.08 - i * 0.04], [k * (0.044 + i * 0.004), 0.96, 1.08 - i * 0.04], [k * (0.043 + i * 0.004), 0.944, 1.08 - i * 0.04]], 0.008, C(0xfff6e4), C(0xffffff), { flat: 0.9, n: 2, up: [0, 0, 1], root: 1 })
-        // Ears.
-        g.hull([[k * 0.03, 1.2, 0.77], [k * 0.112, 1.16, 0.76], [k * 0.065, 1.17, 0.715], [k * 0.07, 1.175, 0.81], [k * 0.125, 1.375, 0.735]], brushed(b, { k: 0.3 }))
-        g.face([[k * 0.05, 1.2, 0.812], [k * 0.098, 1.178, 0.8], [k * 0.12, 1.33, 0.752]], C(0x9a6a6c), [k * 0.08, 1.2, 0.3])
-        // Heavy brow over the eye.
-        g.hull([[k * 0.018, 1.155, 0.93], [k * 0.095, 1.17, 0.865], [k * 0.03, 1.118, 0.962], [k * 0.102, 1.136, 0.896], [k * 0.05, 1.18, 0.85]], brushed(b, { k: 0.3 }))
-      }
-      eye(g, [0.0785, 1.108, 0.932], 0.026, 0.0125, 0.42, C(0xffc02e), 0.9, 0.86)
-      for (const k of [1, -1]) tufts(g, (t) => ({ p: [k * (0.118 - t * 0.02), 1.06 - t * 0.09, 0.86 - t * 0.03], out: [k, 0.05, 0.1], down: [k * 0.35, -0.42, -0.8] }), 5, 0.15, 0.04, w, a, 41 + k, 0.7)
-    })
-    s.part(on('tail'), (g) => {
-      const spine = curve([[0, 0.86, -0.6], [0, 0.86, -0.76], [0, 0.72, -0.95], [0, 0.56, -1.08]], 8)
-      const rng = mulberry(8)
-      spine.slice(0, 7).forEach((p, i) => {
-        const L = 0.2 - i * 0.006
-        for (const [x, y] of [[0, 1], [0.8, 0.3], [-0.8, 0.3], [0.5, -0.8], [-0.5, -0.8]]) {
-          const q = 0.052 + Math.sin((i / 6) * Math.PI) * 0.03
-          g.strand([[p[0] + x * 0.01, p[1] + y * 0.01, p[2] + 0.03], [p[0] + x * q, p[1] + y * q - 0.045, p[2] - 0.08], [p[0] + x * q * 0.7, p[1] + y * q * 0.6 - 0.12, p[2] - L]], 0.042, ramp(i > 4 ? b : a, 0.34 + rng() * 0.24), i > 3 ? b : mix(a, b, 0.6), { flat: 0.5, n: 3, up: [x, y, 0.2], root: 0.8 })
-        }
-      })
-    })
-    for (const n of LEGS) {
-      const hind = n[0] === 'b'
-      leg(s, F, n, hind
-        ? [[0.92, -0.02, 0.05, 0.12, -0.02], [0.78, -0.02, 0.098, 0.175], [0.6, 0.03, 0.08, 0.13], [0.47, -0.04, 0.054, 0.078], [0.36, -0.115, 0.044, 0.058, 0, 0.06], [0.24, -0.07, 0.039, 0.044], [0.08, 0, 0.046, 0.05]]
-        : [[0.92, 0, 0.05, 0.12, -0.02], [0.72, 0.02, 0.085, 0.13], [0.52, 0, 0.066, 0.084], [0.37, 0.005, 0.05, 0.057, 0, 0.07], [0.24, 0, 0.042, 0.047], [0.08, 0.01, 0.048, 0.053]],
-      (i) => (i >= (hind ? 4 : 3) ? w : a), { paw: w, size: 0.066 })
-      const k = n[1] === 'l' ? 1 : -1
-      s.part(on(n), (g) => tufts(g, (t) => ({ p: [k * (F.wide + (t - 0.5) * 0.08), hind ? 0.56 - t * 0.06 : 0.6 - t * 0.05, (hind ? -F.half - 0.06 : F.half - 0.08)], out: [k * (t - 0.4), 0, -1], down: [0, -0.8, -0.55] }), 4, 0.15, 0.038, a, b, 50 + LEGS.indexOf(n), 0.6))
-    }
-    return s.build()
-  },
-
+  wolf: () => lupine(WOLF, C(0xffc02e)),
+  frostwolf: () => lupine(FROST, C(0x8fe6ff), true),
   golem: () => buildGolem(new Skin()),
   sprite: () => buildSprite(new Skin()),
+  runner: (tack = false) => buildRunner(new Skin(), tack),
+  scorpion: () => buildScorpion(new Skin()),
+  mammoth: (tack = false) => buildMammoth(new Skin(), tack),
+  seal: () => buildSeal(new Skin()),
+  shark: () => buildShark(new Skin()),
+  worm: () => buildWorm(new Skin()),
+  giant: () => buildGiant(new Skin()),
 
   bear() {
     const s = new Skin()
@@ -425,7 +258,10 @@ export const BUILD: Record<Species, (tack?: boolean) => THREE.BufferGeometry> = 
         list.push([0, top(z), z, 0.28], [0.1, top(z - 0.04) - 0.04, z - 0.05, 0.25], [-0.1, top(z - 0.04) - 0.04, z - 0.05, 0.25])
       }
       ridge(g, tack ? list.filter((q) => q[2] > 0.52) : list, b, tip, 2, 0.34)
-      if (tack) saddle(g)
+      if (tack) {
+        cloth(g)
+        saddle(g)
+      }
     })
     s.part((_x, _y, z) => ['neck', 'head', smoothstep(1.16, 1.42, z) * 0.6], (g) => {
       trunk(g, [[0.8, 1.98, 0.31, 0.45], [1.04, 2.07, 0.25, 0.36], [1.28, 2.13, 0.2, 0.27], [1.44, 2.16, 0.165, 0.21]], (_i, k) => (k <= 1 ? b : a), { tilt: 0.3, k: 0.26 })
@@ -459,6 +295,82 @@ export const BUILD: Record<Species, (tack?: boolean) => THREE.BufferGeometry> = 
     }
     return s.build()
   },
+}
+
+/** The wolf, in the coat of one island or the other. */
+function lupine({ a, b, w }: typeof WOLF, iris: THREE.Color, ice = false): THREE.BufferGeometry {
+  const s = new Skin()
+  const F = FRAMES.wolf
+  s.part((_x, _y, z) => ['body', 'neck', smoothstep(0.36, 0.56, z) * 0.55], (g) => {
+    trunk(g, [[-0.66, 0.8, 0.055, 0.075], [-0.6, 0.79, 0.135, 0.16], [-0.44, 0.78, 0.17, 0.2], [-0.18, 0.78, 0.15, 0.175], [0.1, 0.77, 0.19, 0.24], [0.36, 0.8, 0.21, 0.285], [0.54, 0.86, 0.175, 0.245], [0.64, 0.92, 0.12, 0.17]], (_i, k) => (k <= 1 ? b : k >= 4 ? w : a))
+    const list: [number, number, number, number][] = []
+    const top = (z: number) => (z > 0.36 ? 1.08 + (z - 0.36) * 0.1 : z > -0.18 ? 0.955 + (z + 0.18) * 0.23 : 0.955 + (-0.18 - z) * 0.06)
+    for (let i = 0; i < 11; i++) {
+      const z = 0.56 - i * 0.108
+      const L = z > 0.1 ? 0.27 : z > -0.3 ? 0.19 : 0.16
+      list.push([0, top(z), z, L], [0.06, top(z - 0.05) - 0.025, z - 0.05, L * 0.9], [-0.06, top(z - 0.05) - 0.025, z - 0.05, L * 0.9])
+    }
+    if (ice) {
+      // Frost has grown along its back.
+      g.finish(0.6, 0.22, () => list.forEach(([x, y, z, L], i) => {
+        const l = L * (i % 3 ? 0.72 : 1.05)
+        const r = L * 0.17
+        g.hull([[x * 1.1 - r, y - 0.05, z], [x * 1.1 + r, y - 0.05, z], [x * 1.1, y - 0.05, z + r], [x * 1.1, y - 0.05, z - r], [x * 1.7 - r * 0.7, y + l * 0.45, z - l * 0.3], [x * 1.7 + r * 0.7, y + l * 0.45, z - l * 0.3], [x * 1.7, y + l * 0.45, z - l * 0.3 + r * 0.7], [x * 2.1, y + l, z - l * 0.75]], (_x, yy, _z, nx, ny, nz) => mix(mix(C(0x4f7fe0), C(0xa8dcff), Math.min(1, Math.max(0, (yy - y) / l + 0.2))), C(0xf2fcff), Math.max(0, ny * 0.5 + nx * 0.35 + nz * 0.2)))
+      }))
+    } else ridge(g, list, b, a, 3, 0.52)
+    for (const k of [1, -1]) {
+      // Shoulder, elbow, flank and thigh.
+      tufts(g, (t) => ({ p: [k * 0.195, 0.93 - t * 0.12, 0.42 - t * 0.5], out: [k, 0.3, 0], down: [k * 0.05, -0.42, -0.86] }), 8, 0.2, 0.048, a, b, 11 + k, 0.45)
+      tufts(g, (t) => ({ p: [k * 0.17, 0.62 + t * 0.03, 0.28 - t * 0.66], out: [k * 0.8, -0.3, 0], down: [k * 0.05, -0.55, -0.72] }), 8, 0.15, 0.042, a, w, 21 + k, 0.4)
+    }
+    ruff(g, [0, 0.82, 0.6], 0.12, 0.2, 0.4, 9, 0.24, 0.05, w, a, 9, [0.3, 0.7], 1.0)
+  })
+  s.part((_x, y, z) => ['neck', 'head', smoothstep(0.66, 0.78, z) * smoothstep(0.92, 1.02, y) * 0.55], (g) => {
+    trunk(g, [[0.46, 0.9, 0.17, 0.215], [0.6, 0.98, 0.15, 0.185], [0.74, 1.05, 0.12, 0.14]], (_i, k) => (k <= 1 ? b : k >= 4 ? w : a), { tilt: 0.35 })
+    // The mane, in three rings.
+    ruff(g, [0, 0.92, 0.5], 0.175, 0.215, 0.3, 17, 0.27, 0.056, a, b, 5, [0, 1], 0.24)
+    ruff(g, [0, 0.99, 0.62], 0.15, 0.18, 0.3, 15, 0.24, 0.052, b, a, 6, [0, 1], 0.2)
+    ruff(g, [0, 1.03, 0.73], 0.122, 0.142, 0.2, 13, 0.2, 0.046, a, w, 7, [0, 1], 0.24)
+  })
+  s.part(on('head'), (g) => {
+    trunk(g, [[0.7, 1.07, 0.09, 0.09], [0.76, 1.095, 0.13, 0.125], [0.87, 1.075, 0.118, 0.112], [0.95, 1.035, 0.07, 0.076], [1.08, 1.005, 0.054, 0.053], [1.17, 0.998, 0.042, 0.042]], (i, k) => (i >= 3 ? (k <= 1 ? a : w) : k <= 1 ? b : k >= 3 ? w : a))
+    // Lower jaw, a little open.
+    trunk(g, [[0.8, 0.985, 0.068, 0.038], [0.96, 0.95, 0.046, 0.026], [1.1, 0.925, 0.034, 0.02], [1.135, 0.924, 0.02, 0.014]], (_i, k) => (k <= 1 ? C(0x8a3338) : w))
+    g.hull([[-0.026, 1.03, 1.16], [0.026, 1.03, 1.16], [-0.018, 0.996, 1.185], [0.018, 0.996, 1.185], [0, 1.034, 1.194]], brushed(C(0x1f1822), { k: 0.35 }))
+    for (const k of [-1, 1]) {
+      g.strand([[k * 0.034, 0.975, 1.135], [k * 0.035, 0.945, 1.142], [k * 0.032, 0.905, 1.134]], 0.0115, C(0xfff6e4), C(0xffffff), { flat: 0.9, n: 2, up: [0, 0, 1], root: 1 })
+      g.strand([[k * 0.027, 0.938, 1.11], [k * 0.028, 0.96, 1.116], [k * 0.026, 0.985, 1.112]], 0.0085, C(0xfff6e4), C(0xffffff), { flat: 0.9, n: 2, up: [0, 0, 1], root: 1 })
+      for (let i = 0; i < 3; i++) g.strand([[k * (0.043 + i * 0.004), 0.972, 1.08 - i * 0.04], [k * (0.044 + i * 0.004), 0.96, 1.08 - i * 0.04], [k * (0.043 + i * 0.004), 0.944, 1.08 - i * 0.04]], 0.008, C(0xfff6e4), C(0xffffff), { flat: 0.9, n: 2, up: [0, 0, 1], root: 1 })
+      // Ears.
+      g.hull([[k * 0.03, 1.2, 0.77], [k * 0.112, 1.16, 0.76], [k * 0.065, 1.17, 0.715], [k * 0.07, 1.175, 0.81], [k * 0.125, 1.375, 0.735]], brushed(b, { k: 0.3 }))
+      g.face([[k * 0.05, 1.2, 0.812], [k * 0.098, 1.178, 0.8], [k * 0.12, 1.33, 0.752]], C(0x9a6a6c), [k * 0.08, 1.2, 0.3])
+      // Heavy brow over the eye.
+      g.hull([[k * 0.018, 1.155, 0.93], [k * 0.095, 1.17, 0.865], [k * 0.03, 1.118, 0.962], [k * 0.102, 1.136, 0.896], [k * 0.05, 1.18, 0.85]], brushed(b, { k: 0.3 }))
+    }
+    eye(g, [0.0785, 1.108, 0.932], 0.026, 0.0125, 0.42, iris, 0.9, 0.86)
+    for (const k of [1, -1]) tufts(g, (t) => ({ p: [k * (0.118 - t * 0.02), 1.06 - t * 0.09, 0.86 - t * 0.03], out: [k, 0.05, 0.1], down: [k * 0.35, -0.42, -0.8] }), 5, 0.15, 0.04, w, a, 41 + k, 0.7)
+  })
+  s.part(on('tail'), (g) => {
+    const spine = curve([[0, 0.86, -0.6], [0, 0.86, -0.76], [0, 0.72, -0.95], [0, 0.56, -1.08]], 8)
+    const rng = mulberry(8)
+    spine.slice(0, 7).forEach((p, i) => {
+      const L = 0.2 - i * 0.006
+      for (const [x, y] of [[0, 1], [0.8, 0.3], [-0.8, 0.3], [0.5, -0.8], [-0.5, -0.8]]) {
+        const q = 0.052 + Math.sin((i / 6) * Math.PI) * 0.03
+        g.strand([[p[0] + x * 0.01, p[1] + y * 0.01, p[2] + 0.03], [p[0] + x * q, p[1] + y * q - 0.045, p[2] - 0.08], [p[0] + x * q * 0.7, p[1] + y * q * 0.6 - 0.12, p[2] - L]], 0.042, ramp(i > 4 ? b : a, 0.34 + rng() * 0.24), i > 3 ? b : mix(a, b, 0.6), { flat: 0.5, n: 3, up: [x, y, 0.2], root: 0.8 })
+      }
+    })
+  })
+  for (const n of LEGS) {
+    const hind = n[0] === 'b'
+    leg(s, F, n, hind
+      ? [[0.92, -0.02, 0.05, 0.12, -0.02], [0.78, -0.02, 0.098, 0.175], [0.6, 0.03, 0.08, 0.13], [0.47, -0.04, 0.054, 0.078], [0.36, -0.115, 0.044, 0.058, 0, 0.06], [0.24, -0.07, 0.039, 0.044], [0.08, 0, 0.046, 0.05]]
+      : [[0.92, 0, 0.05, 0.12, -0.02], [0.72, 0.02, 0.085, 0.13], [0.52, 0, 0.066, 0.084], [0.37, 0.005, 0.05, 0.057, 0, 0.07], [0.24, 0, 0.042, 0.047], [0.08, 0.01, 0.048, 0.053]],
+    (i) => (i >= (hind ? 4 : 3) ? w : a), { paw: w, size: 0.066 })
+    const k = n[1] === 'l' ? 1 : -1
+    s.part(on(n), (g) => tufts(g, (t) => ({ p: [k * (F.wide + (t - 0.5) * 0.08), hind ? 0.56 - t * 0.06 : 0.6 - t * 0.05, (hind ? -F.half - 0.06 : F.half - 0.08)], out: [k * (t - 0.4), 0, -1], down: [0, -0.8, -0.55] }), 4, 0.15, 0.038, a, b, 50 + LEGS.indexOf(n), 0.6))
+  }
+  return s.build()
 }
 
 /** A hollow palm of horn, thick points along its edge, and a small fork over the brow. */
@@ -506,15 +418,6 @@ function antler(g: Geo, k: number) {
 }
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v))
 
-const TACK = { strap: C(0x6d2f2a), cloth: C(0xa63428), edge: C(0xe8cf9c), metal: C(0xd9a24c) }
-function strapRing(g: Geo, z: number, y: number, rx: number, ry: number, tilt: number, w = 0.045) {
-  const ring = (dz: number, grow: number) => rib([z + dz, y, rx + grow, ry + grow], tilt)
-  g.grid([ring(-w, 0.004), ring(-w * 0.9, 0.02), ring(w * 0.9, 0.02), ring(w, 0.004)], brushed(TACK.strap, { k: 0.28 }), { loop: true })
-  g.finish(0.8, 0, () => {
-    const p = ring(0, 0.026)
-    for (const i of [1, 2, 3, 8, 9, 10]) g.move(p[i][0], p[i][1], p[i][2], () => g.hull([[-0.018, 0, 0], [0.018, 0, 0], [0, 0.018, 0], [0, -0.018, 0], [0, 0, 0.018], [0, 0, -0.018]], brushed(TACK.metal, { k: 0.3 })))
-  })
-}
 function bridle(g: Geo) {
   strapRing(g, 1.76, 2.045, 0.13, 0.146, -0.45, 0.036)
   strapRing(g, 1.44, 2.19, 0.186, 0.193, 0.1, 0.036)
@@ -522,29 +425,6 @@ function bridle(g: Geo) {
   g.finish(0.7, 0, () => g.hull([[0, 2.385, 1.52], [0.085, 2.34, 1.57], [-0.085, 2.34, 1.57], [0.06, 2.2, 1.76], [-0.06, 2.2, 1.76], [0, 2.12, 1.88], [0, 2.335, 1.64]], brushed(C(0x4a3f86), { k: 0.32 })))
   for (const k of [1, -1]) g.strand([[k * 0.14, 2.02, 1.78], [k * 0.3, 2.06, 1.36], [k * 0.33, 2.24, 0.84], [k * 0.1, 2.42, 0.4]], 0.018, TACK.strap, TACK.strap, { flat: 0.5, n: 7, up: [0, 1, 0], root: 1 })
 }
-function saddle(g: Geo) {
-  // Cloth over the back, with the island's mark, then the seat.
-  for (const k of [1, -1]) {
-    const at = (u: number, v: number, out = 0): V3 => {
-      const z = lerp(0.42, -0.56, u)
-      const a = v * 2.0
-      const r = 0.41 + 0.025 * Math.sin(u * 3)
-      return [k * (Math.sin(a) * (r + 0.02 + out) + (a > 1.4 ? (a - 1.4) * 0.05 : 0)), 1.76 + Math.cos(a) * (0.45 + out) - (a > 1.4 ? (a - 1.4) * 0.3 : 0), z]
-    }
-    g.plate((u, v) => at(u, v), [0, 1.7, 0], { nu: 5, nv: 6, main: brushed(TACK.cloth, { from: 1.2, to: 2.2, k: 0.24 }), rim: brushed(TACK.edge, { k: 0.24 }), ru: 0.08, rv: 0.07, sides: [true, true, false, true], lift: 0.004, thick: 0.012 })
-    crest(g, (x, y) => at(0.5 - x * k * 0.2, 0.7 - y * 0.16, 0.012), TACK.edge, [0, 1.7, 0])
-  }
-  const row = (z: number, y: number, rx: number, h: number): V3[] => [[-rx, y - h * 1.3, z], [-rx * 0.72, y, z], [0, y + h * 0.3, z], [rx * 0.72, y, z], [rx, y - h * 1.3, z]]
-  g.grid([row(0.34, 2.24, 0.1, 0.02), row(0.3, 2.4, 0.12, 0.09), row(0.2, 2.27, 0.19, 0.09), row(-0.06, 2.235, 0.23, 0.1), row(-0.3, 2.29, 0.21, 0.1), row(-0.38, 2.42, 0.17, 0.12), row(-0.43, 2.24, 0.14, 0.02)], brushed(TACK.strap, { k: 0.28 }), { mid: [0, 1.8, 0] })
-  for (const k of [1, -1]) {
-    g.plate((u, v) => [k * (0.33 + 0.13 * Math.sin(v * 2.2)), lerp(2.2, 1.62, v), lerp(0.1, -0.2, u) + v * 0.06], [0, 1.9, 0], { nu: 2, nv: 4, main: brushed(ramp(TACK.strap, 0.36), { k: 0.24 }), rim: brushed(TACK.strap, { k: 0.24 }), ru: 0.14, rv: 0.08, thick: 0.02 })
-    g.finish(0.8, 0, () => g.move(k * 0.52, 1.44, 0.04, () => g.grid([[[-0.035, 0.16, 0.02], [0.035, 0.16, 0.02]], [[-0.05, -0.04, 0.11], [0.05, -0.04, 0.11]], [[-0.05, -0.07, 0.0], [0.05, -0.07, 0.0]], [[-0.05, -0.04, -0.11], [0.05, -0.04, -0.11]], [[-0.035, 0.16, -0.02], [0.035, 0.16, -0.02]]] as V3[][], brushed(TACK.metal, { k: 0.3 }), { mid: [0, 0, 0] })))
-  }
-  // Roll behind the seat.
-  const roll = (x: number, r: number): V3[] => Array.from({ length: 8 }, (_, i) => [x, 2.3 + Math.cos((i / 8) * 6.283) * r, -0.56 + Math.sin((i / 8) * 6.283) * r])
-  g.grid([roll(-0.34, 0.05), roll(-0.33, 0.1), roll(0.33, 0.1), roll(0.34, 0.05)], brushed(C(0x7a6a4a), { k: 0.28 }), { loop: true, cap: [true, true] })
-}
-
 // ------------------------------------------------------------------------ the Keeper
 
 const KEEP = { skin: C(0x7c7a5c), dark: C(0x4b4440), pale: C(0xc9b88e), rock: C(0x7a5d58), rockL: C(0xc79a78), moss: C(0x6f7a34), mossL: C(0xa9a03e), bark: C(0x6b4636) }

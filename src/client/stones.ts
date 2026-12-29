@@ -2,11 +2,10 @@
 
 import type * as THREE from 'three'
 import { mulberry, smoothstep } from '../sim/rng.ts'
-import type { Bone, Skin } from './creatures.ts'
+import { on, type Bone, type Skin } from './skin.ts'
 import { C, mix, ramp, tufts, type Geo, type Paint, type V3 } from './geo.ts'
 
 const ST = { cool: C(0x8f8aa0), warm: C(0xbfae98), deep: C(0x4a4258), moss: C(0x74873a), mossL: C(0xb9bb55), root: C(0x6b4636), star: C(0xffb648), pale: C(0xffe6a0) }
-const on = (b: Bone) => (): [Bone, Bone, number] => [b, b, 0]
 
 const rock = (tone: THREE.Color, moss: number): Paint => (x, y, z, nx, ny, nz) => {
   const c = mix(tone, ST.warm, smoothstep(0.15, 0.95, ny) * 0.75 + nz * 0.08)
