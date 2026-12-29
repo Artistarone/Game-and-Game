@@ -2,6 +2,7 @@
 
 import * as THREE from 'three'
 import type { Player, World } from '../sim/world.ts'
+import type { BoatView } from './boats.ts'
 import { strokeOf } from './daily.ts'
 import { PersonView } from './person.ts'
 
@@ -36,9 +37,11 @@ export class Crowd {
   onStroke: (p: Player) => void = () => {}
   /** Whether a place is out of sight under a roof. */
   covered: (x: number, z: number) => boolean = () => false
+  private readonly boats: BoatView
 
-  constructor(w: World) {
+  constructor(w: World, boats: BoatView) {
     this.w = w
+    this.boats = boats
   }
   /** Makes everybody's body before anything is shown, or on a small machine only of those who are close. */
   *build(x: number, z: number, all: boolean): Generator<number> {
@@ -97,7 +100,7 @@ export class Crowd {
       if (s > o.stroke && s >= 0) this.onStroke(p)
       o.stroke = s
       o.v.update(dt, {
-        x: p.x, y: p.y, z: p.z, dir: p.dir, speed: p.speed, act: p.act, gear: p.gear, dead: p.dead, wet: w.wet(p.x, p.z), auras: p.auras,
+        x: p.x, y: p.y + this.boats.lift(p), z: p.z, dir: p.dir, speed: p.speed, act: p.act, gear: p.gear, dead: p.dead, wet: p.aboard === null ? w.wet(p.x, p.z) : 0, auras: p.auras, swim: p.swim, helm: this.boats.helm(p),
         hurt: Math.max(0, 1 - (this.clock - o.hurt) * 4), ready: ready(p), chair: o.chair, thrown: w.shots.some((s) => s.by === p.id && (s.k === 'axe' || s.k === 'spear')),
       })
       if (o.v.steps !== o.steps) {

@@ -3,6 +3,8 @@ import * as THREE from 'three'
 import type { LandId } from '../src/sim/land.ts'
 import { World } from '../src/sim/world.ts'
 import { Stage } from '../src/client/stage.ts'
+import { launch, type BoatKind } from '../src/sim/sea.ts'
+import { BoatView } from '../src/client/boats.ts'
 import { Scenery } from '../src/client/scenery.ts'
 import { HouseView } from '../src/client/houses.ts'
 import { NodeView } from '../src/client/nodes.ts'
@@ -19,8 +21,10 @@ for (const _ of nodes.build());
 log('nodes')
 const houses = new HouseView(w)
 let scenery: Scenery | null = null
+let boats: BoatView | null = null
+interface Craft { kind: BoatKind; mat?: string; x: number; z: number; dir: number; v?: number; set?: number; dye?: number; bend?: number }
 /** Places count from the middle of the island. */
-const look = (o: { land?: LandId; x: number; z: number; dist?: number; hour?: number; yaw?: number; pitch?: number; time?: number }) => {
+const look = (o: { land?: LandId; x: number; z: number; dist?: number; hour?: number; yaw?: number; pitch?: number; time?: number; boats?: Craft[] }) => {
   const l = w.terrain.land(o.land ?? 'home')
   w.arriveAt(l.ox, l.oz)
   w.days = (o.hour ?? 10) / 24
@@ -49,6 +53,26 @@ const look = (o: { land?: LandId; x: number; z: number; dist?: number; hour?: nu
   water.uniforms.uLight.value.copy(st.waterLight)
   scenery.now.decor.update(0.016, st.waterLight, st.dark, o.hour ?? 10)
   scenery.now.decor.level.value = water.uniforms.uLevel.value
+  if (boats) st.scene.remove(boats.group)
+  boats = null
+  w.boats.clear()
+  if (o.boats) {
+    boats = new BoatView(w)
+    boats.light.value.copy(st.waterLight)
+    const list = o.boats.map((q) => Object.assign(launch(w, q.kind, l.ox + q.x, l.oz + q.z, 0, (q.mat ?? 'oak') as never, 'a'), { dir: q.dir, v: q.v ?? 0, set: q.set ?? 1, dye: q.dye }))
+    // Lets them come from where they were six seconds ago.
+    for (let k = 180; k >= 0; k--) {
+      list.forEach((b, i) => {
+        const q = o.boats![i]
+        b.dir = q.dir - (q.bend ?? 0) * k * 0.033
+        b.x = l.ox + q.x - Math.sin(b.dir) * b.v * k * 0.033
+        b.z = l.oz + q.z - Math.cos(b.dir) * b.v * k * 0.033
+      })
+      boats.update(0.033, p, 200, st.dark)
+    }
+    U.uTime.value = o.time ?? 12
+    st.scene.add(boats.group)
+  }
   st.draw()
   return st.gl.info.render
 }

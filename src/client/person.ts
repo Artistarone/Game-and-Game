@@ -6,6 +6,7 @@ import type { GearSlot, Stack } from '../sim/data.ts'
 import type { Act, Aura, Look } from '../sim/world.ts'
 import type { Seat } from './beasts.ts'
 import { BONES, buildBody, faceGeometry, joints, paintFace, wearOf, type BoneName, type Mood } from './body.ts'
+import type { Helm } from './boats.ts'
 import { angling, HELD, miming, seated, toiling } from './daily.ts'
 import { grip } from './figure.ts'
 import { CREST } from './gear.ts'
@@ -37,6 +38,12 @@ export interface Doing {
   thrown?: boolean
   /** There is a chair under them. */
   chair?: boolean
+  /** In water over one's head. */
+  swim?: boolean
+  /** What the hands have to do at the helm of a boat. */
+  helm?: Helm | null
+  /** From -100, freezing, to 100, burning up. */
+  warm?: number
 }
 
 type Angles = Record<BoneName, V3>
@@ -298,7 +305,7 @@ export class PersonView {
   /** What is in the hand instead of the weapon. Nobody dances, eats or sleeps with an axe in their fist. */
   private holds(d: Doing): Prop | null {
     const a = d.act
-    const p: Prop | null = d.dead > 0 ? null : a.k === 'toil' ? (HELD[a.what] ?? 'none') : a.k === 'sit' || a.k === 'eat' || a.k === 'sleep' || (a.k === 'mime' && a.what !== 'laugh') || (d.chair && a.k === 'idle') ? 'none' : null
+    const p: Prop | null = d.dead > 0 ? null : a.k === 'toil' ? (HELD[a.what] ?? 'none') : a.k === 'sit' || a.k === 'eat' || a.k === 'sleep' || (a.k === 'mime' && a.what !== 'laugh') || (d.chair && a.k === 'idle') || d.swim || (d.helm && a.k === 'idle' && !d.ready) || (Math.abs(d.warm ?? 0) > 50 && a.k === 'idle' && d.speed < 0.25 && !d.seat && !d.ready && d.gear.hand?.id !== 'torch') ? 'none' : null
     if (p && p !== 'none' && !this.props.has(p)) {
       const m = new THREE.Mesh(heldGeo(p), this.mat)
       m.castShadow = true
@@ -526,6 +533,9 @@ export class PersonView {
       else this.set(p, miming(act.what, act.t, act.len), act.what === 'yield' ? 9 : 16)
     }
     if (d.chair) this.sitUp(p, act.k === 'mime')
+    if (d.helm && act.k === 'idle' && !(d.ready && d.helm.go < 0.1)) this.steer(p, d.helm)
+    if (d.swim) this.swim(dt, p, d.speed)
+    else if (act.k === 'idle' && d.speed < 0.25 && !d.seat && !d.helm && !d.ready && Math.abs(d.warm ?? 0) > 50) this.suffer(p, d.warm!)
     if (act.k === 'craft' || d.busy) {
       const w = t * 7
       this.kneel(p, 0.92)
@@ -653,6 +663,109 @@ export class PersonView {
       a.foreR = [-0.86, 0, 0.34]
     }
     p.k = 22
+  }
+
+  /** Both hands at the wheel, or at the oar of a raft. */
+  private steer(p: Pose, h: Helm) {
+    const a = p.a
+    const t = this.clock
+    if (h.kind === 'sail') {
+      const q = Math.sin(h.turn)
+      a.spine = [0.05, q * 0.1, -q * 0.05]
+      a.chest = [0.06, q * 0.16, 0]
+      a.head = [-0.04, Math.sin(t * 0.31) * 0.25 * (1 - Math.abs(q)) - q * 0.3, 0]
+      a.armL = [-0.74 + q * 0.3, 0, 0.2]
+      a.foreL = [-0.72 - q * 0.2, 0, -0.1]
+      a.armR = [-0.74 - q * 0.3, 0, -0.2]
+      a.foreR = [-0.72 + q * 0.2, 0, 0.1]
+      a.handR = [0.2, 0, 0]
+      a.legL = [-0.16, 0.2, 0.16]
+      a.legR = [0.12, -0.26, -0.16]
+      p.k = 14
+      return
+    }
+    // Leaning into every stroke, back and forth.
+    const q = Math.sin(h.beat) * h.go
+    a.spine = [0.14 + q * 0.2, -0.3 - q * 0.1, 0]
+    a.chest = [0.1 + q * 0.12, -0.16 - q * 0.12, 0]
+    a.head = [-0.14 - q * 0.2, 0.36, 0]
+    a.armR = [-0.78 - q * 0.42, 0, 0]
+    a.foreR = [-0.82 + q * 0.4, 0, 0.1]
+    a.armL = [-0.92 - q * 0.42, 0, -0.42]
+    a.foreL = [-0.66 + q * 0.4, 0, -0.3]
+    a.handR = [0.3, 0, 0]
+    a.legL = [-0.34 - q * 0.08, 0.1, 0.12]
+    a.shinL = [0.34 + q * 0.18, 0, 0]
+    a.legR = [0.26 - q * 0.06, -0.3, -0.14]
+    a.shinR = [0.2 - q * 0.1, 0, 0]
+    p.y = -0.05 - Math.max(0, q) * 0.04
+    p.k = 18
+  }
+  /** Arm over arm through the water, or treading it. */
+  private swim(dt: number, p: Pose, speed: number) {
+    const a = p.a
+    const go = clamp((speed - 0.3) / 1.2)
+    const was = this.phase
+    this.phase += dt * lerp(2.6, 4.6, go)
+    if (go > 0.3 && Math.floor(was / Math.PI) !== Math.floor(this.phase / Math.PI)) this.steps++
+    const f = this.phase
+    const t = this.clock
+    for (const [s, k, q] of [['L', 1, f], ['R', -1, f + Math.PI]] as ['L' | 'R', number, number][]) {
+      const over = Math.max(0, Math.sin(q))
+      const crawl: V3 = [-1.5 + 1.4 * Math.cos(q), 0, k * (0.12 + over * 0.7)]
+      const tread: V3 = [-0.45 + Math.sin(t * 2.6 + k) * 0.28, 0, k * (0.95 + Math.cos(t * 2.6 + k) * 0.22)]
+      a[`arm${s}`] = [0, 1, 2].map((i) => lerp(tread[i], crawl[i], go)) as V3
+      a[`fore${s}`] = [lerp(-0.7, -0.25 - over * 1.1, go), 0, 0]
+      const kick = Math.sin(f * 2.4 + (k > 0 ? 0 : Math.PI))
+      a[`leg${s}`] = [lerp(-0.35 + Math.sin(t * 3.4 + k * 1.6) * 0.3, kick * 0.26, go), 0, k * lerp(0.2, 0.05, go)]
+      a[`shin${s}`] = [lerp(0.8 + Math.cos(t * 3.4 + k * 1.6) * 0.35, 0.2 + Math.max(0, -kick) * 0.35, go), 0, 0]
+      a[`foot${s}`] = [lerp(0.3, 0.75, go), 0, 0]
+    }
+    a.handR = [0, 0, 0]
+    a.hips = [0, 0, Math.sin(f) * 0.12 * go]
+    a.spine = [0, Math.sin(f) * 0.1 * go, 0]
+    a.chest = [-0.12 * go, Math.sin(f) * 0.3 * go, 0]
+    a.neck = [-0.3 * go, 0, 0]
+    a.head = [-0.72 * go - 0.1, Math.sin(f) * 0.35 * go, 0]
+    p.pitch = 1.3 * go
+    p.y = lerp(0.02 + Math.sin(t * 1.7) * 0.045, 0.13 + Math.sin(f * 2) * 0.025, go)
+    p.grip = 0
+    p.k = 12
+  }
+  /** Arms round oneself in the cold, or bent over in the heat. */
+  private suffer(p: Pose, warm: number) {
+    const a = p.a
+    const t = this.clock
+    if (warm < 0) {
+      const q = Math.sin(t * 34) * 0.018 * (Math.sin(t * 1.3) > -0.3 ? 1 : 0.2)
+      a.spine = [0.26 + q, 0, 0]
+      a.chest = [0.22, q, 0]
+      a.head = [0.12, Math.sin(t * 0.7) * 0.2, q]
+      a.armL = [-0.72, 0, -0.42 + q]
+      a.foreL = [-1.75, 0, -0.5]
+      a.armR = [-0.62, 0, 0.42 + q]
+      a.foreR = [-1.8, 0, 0.5]
+      a.legL = [-0.2, 0, 0.02]
+      a.shinL = [0.3, 0, 0]
+      a.legR = [-0.12, 0, -0.02]
+      a.shinR = [0.24, 0, 0]
+      p.y -= 0.03
+    } else {
+      const q = Math.sin(t * 2.7) * 0.05
+      a.spine = [0.42 + q, 0, 0]
+      a.chest = [0.24 + q, 0, 0]
+      a.head = [0.2 - q, 0, 0]
+      a.armL = [-0.75, 0, 0.18]
+      a.foreL = [-0.36, 0, -0.2]
+      a.armR = [-0.75, 0, -0.18]
+      a.foreR = [-0.36, 0, 0.2]
+      a.legL = [-0.36, 0.1, 0.16]
+      a.shinL = [0.5, 0, 0]
+      a.legR = [-0.3, -0.1, -0.16]
+      a.shinR = [0.46, 0, 0]
+      p.y -= 0.07
+    }
+    p.k = 8
   }
 
   private lie(p: Pose, raise: number) {

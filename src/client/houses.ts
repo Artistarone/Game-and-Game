@@ -22,7 +22,7 @@ const WHITE = C(0xffffff)
 
 const isStone = (m: ItemId) => m === 'stone'
 const LUMBER: Partial<Record<ItemId, number>> = { oak: 0x86624c, pine: 0xa27656, birch: 0xcdb79e, palm: 0xb0906e, branch: 0x86624c }
-const timber = (m: ItemId) => C(LUMBER[m] ?? ITEMS[m].color)
+export const timber = (m: ItemId) => C(LUMBER[m] ?? ITEMS[m].color)
 const dark = (m: ItemId) => (isStone(m) ? C(0x6f6574) : m === 'birch' ? C(0x86685a) : ramp(timber(m), 0.24))
 const STONES = [C(0x9b9096), C(0xada094), C(0x867c8c), C(0x9d8d84)]
 const IRON = C(0x565468)

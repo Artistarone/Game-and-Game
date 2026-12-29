@@ -10,13 +10,14 @@ import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type No
 import { CAST, castLine, grown, pull, watery, WINDOW } from '../sim/field.ts'
 import type { Crime } from '../sim/law.ts'
 import { JOBS } from '../sim/people.ts'
-import { leaveBoat } from '../sim/sea.ts'
+import { boatOf, hullName, HULLS, leaveBoat, nearSide } from '../sim/sea.ts'
 import { board, hear } from '../sim/talk.ts'
 import { LAKE, SPAWN } from '../sim/terrain.ts'
 import { World, aimAt, josa, type Ev, type Look, type Player } from '../sim/world.ts'
 import { Lines, type Angler } from './angle.ts'
 import { Bang } from './bang.ts'
 import { BeastView } from './beasts.ts'
+import { BoatView } from './boats.ts'
 import { Crowd, onChair } from './crowd.ts'
 import { strokeOf } from './daily.ts'
 import { uFeet } from './decor.ts'
@@ -72,6 +73,7 @@ class Game {
   private fx!: Fx
   private bang!: Bang
   private crowd!: Crowd
+  private boats!: BoatView
   private readonly lines = new Lines()
   private readonly ghost = new Ghost()
   private readonly pins = new Pins(document.getElementById('over')!)
@@ -155,7 +157,13 @@ class Game {
     await watch(this.beasts.build(), 0.8, 0.89)
     this.fx = new Fx(this.w)
     this.bang = new Bang(this.w, this.fx)
-    this.crowd = new Crowd(this.w)
+    this.boats = new BoatView(this.w)
+    this.boats.onSpray = (x, z, n) => this.fx.splash(x, this.w.tide() + 0.1, z, 2, 0.5 + n * 0.6)
+    this.beasts.deck = (a) => {
+      const b = boatOf(this.w, a)
+      return b ? this.w.tide() + HULLS[b.kind].deck + this.boats.lift({ aboard: b.id, x: a.x, z: a.z }) : null
+    }
+    this.crowd = new Crowd(this.w, this.boats)
     await watch(this.crowd.build(at.x, at.z, !coarse), 0.89, 0.92)
     this.chores.push(this.nodes.more(), this.beasts.more())
     this.crowd.onStep = (p) => {
@@ -166,7 +174,7 @@ class Game {
     this.crowd.onStroke = (p) => this.toil(p)
     this.crowd.covered = (x, z) => this.houses.covered(x, z, 0.7)
     this.icons = new Icons()
-    st.scene.add(this.scenery.group, this.scenery.water.mesh, this.nodes.group, this.houses.group, this.beasts.group, this.crowd.group, this.bang.group, this.fx.group, this.lines.group, this.ghost.group)
+    st.scene.add(this.scenery.group, this.scenery.water.mesh, this.nodes.group, this.houses.group, this.boats.group, this.beasts.group, this.crowd.group, this.bang.group, this.fx.group, this.lines.group, this.ghost.group)
     document.getElementById('app')!.append(this.tip)
     await progress(0.93, '아침이 옵니다')
     this.makeMan(this.me?.look ?? this.look)
@@ -645,6 +653,7 @@ class Game {
     for (const a of w.animals) see({ t: 'animal', id: a.id, hit: this.harm(a) }, a.x, a.z, a.owner === me.id ? 1.6 : a.foe === me.id ? 2.5 : w.treat(me, a) ? 1 : 0)
     for (const p of w.players) if (p !== me && !p.dead && !this.houses.covered(p.x, p.z)) see({ t: 'person', id: p.id, hit: this.harm(p) }, p.x, p.z, p.mind?.foe === me.id ? 2.5 : 0.5)
     for (const p of w.piles.values()) see({ t: 'pile', id: p.id }, p.x, p.z, 1)
+    for (const b of w.boats.values()) if (b.id !== me.aboard && b.own !== 'pirate') see({ t: 'boat', id: b.id }, ...nearSide(b, me.x, me.z), 1)
     for (const s of w.propsNear(me.x, me.z, 4)) if (USEFUL.includes(s.piece) && !this.houses.covered(s.x, s.z)) see({ t: 'struct', id: s.id }, s.x, s.z, s.piece === 'chair' ? -0.6 : s.piece === 'plot' && s.crop && grown(w, s) < 1 ? -3 : 0.4)
     for (const n of w.nodesNear(me.x, me.z, 5.5)) if (!n.gone) see({ t: 'node', id: n.id }, n.x, n.z, NODES[n.kind].solid)
     if (best) w.use(me, best)
@@ -766,6 +775,7 @@ class Game {
     this.beasts.hoverKeeper = f?.target.t === 'keeper'
     this.crowd.hover = f?.target.t === 'person' ? f.target.id : ''
     this.fx.hoverPile = f?.target.t === 'pile' ? f.target.id : -1
+    this.boats.hover = f?.target.t === 'boat' ? f.target.id : -1
     const t = f && !coarse ? this.label(f) : null
     this.tip.hidden = !t
     const b = f && this.bodyAt(f)
@@ -795,6 +805,12 @@ class Game {
     if (f.target.t === 'pile') {
       const p = w.piles.get(f.target.id)
       return p ? [p.kind === 'grave' ? (p.owner === me!.id ? '두고 온 가방' : '떨어뜨린 짐') : '내려놓은 물건', '줍기'] : null
+    }
+    if (f.target.t === 'boat') {
+      const q = w.boats.get(f.target.id)
+      if (!q) return null
+      const whose = q.own === me!.id ? '내 ' : q.own === 'pirate' ? '붉은 돛 ' : q.own ? '남의 ' : '주인 없는 '
+      return [whose + hullName(q), q.crew.some((r) => typeof r === 'string' && this.person(r)?.band === 'pirate') ? '' : '타기']
     }
     if (f.target.t !== 'struct') return ['섬지기', '']
     const s = w.structs.get(f.target.id)
@@ -1361,6 +1377,7 @@ class Game {
       }
     }
 
+    this.boats.update(dt, st.focus, st.radius, st.dark)
     // The person.
     const p = this.playing ? me : null
     const here = p ?? { x: SPAWN.x, z: SPAWN.z, y: w.groundY(SPAWN.x, SPAWN.z), dir: 0, speed: 0, act: { k: 'idle' as const }, gear: { hand: null, body: null, head: null, back: null, pack: null }, dead: 0 }
@@ -1369,7 +1386,7 @@ class Game {
     if (man) {
       const ride = p?.ride ?? null
       const seat = ride ? this.beasts.carry(snap ? 0.5 : dt, ride, w.groundY(p!.x, p!.z)) : null
-      man.update(snap ? 0.5 : dt, { seat, chair: !!p && onChair(w, p), x: spot.x, y: spot.y, z: spot.z, dir: this.playing ? spot.dir : st.yaw + 0.25, speed: spot.speed, act: spot.act, gear: spot.gear, dead: spot.dead, wet: w.wet(spot.x, spot.z), hurt: Math.max(0, 1 - (this.clock - this.lastHurt) * 4), auras: p?.auras, ready: !!p && p.heat > 0, thrown: !!p && w.shots.some((s) => s.by === p.id && (s.k === 'axe' || s.k === 'spear')) })
+      man.update(snap ? 0.5 : dt, { seat, chair: !!p && onChair(w, p), swim: !!p?.swim, helm: p && this.boats.helm(p), warm: p?.warm, x: spot.x, y: spot.y + (p ? this.boats.lift(p) : 0), z: spot.z, dir: this.playing ? spot.dir : st.yaw + 0.25, speed: spot.speed, act: spot.act, gear: spot.gear, dead: spot.dead, wet: p?.aboard ? 0 : w.wet(spot.x, spot.z), hurt: Math.max(0, 1 - (this.clock - this.lastHurt) * 4), auras: p?.auras, ready: !!p && p.heat > 0, thrown: !!p && w.shots.some((s) => s.by === p.id && (s.k === 'axe' || s.k === 'spear')) })
       const beat = ride ? this.beasts.at(ride.id)!.steps + 0.5 : man.steps
       if (beat !== this.steps) {
         this.steps = beat
@@ -1401,7 +1418,7 @@ class Game {
     }
 
     // Camera.
-    const focus = new THREE.Vector3(spot.x, spot.y + (this.high = lerp(this.high, p?.ride ? 0.9 : 0, 1 - Math.exp(-dt * 3))), spot.z)
+    const focus = new THREE.Vector3(spot.x, spot.y + (this.high = lerp(this.high, p?.ride ? (SPECIES[p.ride.sp].tall > 3 ? 1.9 : 0.9) : p?.helm === 'sail' ? 0.8 : p?.swim ? 0.7 : 0, 1 - Math.exp(-dt * 3))), spot.z)
     if (!this.playing) {
       this.titleYaw = -1.95 + Math.sin(this.clock * 0.12) * 0.05
       const wide = st.camera.aspect > 1.05
@@ -1416,7 +1433,9 @@ class Game {
       if (this.zoomIn > 0) this.zoomIn -= dt
       // Closer to whoever one talks to, with both of them above the window.
       const q = this.ui!.meet.page === 'talk' || this.ui!.meet.page === 'trade' ? this.ui!.meet.who : null
-      st.leanTo = q ? 0.72 : 1
+      // Out on the water one wants to see what is coming.
+      const deck = p && boatOf(w, p)
+      st.leanTo = q ? 0.72 : deck ? (deck.kind === 'sail' ? 1.5 : 1.15) : 1
       if (q) {
         const down = st.camera.aspect > 1 ? 1.5 : 2.2
         focus.x += (q.x - spot.x) * 0.5 + Math.sin(st.yaw) * down
@@ -1468,15 +1487,16 @@ class Game {
     water.uniforms.uLevel.value = level
     water.mesh.position.set(f.x, level, f.z)
     water.uniforms.uLight.value.copy(st.waterLight)
+    this.boats.light.value.copy(st.waterLight)
     decor.update(dt, st.waterLight, st.dark, w.hour)
     decor.level.value = this.nodes.level.value = this.beasts.level.value = level
     this.fx.light.value.copy(st.waterLight)
     uFeet.value.set(spot.x, spot.z, 0)
     let torch: THREE.Vector3 | null = null
     if (man?.torch) torch = man.tip.getWorldPosition(new THREE.Vector3())
-    this.fx.update(dt, f, R, st.dark, this.houses.lights, torch)
+    this.fx.update(dt, f, R, st.dark, [...this.houses.lights, ...this.boats.lights], torch)
     // In a fight one has to see who is coming.
-    this.over = lerp(this.over, p && (p.heat > 0 || this.foe) ? 6 : 2.4, 1 - Math.exp(-dt * 3))
+    this.over = lerp(this.over, p && (p.heat > 0 || this.foe) ? 6 : p?.aboard ? 3.4 : 2.4, 1 - Math.exp(-dt * 3))
     st.hole(new THREE.Vector3(spot.x, spot.y + 1, spot.z), this.playing ? 1.7 : 0.01, this.playing ? this.over : 0.01)
 
     if (this.playing && me) {

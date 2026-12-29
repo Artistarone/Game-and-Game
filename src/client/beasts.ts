@@ -687,6 +687,8 @@ export class BeastView {
   hoverKeeper = false
   /** Height of the water, for what swims in it. */
   readonly level = { value: 0 }
+  /** How high the deck is under one that is on a boat. */
+  deck: (a: Animal) => number | null = () => null
 
   constructor(world: World) {
     this.world = world
@@ -759,7 +761,7 @@ export class BeastView {
     for (const a of w.animals) {
       if (Math.hypot(a.x - focus.x, a.z - focus.z) > radius) continue
       seen.add(a.id)
-      const y = a.sp === 'shark' ? this.level.value - 0.42 : w.groundY(a.x, a.z)
+      const y = a.sp === 'shark' ? this.level.value - 0.42 : (this.deck(a) ?? w.groundY(a.x, a.z))
       this.get(a, y).update(dt, a, y, a.id === this.hover)
     }
     for (const [id, b] of this.live) if (!seen.has(id)) {
