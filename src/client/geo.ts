@@ -207,6 +207,21 @@ export class Geo {
     return this
   }
 
+  /** Smooth surface over shared points. */
+  mesh(pts: V3[], faces: [number, number, number][], paint: Paint) {
+    const nn = pts.map(() => [0, 0, 0] as V3)
+    for (const [a, b, c] of faces) {
+      const [A, B, D] = [pts[a], pts[b], pts[c]]
+      const u: V3 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]]
+      const w: V3 = [D[0] - A[0], D[1] - A[1], D[2] - A[2]]
+      const q: V3 = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]
+      for (const i of [a, b, c]) for (let k = 0; k < 3; k++) nn[i][k] += q[k]
+    }
+    const n = nn.map(norm)
+    for (const f of faces) for (const i of f) this.vert(pts[i][0], pts[i][1], pts[i][2], n[i][0], n[i][1], n[i][2], paint)
+    return this
+  }
+
   /** Faceted stone wrapped round a cloud of points. */
   hull(pts: V3[], paint: Paint) {
     const h = new ConvexHull().setFromPoints(pts.map((p) => new THREE.Vector3(...p)))

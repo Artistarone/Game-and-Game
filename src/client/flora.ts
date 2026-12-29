@@ -23,13 +23,13 @@ const nrm = (v: V3): V3 => {
 }
 
 /** A round mass of leaves: a dark core wrapped in many small bright leaves. */
-function foliage(g: Geo, p: V3, r: V3, pal: Green, count: number, rng: Rng, size = 0.42) {
+function foliage(g: Geo, p: V3, r: V3, pal: Green, count: number, rng: Rng, size = 0.42, detail = count > 130 ? 2 : 1) {
   const seed = Math.floor(rng() * 999)
   const shape = (x: number, y: number, z: number) => 0.84 + 0.13 * noise2(x * 2.3 + seed, y * 2.3 + z * 1.7, seed)
   g.blob(p, r, (_x, y) => {
     const h = (y - p[1]) / r[1]
     return h > 0 ? mix(pal.mid, pal.top, h * 0.75) : mix(pal.mid, pal.low, -h * 1.5)
-  }, { detail: 2, shape, round: true })
+  }, { detail, shape, round: true })
   for (let i = 0; i < count; i++) {
     const t = (i + 0.5) / count
     const y = 1 - t * 1.62
