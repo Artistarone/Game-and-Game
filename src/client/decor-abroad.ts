@@ -8,6 +8,7 @@ import { litter, seaweed, twigs } from './beach.ts'
 import { Decor, HomeDecor, place, span, type Bunch } from './decor.ts'
 import { boulder, clump, fan, green, stonePaint, stonePoints } from './flora.ts'
 import { C, Geo, curve, lum, mix, ramp, type Paint, type V3 } from './geo.ts'
+import { MistDecor } from './decor-mist.ts'
 import type { Ground } from './ground.ts'
 import { Hewn, stones, worn } from './houses.ts'
 import { lush } from './soils.ts'
@@ -863,6 +864,7 @@ export function decorOf(land: Land, ground: Ground, amount: number): Decor {
     case 'red': return new RedDecor(land, ground, amount)
     case 'snow': return new SnowDecor(land, ground, amount)
     case 'port': return new PortDecor(land, ground, amount)
+    case 'mist': return new MistDecor(land, ground, amount)
     default: return new HomeDecor(land, ground, amount)
   }
 }

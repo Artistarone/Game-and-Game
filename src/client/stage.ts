@@ -39,6 +39,8 @@ const TINTS: Partial<Record<LandId, Tint>> = {
   red: { sun: [1.02, 0.98, 0.95], sky: [1.05, 0.95, 1.03], ground: [1.12, 0.96, 0.96], haze: [1.08, 0.84, 0.84] },
   snow: { sun: [0.98, 0.97, 1.05], sky: [0.98, 1.01, 1.06], ground: [1.02, 1.2, 1.8], haze: [0.99, 1, 1.06] },
   port: { sun: [1.02, 0.97, 0.94], sky: [0.99, 0.94, 1.05], ground: [1, 0.92, 1.12], haze: [1, 0.92, 1] },
+  // Never quite day.
+  mist: { sun: [0.74, 0.62, 0.92], sky: [1.02, 0.84, 1.18], ground: [1.05, 0.76, 1.7], haze: [0.78, 0.6, 1] },
 }
 const ca = new THREE.Color()
 const cb = new THREE.Color()

@@ -49,6 +49,8 @@ const look = (o: { land?: LandId; x: number; z: number; dist?: number; hour?: nu
   const p = new THREE.Vector3(x, Math.max(0, w.groundY(x, z)), z)
   st.update(0, p, true)
   scenery.now.decor.see(p.x, p.z, st.radius)
+  // What stands before the middle of the picture makes way, as it does for a player.
+  if (l.id !== 'home') st.hole(new THREE.Vector3(p.x, p.y + 1, p.z), 1.7, 1.7)
   nodes.dirty = true
   nodes.update(0, p, st.radius)
   houses.dirty = true

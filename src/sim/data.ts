@@ -86,6 +86,11 @@ export const ITEMS = {
   frostHeart: { name: '서리심장', kind: 'mat', color: 0x8fe6ff, tags: ['head', 'blade', 'gem'], sharp: 2.4, hard: 2.1, adj: '서리심장', desc: '흰거인의 가슴에서 아직도 뛰는 얼음. 지팡이에 물리면 겨울을 부릅니다.' },
   sharkTooth: { name: '상어 이빨', kind: 'mat', color: 0xf1ede2, tags: ['head', 'blade'], sharp: 1.7, hard: 1, adj: '상어 이빨', desc: '톱니가 선 세모꼴 이빨.' },
   coral: { name: '산호', kind: 'mat', color: 0xff7a7a, tags: ['gem', 'head'], sharp: 1.35, hard: 0.9, adj: '산호', desc: '얕은 바다 밑에서 자라는 붉은 가지. 지팡이에 물리면 넋이 따릅니다.' },
+  moonwood: { name: '달나무', kind: 'mat', color: 0xb9b4e6, tags: ['wood', 'handle', 'fuel', 'wall', 'roof'], light: 1.26, hard: 1, adj: '달나무', desc: '속까지 푸르스름한 나무. 자루로 쓰면 아무것도 들지 않은 것 같습니다.' },
+  duskwood: { name: '노을나무', kind: 'mat', color: 0xd05a44, tags: ['wood', 'handle', 'fuel', 'wall', 'roof'], light: 0.94, hard: 1.5, adj: '노을나무', desc: '베면 속이 노을처럼 붉습니다. 무겁고 질깁니다.' },
+  heartwood: { name: '등걸심', kind: 'mat', color: 0xf06a4a, tags: ['handle'], light: 1.2, hard: 1.75, adj: '등걸심', desc: '걸어 다니던 그루터기의 속. 쥐고 있으면 아직도 조금씩 움직입니다.' },
+  moonstone: { name: '달수정', kind: 'mat', color: 0xcfc6ff, tags: ['head', 'blade', 'gem'], sharp: 2.05, hard: 1.3, adj: '달수정', desc: '안개가 굳은 돌. 밤이면 안쪽이 밝습니다. 지팡이에 물리면 안개를 부립니다.' },
+  sunhorn: { name: '해뿔', kind: 'mat', color: 0xffd98a, tags: ['head', 'blade', 'gem'], sharp: 2.5, hard: 2.2, adj: '해뿔', desc: '해를 받치던 뿔. 손에 쥐면 새벽처럼 따뜻합니다. 지팡이에 물리면 작은 해가 뜹니다.' },
   ambergris: { name: '용연향', kind: 'mat', color: 0xd8c9a8, desc: '섬고래가 두고 간 것. 냄새를 맡으면 바다가 보입니다. 아주 비쌉니다.' },
   fiber: { name: '풀섬유', kind: 'mat', color: 0xb7c069, tags: ['bind', 'roof', 'rug'], adj: '짚', desc: '질긴 풀을 비벼 꼰 끈.' },
   hideRabbit: { name: '토끼 가죽', kind: 'mat', color: 0xd8bf9c, tags: ['hide', 'rug'], hard: 0.6, warm: 0.9, adj: '토끼 가죽', desc: '부드럽지만 얇습니다.' },
@@ -99,6 +104,7 @@ export const ITEMS = {
   hideFrost: { name: '서리늑대 가죽', kind: 'mat', color: 0xcdd5ea, tags: ['hide', 'rug'], hard: 1.3, warm: 1.7, adj: '서리늑대', desc: '눈보라 속에서도 식지 않는 흰 털.' },
   hideSeal: { name: '바다표범 가죽', kind: 'mat', color: 0x7d8799, tags: ['hide', 'rug'], hard: 1.1, warm: 1.5, adj: '바다표범', desc: '물이 배지 않습니다. 입고 헤엄치면 숨이 오래갑니다.' },
   hideMammoth: { name: '털코끼리 가죽', kind: 'mat', color: 0x7a4f3a, tags: ['hide', 'rug'], hard: 1.7, warm: 2.3, adj: '털코끼리', desc: '손이 다 들어가도록 깊은 털. 이보다 따뜻한 것은 없습니다.' },
+  hideFox: { name: '불꼬리 털', kind: 'mat', color: 0xf08a4a, tags: ['hide', 'rug'], hard: 0.9, warm: 1.6, adj: '불꼬리', desc: '어두운 곳에서도 꺼지지 않는 털.' },
   hideShark: { name: '상어 가죽', kind: 'mat', color: 0x5f7a92, tags: ['hide'], hard: 1.45, warm: 0.5, adj: '상어', desc: '한쪽으로는 매끈하고 반대쪽으로는 줄 같습니다. 물속에서 힘을 덜어 줍니다.' },
   berry: { name: '산딸기', kind: 'food', color: 0xd9364f, tags: ['food'], fill: 6, heal: 4, adj: '산딸기', desc: '새콤합니다.' },
   mushroom: { name: '버섯', kind: 'food', color: 0xd98d5f, tags: ['food'], fill: 8, heal: 2, adj: '버섯', desc: '숲 그늘에서 자랍니다.' },
@@ -118,6 +124,8 @@ export const ITEMS = {
   cactus: { name: '선인장', kind: 'food', color: 0x5fa35a, tags: ['food'], fill: 7, heal: 5, warm: -34, adj: '선인장', desc: '가시를 털면 물이 가득합니다. 먹으면 몸이 식습니다.' },
   date: { name: '대추야자', kind: 'food', color: 0xa05a2c, tags: ['food'], fill: 13, heal: 6, adj: '대추야자', desc: '햇볕을 오래 머금은 단맛.' },
   snowberry: { name: '눈딸기', kind: 'food', color: 0x8fc4ff, tags: ['food'], fill: 6, heal: 9, adj: '눈딸기', desc: '얼어도 달고, 씹으면 속이 환합니다.' },
+  nut: { name: '은행', kind: 'food', color: 0xf2cf5a, tags: ['food'], fill: 8, heal: 7, adj: '은행', desc: '냄새는 고약해도 구우면 고소합니다.' },
+  glowcap: { name: '빛버섯', kind: 'food', color: 0x4fd6ff, tags: ['food'], fill: 5, heal: 3, adj: '빛버섯', desc: '먹으면 한동안 몸에서 빛이 납니다. 그 빛을 싫어하는 것이 있습니다.' },
   bread: { name: '보리빵', kind: 'food', color: 0xc98a45, fill: 30, heal: 12, desc: '갓 구우면 집 밖까지 냄새가 납니다.' },
   stew: { name: '스튜', kind: 'food', color: 0xb8622f, warm: 45, desc: '세 가지가 한 솥에서 어우러집니다. 오래 든든하고 몸이 데워집니다.' },
   pearl: { name: '진주', kind: 'mat', color: 0xf7efe9, desc: '조개가 오래 품은 빛. 누구나 값을 쳐줍니다.' },
@@ -125,12 +133,14 @@ export const ITEMS = {
   flowerRed: { name: '붉은 꽃', kind: 'mat', color: 0xe2483d, tags: ['flower'], dye: 0xd64a3c, adj: '붉은', desc: '붉은 물이 듭니다.' },
   flowerBlue: { name: '푸른 꽃', kind: 'mat', color: 0x4d7fe0, tags: ['flower'], dye: 0x3f6fc4, adj: '푸른', desc: '푸른 물이 듭니다.' },
   flowerYellow: { name: '노란 꽃', kind: 'mat', color: 0xf3c12f, tags: ['flower'], dye: 0xe9b22e, adj: '노란', desc: '노란 물이 듭니다.' },
+  flowerMoon: { name: '달맞이꽃', kind: 'mat', color: 0xb9d4ff, tags: ['flower'], dye: 0xa9b6ff, adj: '달빛', desc: '밤에만 꽃잎을 엽니다. 달빛 물이 듭니다.' },
   dyeRed: { name: '붉은 염료', kind: 'use', color: 0xd64a3c, dye: 0xd64a3c, desc: '입은 옷을 물들입니다.' },
   dyeBlue: { name: '푸른 염료', kind: 'use', color: 0x3f6fc4, dye: 0x3f6fc4, desc: '입은 옷을 물들입니다.' },
   dyeYellow: { name: '노란 염료', kind: 'use', color: 0xe9b22e, dye: 0xe9b22e, desc: '입은 옷을 물들입니다.' },
   dyeWhite: { name: '흰 염료', kind: 'use', color: 0xf3f0e6, dye: 0xf3f0e6, desc: '바다가 가져다준 빛깔. 섬에서는 구할 수 없습니다.' },
   dyeInk: { name: '먹빛 염료', kind: 'use', color: 0x2c3038, dye: 0x343944, desc: '바다가 가져다준 빛깔. 섬에서는 구할 수 없습니다.' },
   dyeJade: { name: '비취 염료', kind: 'use', color: 0x2fa58c, dye: 0x2fa58c, desc: '바다가 가져다준 빛깔. 섬에서는 구할 수 없습니다.' },
+  dyeMoon: { name: '달빛 염료', kind: 'use', color: 0xa9b6ff, dye: 0xa9b6ff, desc: '물들인 옷이 어두운 곳에서 은은하게 빛납니다.' },
   firepot: { name: '불항아리', kind: 'use', color: 0xe8743a, desc: '보는 쪽으로 던집니다. 터진 자리는 물 위에서도 탑니다. 배에서는 멀리 쏘아 보냅니다.' },
   chart: { name: '보물 지도', kind: 'use', color: 0xe8cf9a, desc: '누군가 표시를 해 두었습니다. 펼치면 그 자리가 지도에 새겨집니다.' },
   lock: { name: '자물쇠', kind: 'use', color: 0x8f8ba4, desc: '상자를 열고 채웁니다. 단단한 쇠일수록 오래 버팁니다.' },
@@ -154,6 +164,7 @@ export const ITEMS = {
   hood: { name: '두건', kind: 'gear', color: 0xbd8450, slot: 'head', desc: '머리를 지켜 줍니다.' },
   skull: { name: '뿔 투구', kind: 'gear', color: 0xece4cf, slot: 'head', desc: '커다란 뿔이 달린 해골을 눌러씁니다.' },
   helm: { name: '투구', kind: 'gear', color: 0x8f8ba4, slot: 'head', desc: '얼굴까지 가립니다. 염료를 쓰면 깃털이 물듭니다.' },
+  crown: { name: '해뿔 관', kind: 'gear', color: 0xffd98a, slot: 'head', desc: '쓰면 이마 위에 해가 뜹니다. 짐승이 놀라지 않습니다.' },
   cape: { name: '망토', kind: 'gear', color: 0x6a5a5c, slot: 'back', desc: '바람에 날립니다.' },
   pack: { name: '배낭', kind: 'gear', color: 0xbd8450, slot: 'pack', desc: '가방이 여덟 칸 늘어납니다.' },
 } satisfies Record<string, ItemDef>
@@ -222,6 +233,7 @@ export const RECIPES: Recipe[] = [
   { id: 'skull', out: 'skull', group: '갑옷', skill: 'craft', station: 'bench', time: 2, slots: [{ label: '털가죽', tag: 'hide', n: 1 }, { label: '뼈', id: 'bone', n: 4 }, { label: '끈', tag: 'bind', n: 2 }] },
   { id: 'plate', out: 'plate', group: '갑옷', skill: 'craft', station: 'bench', time: 3.2, slots: [{ label: '금속', tag: 'metal', n: 6 }, { label: '안감', tag: 'hide', n: 2 }, { label: '끈', tag: 'bind', n: 4 }] },
   { id: 'helm', out: 'helm', group: '갑옷', skill: 'craft', station: 'bench', time: 2.4, slots: [{ label: '금속', tag: 'metal', n: 3 }, { label: '안감', tag: 'hide', n: 1 }, { label: '끈', tag: 'bind', n: 2 }] },
+  { id: 'crown', out: 'crown', group: '갑옷', skill: 'craft', station: 'bench', time: 3, slots: [{ label: '뿔', id: 'sunhorn', n: 2 }, { label: '안감', tag: 'hide', n: 1 }, { label: '끈', tag: 'bind', n: 2 }] },
   { id: 'cape', out: 'cape', group: '옷', skill: 'craft', station: 'bench', time: 2, slots: [{ label: '가죽', tag: 'hide', n: 2 }, { label: '실', tag: 'bind', n: 2 }] },
   { id: 'pack', out: 'pack', group: '옷', skill: 'craft', time: 2, slots: [{ label: '가죽', tag: 'hide', n: 2 }, { label: '끈', tag: 'bind', n: 4 }] },
   { id: 'dye', out: 'dyeRed', group: '염료', skill: 'craft', time: 1.2, slots: [{ label: '꽃', tag: 'flower', n: 3 }] },
@@ -239,6 +251,7 @@ export const DISHES: ItemId[] = ['skewer', 'stew']
 /** What can be put in the ground: days until it is ripe, and how much comes back. */
 export const CROPS: Partial<Record<ItemId, { days: number; n: [number, number] }>> = {
   barley: { days: 1, n: [3, 5] }, pumpkin: { days: 1.5, n: [2, 3] }, berry: { days: 0.9, n: [4, 6] }, mushroom: { days: 0.8, n: [3, 4] }, fiber: { days: 0.7, n: [4, 6] },
+  glowcap: { days: 1.2, n: [2, 3] }, flowerMoon: { days: 1.2, n: [2, 3] },
   flowerRed: { days: 0.9, n: [2, 4] }, flowerYellow: { days: 0.9, n: [2, 4] }, flowerBlue: { days: 0.9, n: [2, 4] },
 }
 
@@ -305,6 +318,7 @@ export function statsOf(s: Pick<Stack, 'id' | 'make'>): Stats {
     case 'plate': return { armor: 13 * a.hard! * q, life: 40 }
     case 'helm': return { armor: 5 * a.hard! * q, life: 10 }
     case 'skull': return { armor: 5 * q, life: 10, warm: 7 * (a.warm ?? 0.8) }
+    case 'crown': return { armor: 7 * q, life: 30, warm: 12, glow: true }
     case 'hat': return { shade: 26 }
     case 'hood': return { armor: 3 * a.hard! * q, warm: 9 * (a.warm ?? 0.8), shade: 10 }
     case 'cape': return { armor: 2 * a.hard! * q, warm: 12 * (a.warm ?? 0.8), shade: 14 }
@@ -326,7 +340,7 @@ export type PieceId =
   | 'raft' | 'sail' | 'dock'
   | 'floor' | 'wall' | 'window' | 'door' | 'roof' | 'fence'
   | 'campfire' | 'bench' | 'furnace' | 'chest' | 'bed' | 'lamp' | 'table' | 'chair' | 'rug' | 'pot' | 'banner' | 'tent'
-  | 'plot' | 'stall' | 'sign'
+  | 'plot' | 'stall' | 'sign' | 'moonlamp'
 export interface PieceDef {
   name: string
   desc: string
@@ -351,6 +365,7 @@ export const PIECES: Record<PieceId, PieceDef> = {
   bed: { name: '잠자리', desc: '자면 아침이 옵니다. 죽으면 여기서 깨어납니다.', group: '살림', layer: 'prop', cost: [{ tag: 'wood', n: 2 }, { id: 'fiber', n: 6 }] },
   tent: { name: '천막', desc: '어디에나 치는 잠자리. 죽으면 여기서 깨어납니다.', group: '살림', layer: 'prop', cost: [{ tag: 'hide', n: 4 }, { tag: 'wood', n: 3 }], solid: 0.95 },
   lamp: { name: '등불', desc: '밤을 밝힙니다.', group: '살림', layer: 'prop', cost: [{ tag: 'wood', n: 1 }, { id: 'fiber', n: 2 }], solid: 0.15 },
+  moonlamp: { name: '달등', desc: '달수정을 얹은 등. 비가 와도 꺼지지 않고, 등걸이 그 곁에 오지 못합니다.', group: '살림', layer: 'prop', cost: [{ tag: 'wood', n: 1 }, { id: 'moonstone', n: 2 }], solid: 0.15 },
   table: { name: '탁자', desc: '집을 집답게 만듭니다.', group: '살림', layer: 'prop', cost: [{ tag: 'wood', n: 3 }], solid: 0.55 },
   chair: { name: '의자', desc: '집을 집답게 만듭니다.', group: '살림', layer: 'prop', cost: [{ tag: 'wood', n: 2 }] },
   rug: { name: '깔개', desc: '가죽이나 짚으로 짭니다.', group: '살림', layer: 'prop', cost: [{ tag: 'rug', n: 3 }] },
@@ -376,6 +391,8 @@ export type NodeKind =
   | 'snowpine' | 'iceRock' | 'frostRock' | 'snowbush' | 'frozenCrate'
   // The harbour and the sea.
   | 'barrel' | 'coral' | 'flotsam' | 'sunken' | 'cross'
+  // The island in the mist.
+  | 'moonTree' | 'duskTree' | 'ginkgo' | 'greatStump' | 'glowcap' | 'moonRock' | 'moonflower' | 'bundle'
 
 export interface NodeDef {
   name: string
@@ -434,10 +451,18 @@ export const NODES: Record<NodeKind, NodeDef> = {
   coral: { name: '산호', skill: 'forage', hp: 1, solid: 0, pick: 0.8, tall: 0.7, yields: [{ id: 'coral', n: [1, 2] }], regrow: 1.8 },
   flotsam: { name: '떠다니는 짐', skill: 'forage', hp: 1, solid: 0, pick: 1.1, tall: 0.6, yields: [], regrow: 0, afloat: true },
   sunken: { name: '가라앉은 궤짝', skill: 'forage', hp: 1, solid: 0, pick: 1.3, tall: 0.6, yields: [], regrow: 0, afloat: true },
+  moonTree: { name: '달나무', skill: 'wood', tool: 'axe', hp: 34, solid: 0.42, pick: 0.85, tall: 3.9, yields: [{ id: 'moonwood', n: [4, 6] }, { id: 'branch', n: [1, 2] }], bare: { id: 'branch', n: [1, 1] }, regrow: 1.2 },
+  duskTree: { name: '노을나무', skill: 'wood', tool: 'axe', hp: 50, solid: 0.55, pick: 0.95, tall: 3.4, yields: [{ id: 'duskwood', n: [5, 7] }, { id: 'branch', n: [1, 2] }], bare: { id: 'branch', n: [1, 1] }, regrow: 1.4 },
+  ginkgo: { name: '은행나무', skill: 'wood', tool: 'axe', hp: 26, solid: 0.34, pick: 0.75, tall: 3.2, yields: [{ id: 'nut', n: [4, 6] }, { id: 'branch', n: [2, 3] }], bare: { id: 'nut', n: [1, 2] }, regrow: 1 },
+  greatStump: { name: '큰 그루터기', skill: 'wood', tool: 'axe', hp: 40, solid: 0.95, pick: 1.2, tall: 1.2, yields: [{ id: 'duskwood', n: [3, 5] }, { id: 'glowcap', n: [1, 1], chance: 0.4 }], regrow: 1.8 },
+  glowcap: { name: '빛버섯', skill: 'forage', hp: 1, solid: 0, pick: 0.5, tall: 0.5, yields: [{ id: 'glowcap', n: [1, 2] }], regrow: 0.8 },
+  moonRock: { name: '달수정', skill: 'mine', tool: 'pick', hp: 66, solid: 0.8, pick: 1.1, tall: 2.4, yields: [{ id: 'moonstone', n: [2, 3] }], regrow: 2.2 },
+  moonflower: { name: '달맞이꽃', skill: 'forage', hp: 1, solid: 0, pick: 0.5, tall: 0.6, yields: [{ id: 'flowerMoon', n: [1, 2] }], regrow: 0.9 },
+  bundle: { name: '주인 잃은 보따리', skill: 'forage', hp: 1, solid: 0, pick: 0.65, tall: 0.6, yields: [], regrow: 4 },
   cross: { name: '표시된 땅', skill: 'mine', tool: 'pick', hp: 34, solid: 0, pick: 0.9, tall: 0.3, yields: [], regrow: 0 },
 }
 /** Nodes that hold something different every time. */
-export const LOOT: NodeKind[] = ['crate', 'frozenCrate', 'barrel', 'flotsam', 'sunken', 'cross']
+export const LOOT: NodeKind[] = ['crate', 'frozenCrate', 'barrel', 'flotsam', 'sunken', 'cross', 'bundle']
 
 export type Species =
   | 'rabbit' | 'deer' | 'boar' | 'wolf' | 'moose' | 'bear' | 'golem' | 'sprite'

@@ -362,7 +362,7 @@ export class Ground {
 }
 
 /** The colour of the shallows. */
-const SHALLOW: Partial<Record<Land['id'], [number, number, number]>> = { red: [0.46, 0.42, 0.74], snow: [0.42, 0.52, 0.88], port: [0.34, 0.41, 0.72] }
+const SHALLOW: Partial<Record<Land['id'], [number, number, number]>> = { red: [0.46, 0.42, 0.74], snow: [0.42, 0.52, 0.88], port: [0.34, 0.41, 0.72], mist: [0.36, 0.34, 0.8] }
 
 /** The sea, the lake and the river are one sheet of water. */
 export class Water {

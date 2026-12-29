@@ -1,6 +1,6 @@
 // The places of the islands, and what they are called.
 
-import { ISLETS, LIGHT, OASIS, QUAY, RED_GATE, RED_SHORE, RIBS, RING, SNOW_SHORE, SPRING, WHALER, FROZEN, HALL } from './lands.ts'
+import { DAWN, HOLLOW, ISLETS, LIGHT, MIST_SHORE, MOON_POND, OASIS, QUAY, RED_GATE, RED_SHORE, RIBS, RING, SNOW_SHORE, SPRING, STUMPS, WHALER, FROZEN, HALL } from './lands.ts'
 import { HILL, LAKE, RUINS } from './terrain.ts'
 import type { LandId } from './land.ts'
 import type { World } from './world.ts'
@@ -10,6 +10,7 @@ export type PlaceId =
   | 'redShore' | 'canyon' | 'oasis' | 'dune' | 'ribs' | 'steppe' | 'mesa'
   | 'snowShore' | 'whaler' | 'snow' | 'taiga' | 'frozen' | 'spring' | 'hall' | 'ice'
   | 'quay' | 'ring' | 'light' | 'heath' | 'cove' | 'islet'
+  | 'mistShore' | 'glow' | 'dusk' | 'stumps' | 'hollow' | 'pond' | 'dawn'
 /** What the islands are called, and where they lie. */
 export const LANDS: Record<LandId, { name: string; x: number; z: number }> = {
   home: { name: '첫 섬', x: 0, z: 0 }, red: { name: '붉은바위 섬', x: 480, z: 130 }, snow: { name: '흰숨 섬', x: -90, z: -520 }, port: { name: '까마귀 항구', x: -430, z: 250 }, mist: { name: '보라안개 섬', x: -560, z: -260 },
@@ -49,6 +50,13 @@ export const PLACES: Record<PlaceId, { name: string; text: string; at?: [number,
   heath: { name: '까마귀 언덕', text: '빨래와 깃발이 함께 펄럭입니다', at: on('port', { x: -34, z: 4 }) },
   cove: { name: '바람 자는 만', text: '배들이 서로 모르는 척 떠 있습니다' },
   islet: { name: '이름 없는 바위섬', text: '누가 땅을 판 자국이 있습니다', at: on('port', ISLETS[1]) },
+  mistShore: { name: '메아리 없는 물가', text: '파도 소리가 등 뒤에서 뚝 그칩니다', at: on('mist', MIST_SHORE) },
+  glow: { name: '숨 쉬는 숲', text: '풀잎이 천천히 밝아졌다 어두워집니다', at: on('mist', { x: -62, z: -2 }) },
+  dusk: { name: '노을숲', text: '여기서는 늘 저녁입니다', at: on('mist', { x: 26, z: 50 }) },
+  stumps: { name: '등걸벌', text: '누가 이 나무들을 다 베었을까요', at: on('mist', STUMPS) },
+  hollow: { name: '안개 굳은 골', text: '안개가 바닥에 닿아 돌이 됩니다', at: on('mist', HOLLOW) },
+  pond: { name: '달못', text: '달이 하늘보다 물에 먼저 뜹니다', at: on('mist', MOON_POND) },
+  dawn: { name: '해돋이 언덕', text: '풀이 한쪽으로 누워 있습니다. 무언가 여기서 잠을 잡니다', at: on('mist', DAWN) },
 }
 
 /** What sailors call the water at some spot, or nothing on land. */
@@ -96,6 +104,11 @@ function abroad(id: LandId, x: number, z: number, b: string): PlaceId | null {
     if (by(WHALER, 11)) return 'whaler'
     if (b === 'water' || (b === 'ice' && by(FROZEN, 30))) return 'frozen'
     return b === 'beach' ? 'snowShore' : (b as PlaceId)
+  }
+  if (id === 'mist') {
+    if (b === 'sea') return null
+    if (b === 'water' || Math.hypot((x - MOON_POND.x) / MOON_POND.rx, (z - MOON_POND.z) / MOON_POND.rz) < 1.2) return 'pond'
+    return b === 'beach' ? 'mistShore' : (b as PlaceId)
   }
   if (id !== 'port') return null
   if (b === 'sea') return Math.hypot(x - 52, z) < 34 ? 'cove' : null

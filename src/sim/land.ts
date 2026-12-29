@@ -26,7 +26,8 @@ export const STEEP = 2
 export type LandId = 'home' | 'red' | 'snow' | 'port' | 'mist'
 export type Biome =
   | 'sea' | 'beach' | 'meadow' | 'birch' | 'oak' | 'pine' | 'rock' | 'ruins' | 'water'
-  | 'dune' | 'steppe' | 'mesa' | 'canyon' | 'oasis' | 'snow' | 'taiga' | 'ice' | 'spring' | 'quay' | 'heath' | 'glow'
+  | 'dune' | 'steppe' | 'mesa' | 'canyon' | 'oasis' | 'snow' | 'taiga' | 'ice' | 'spring' | 'quay' | 'heath'
+  | 'glow' | 'dusk' | 'stumps' | 'hollow' | 'dawn'
 
 export type Line = readonly (readonly [number, number])[]
 /** Rounds the corners of a hand-placed line. */

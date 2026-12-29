@@ -4,7 +4,7 @@ import { mulberry, noise2, polyDist, range } from './rng.ts'
 import { NODES, NOTES, type NodeKind } from './data.ts'
 import { HALF, HILL, HUT, KEEPER_ROUTE, RUINS, SPAWN, type Biome } from './terrain.ts'
 import type { Land, LandId } from './land.ts'
-import { HALL, LIGHT, OASIS, QUAY, RED_POOL, RIBS, RING, SPRING } from './lands.ts'
+import { DAWN, HALL, LIGHT, MIST_GATES, MIST_SHORE, MOON_POND, OASIS, QUAY, RED_POOL, RIBS, RING, SPRING } from './lands.ts'
 
 export interface Node {
   id: number
@@ -129,6 +129,7 @@ interface Sort {
   size?: [number, number]
 }
 const from = (x: number, z: number, o: { x: number; z: number }) => Math.hypot(x - o.x, z - o.z)
+const pondy = (x: number, z: number) => Math.hypot((x - MOON_POND.x) / MOON_POND.rx, (z - MOON_POND.z) / MOON_POND.rz)
 const palmy = (x: number, z: number) => Math.hypot((x - OASIS.x) / OASIS.rx, (z - OASIS.z) / OASIS.rz)
 /** What grows where. Places count from the middle of the island. */
 const SORTS: Partial<Record<LandId, Sort[]>> = {
@@ -170,12 +171,30 @@ const SORTS: Partial<Record<LandId, Sort[]>> = {
     { kind: 'pebble', want: 26, gap: 2, where: (b) => (b === 'beach' ? 0.8 : 0.1) },
     { kind: 'driftwood', want: 16, gap: 5, where: (b, _x, _z, h) => (b === 'beach' && h < 0.5 ? 1 : 0) },
   ],
+  mist: [
+    { kind: 'greatStump', want: 34, gap: 5.6, where: (b) => (b === 'stumps' ? 1 : b === 'dusk' ? 0.02 : 0), size: [0.85, 1.3] },
+    { kind: 'moonRock', want: 24, gap: 4.6, where: (b) => (b === 'hollow' ? 1 : 0), size: [0.75, 1.5] },
+    { kind: 'moonRock', want: 8, gap: 12, where: (b, _x, _z, h) => (b === 'glow' && h > 4 ? 1 : 0), size: [0.7, 1.1] },
+    { kind: 'moonTree', want: 185, gap: 3.1, where: (b, x, z, _h, t) => (b === 'glow' ? (pondy(x, z) < 1.7 ? 0.1 : 1) * t : b === 'dusk' ? 0.03 * t : 0), size: [0.8, 1.35] },
+    { kind: 'duskTree', want: 104, gap: 3.6, where: (b, _x, _z, _h, t) => (b === 'dusk' ? t : b === 'glow' ? 0.012 : 0), size: [0.85, 1.3] },
+    { kind: 'ginkgo', want: 26, gap: 4.4, where: (b) => (b === 'dusk' ? 0.35 : b === 'glow' ? 0.07 : 0), size: [0.85, 1.25] },
+    { kind: 'rock', want: 40, gap: 4.6, where: (b) => (b === 'glow' ? 0.3 : b === 'beach' ? 0.24 : b === 'hollow' ? 0.3 : b === 'dusk' ? 0.12 : 0), size: [0.7, 1.35] },
+    { kind: 'glowcap', want: 74, gap: 1.8, where: (b, _x, _z, _h, t) => (b === 'glow' ? 0.5 * t : b === 'stumps' ? 0.8 : b === 'hollow' ? 0.5 : b === 'dusk' ? 0.15 : 0), size: [0.85, 1.4] },
+    { kind: 'moonflower', want: 34, gap: 1.6, where: (b, x, z, h) => (h > 0.25 && pondy(x, z) < 1.75 ? 1 : b === 'dawn' ? 0.5 : b === 'glow' ? 0.03 : 0) },
+    { kind: 'bush', want: 24, gap: 2.4, where: (b) => (b === 'glow' ? 0.4 : b === 'dusk' ? 0.6 : 0) },
+    { kind: 'fiber', want: 70, gap: 1.9, where: (b, _x, _z, h) => (b === 'glow' ? 0.4 : b === 'dusk' || b === 'stumps' ? 0.5 : b === 'beach' && h > 0.6 ? 0.6 : 0) },
+    { kind: 'mushroom', want: 18, gap: 2, where: (b) => (b === 'dusk' ? 1 : 0) },
+    { kind: 'bundle', want: 10, gap: 24, where: (b, _x, _z, h) => (b === 'glow' ? 0.6 : b === 'hollow' || b === 'dusk' ? 0.4 : b === 'stumps' && h > 1 ? 0.4 : 0), size: [0.95, 1.1] },
+    { kind: 'pebble', want: 36, gap: 2, where: (b) => (b === 'beach' ? 0.7 : b === 'hollow' ? 0.6 : 0.1) },
+    { kind: 'driftwood', want: 14, gap: 6, where: (b, _x, _z, h) => (b === 'beach' && h < 0.5 ? 1 : 0) },
+  ],
 }
 /** Open places on which nothing large stands. */
 const CLEAR: Partial<Record<LandId, [{ x: number; z: number }, number][]>> = {
   red: [[RIBS, 11], [RED_POOL, 4]],
   snow: [[HALL, 16.5], [SPRING, 4]],
   port: [[LIGHT, 6], [RING, 10.5], [{ x: (QUAY.x0 + QUAY.x1) / 2, z: 0 }, 9]],
+  mist: [[DAWN, 13.5], [MIST_SHORE, 6], ...MIST_GATES.map((g): [{ x: number; z: number }, number] => [g, 5])],
 }
 /** Numbers of the things on the k-th island begin here. */
 export const FIRST = (k: number) => k * 10_000_000

@@ -8,6 +8,7 @@ import { NODES } from '../sim/data.ts'
 import { LOCAL, modelOf, SINGLE, VARIANTS } from './flora.ts'
 import { Batch } from './batch.ts'
 import { lambert, stylize, U } from './style.ts'
+import { MISTY } from './glades.ts'
 import { WILD } from './wilds.ts'
 
 interface Falling {
@@ -43,7 +44,7 @@ export class NodeView {
 
   /** The models of what grows on the first island. Slow, so it reports how far along it is. */
   *build(): Generator<number> {
-    const kinds = (Object.keys(NODES) as NodeKind[]).filter((k) => !WILD.includes(k))
+    const kinds = (Object.keys(NODES) as NodeKind[]).filter((k) => !WILD.includes(k) && !MISTY.includes(k))
     for (const [i, kind] of kinds.entries()) {
       this.make(kind, 'home')
       yield (i + 1) / kinds.length
@@ -59,7 +60,7 @@ export class NodeView {
   private readonly made = new Set<string>()
   private readonly mats = (() => {
     const tall = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, fx: true, hole: true, gloss: true, rim: 0.4 })
-    const small = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, fx: true, rim: 0.3 })
+    const small = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, fx: true, gloss: true, rim: 0.3 })
     // What drifts rides on the water by itself.
     const sea = stylize(lambert({ side: THREE.DoubleSide }), {
       sway: true, fx: true, rim: 0.3, key: 'adrift', uniforms: { uLevel: this.level },
@@ -111,13 +112,15 @@ export class NodeView {
       else this.rising.set(id, t + dt * 1.4)
     }
     const w = this.world
+    const day = !w.night
     for (const b of this.batches.values()) b.n = 0
     for (const n of w.nodesNear(focus.x, focus.z, radius)) {
       const own = LOCAL[n.kind]
       const over = own && w.terrain.over(n.x, n.z)?.id
       const land = over && own.includes(over) ? over : undefined
       if (!this.made.has(n.kind + (land ?? 'home'))) this.make(n.kind, land ?? 'home')
-      const b = this.batches.get(n.kind + (SINGLE.includes(n.kind) ? 0 : n.v) + (n.gone ? 'x' : '') + (land ?? ''))
+      // Some flowers only open at night.
+      const b = this.batches.get(n.kind + (SINGLE.includes(n.kind) ? 0 : n.v) + (n.gone || (day && n.kind === 'moonflower') ? 'x' : '') + (land ?? ''))
       if (!b) continue
       const y = NODES[n.kind].afloat ? 0 : (n.kind === 'coral' ? w.terrain.h(n.x, n.z) : w.groundY(n.x, n.z)) - (n.kind === 'driftwood' ? 0.02 : 0)
       const g = this.rising.get(n.id)

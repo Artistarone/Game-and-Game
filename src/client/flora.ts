@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { mulberry, noise2, type Rng } from '../sim/rng.ts'
 import type { NodeKind } from '../sim/data.ts'
 import type { LandId } from '../sim/land.ts'
+import { MISTY, mistOf } from './glades.ts'
 import { snowed, wildOf } from './wilds.ts'
 import { C, Geo, brushed, curve, lum, mix, ramp, type V3 } from './geo.ts'
 
@@ -283,7 +284,7 @@ function palm(v: number): Geo {
 export function stump(kind: NodeKind, v: number): Geo {
   const g = new Geo()
   const rng = mulberry(500 + v)
-  const [c, r, cut] = kind === 'cactus' ? [C(0x5c7f4e), 0.24, C(0xcfe09a)] : kind === 'snowpine' ? [C(0x5a4458), 0.29, C(0xd0a08c)] : kind === 'datepalm' ? [C(0xa8644a), 0.36, C(0xe6b07c)] : kind === 'oak' ? [BARK.oak, 0.38, C(0xdca46c)] : kind === 'birch' ? [BARK.birch, 0.2, C(0xf2d0a0)] : kind === 'pine' ? [BARK.pine, 0.27, C(0xdd9464)] : [BARK.palm, 0.25, C(0xe6bc8c)]
+  const [c, r, cut] = kind === 'moonTree' ? [C(0xc9c0ee), 0.23, C(0xb4d0ff)] : kind === 'duskTree' ? [C(0x5e3242), 0.36, C(0xff7a5a)] : kind === 'ginkgo' ? [C(0xb09cc4), 0.19, C(0xffe08a)] : kind === 'cactus' ? [C(0x5c7f4e), 0.24, C(0xcfe09a)] : kind === 'snowpine' ? [C(0x5a4458), 0.29, C(0xd0a08c)] : kind === 'datepalm' ? [C(0xa8644a), 0.36, C(0xe6b07c)] : kind === 'oak' ? [BARK.oak, 0.38, C(0xdca46c)] : kind === 'birch' ? [BARK.birch, 0.2, C(0xf2d0a0)] : kind === 'pine' ? [BARK.pine, 0.27, C(0xdd9464)] : [BARK.palm, 0.25, C(0xe6bc8c)]
   limb(g, [[0, -0.1, 0], [0, 0.18, 0], [0.01, 0.4, 0]], r * 1.15, r * 0.95, c, 7, 2)
   if (kind !== 'palm' && kind !== 'cactus' && kind !== 'datepalm') roots(g, r, 5, c, rng)
   for (const [k, q] of [[0.9, 0.55], [0.62, 0.42], [0.36, 0.6]] as const) g.loft([{ p: [0, 0.39 + (1 - k) * 0.012, 0], r: r * k }, { p: [0, 0.408 + (1 - k) * 0.022, 0], r: r * k }], 7, ramp(cut, q), { flat: true })
@@ -359,7 +360,7 @@ export function veined(v: number, tone: number, ores: number[], shine: number): 
   })
   return g
 }
-function shard(g: Geo, h: number, r: number, c: THREE.Color, lit: THREE.Color, rng: Rng) {
+export function shard(g: Geo, h: number, r: number, c: THREE.Color, lit: THREE.Color, rng: Rng) {
   const n = 5
   const p: V3[] = []
   for (let i = 0; i < n; i++) {
@@ -489,7 +490,7 @@ function flower(v: number, hue: 'red' | 'blue' | 'yellow'): Geo {
   return g
 }
 
-function pebble(v: number, tones = [0x7f7384, 0xb7a298]): Geo {
+export function pebble(v: number, tones = [0x7f7384, 0xb7a298]): Geo {
   const rng = mulberry(1200 + v)
   const g = new Geo()
   for (const [x, z, s] of [[0, 0, 1], [0.3, 0.1, 0.66], [-0.17, 0.26, 0.54]] as V3[]) {
@@ -498,10 +499,10 @@ function pebble(v: number, tones = [0x7f7384, 0xb7a298]): Geo {
   return g
 }
 
-function driftwood(v: number): Geo {
+export function driftwood(v: number, tone = 0xb0988a): Geo {
   const rng = mulberry(1300 + v)
   const g = new Geo()
-  const c = C(0xb0988a)
+  const c = C(tone)
   const shade = () => ramp(c, 0.4 + rng() * 0.2)
   limb(g, [[-0.76, 0.1, 0.05], [-0.2, 0.18, -0.06], [0.35, 0.12, 0.06], [0.86, 0.22, -0.06]], 0.135, 0.05, shade(), 5, 5)
   limb(g, [[0.05, 0.14, 0], [0.24, 0.28, 0.24], [0.33, 0.4, 0.44]], 0.065, 0.02, shade(), 4, 3)
@@ -597,7 +598,7 @@ export const VARIANTS = 3
 /** What comes in one shape only. */
 export const SINGLE: NodeKind[] = ['crate', 'bottle', 'frozenCrate', 'cross', 'sunken']
 /** Things of home that take on the colours of the island they lie on. */
-export const LOCAL: Partial<Record<NodeKind, LandId[]>> = { rock: ['snow'], crystalRock: ['snow'], copperRock: ['red'], pebble: ['red', 'snow'], driftwood: ['snow'] }
+export const LOCAL: Partial<Record<NodeKind, LandId[]>> = { rock: ['snow', 'mist'], crystalRock: ['snow'], copperRock: ['red'], pebble: ['red', 'snow', 'mist'], driftwood: ['snow', 'mist'], fiber: ['mist'], bush: ['mist'] }
 /** The model of a thing, whole or worked out. Null when nothing is left. */
 export function modelOf(kind: NodeKind, v: number, gone: boolean, land: LandId = 'home'): Geo | null {
   if (land === 'red') switch (kind) {
@@ -609,6 +610,10 @@ export function modelOf(kind: NodeKind, v: number, gone: boolean, land: LandId =
     case 'crystalRock': return gone ? rubble(v, 0x7a749c) : snowed(spikes(v + 7, 0x1786c8, 0x9cf4ff, 0x746d98, 0.4, 0.75), 0.93)
     case 'pebble': return gone ? null : snowed(pebble(v, [0x6b6490, 0x8f89ae]), 0.8)
     case 'driftwood': return gone ? null : snowed(driftwood(v), 0.75)
+  }
+  if (land === 'mist' || MISTY.includes(kind)) {
+    const g = mistOf(kind, v, gone)
+    if (g || MISTY.includes(kind)) return g
   }
   switch (kind) {
     case 'oak': return gone ? stump(kind, v) : oak(v)

@@ -2,7 +2,7 @@
 
 import * as THREE from 'three'
 import type { Land, LandId } from '../sim/land.ts'
-import { FROZEN, HALL, OASIS, RED_POOL, SPRING, type Port, type Red, type Snow } from '../sim/lands.ts'
+import { DAWN, FROZEN, HALL, HOLLOW, MOON_POND, OASIS, RED_POOL, SPRING, STUMPS, type Mist, type Port, type Red, type Snow } from '../sim/lands.ts'
 import { clamp, fbm, noise2, smoothstep } from '../sim/rng.ts'
 import { HILL } from '../sim/terrain.ts'
 
@@ -106,11 +106,31 @@ function portSoil(l: Port, x: number, z: number): Soil {
     bank: 0,
   }
 }
+function mistSoil(l: Mist, x: number, z: number): Soil {
+  const c = l.coastal(x, z)
+  const h = l.h(x, z)
+  const bw = l.beachWidth(x, z)
+  const patch = fbm(x * 0.085, z * 0.085, l.seed + 40, 3)
+  const hollow = smoothstep(-0.02, 0.1, inOval(x, z, HOLLOW)) * smoothstep(4.2, 3, h)
+  const hill = smoothstep(DAWN.r + 2, DAWN.r - 3, Math.hypot(x - DAWN.x, z - DAWN.z)) * smoothstep(7, 8.6, h)
+  const pond = inOval(x, z, MOON_POND)
+  const sand = Math.max(1 - smoothstep(bw - 0.6, bw + 1.6, c), h < 0.35 ? smoothstep(0.42, 0.1, h) : 0)
+  return {
+    sand,
+    forest: clamp(smoothstep(0.02, 0.34, patch) * (1 - hill) * (1 - hollow) * 0.95),
+    dirt: clamp(smoothstep(2, 0.6, l.trailAt(x, z)) * (1 - sand) * smoothstep(-0.1, 0.2, h) * 0.9),
+    rock: clamp(smoothstep(0.75, 1.3, l.slope(x, z)) + hollow * smoothstep(-0.5, 0.35, patch)),
+    gold: clamp(l.dusky(x, z) + 0.6 * smoothstep(-0.02, 0.16, inOval(x, z, STUMPS)) * smoothstep(-0.1, 0.4, patch)),
+    cool: Math.max(hill, smoothstep(4.2, 5.6, h) * 0.45),
+    bank: Math.max(smoothstep(-0.9, -0.3, pond), smoothstep(bw + 0.5, bw + 4.5, c)),
+  }
+}
 export function soilAt(l: Land, x: number, z: number): Soil {
   switch (l.id) {
     case 'red': return redSoil(l as Red, x, z)
     case 'snow': return snowSoil(l as Snow, x, z)
     case 'port': return portSoil(l as Port, x, z)
+    case 'mist': return mistSoil(l as Mist, x, z)
     default: return homeSoil(l, x, z)
   }
 }
@@ -136,6 +156,8 @@ export interface Palette {
   shade: number
   /** Added to the ground's own colour at the tips of the grass. */
   tip: [number, number, number]
+  /** Light that wanders through the tips of the grass, if any does. */
+  shimmer?: [number, number, number]
   /** More strokes for the painter: may change `c`, knows `w a b n1 n2 n3 h`. */
   extra?: string
   /** Painted into the ground up close, where `mk` says so: may change `paint`, knows `gw g1 g2 g3 mk`. */
@@ -215,6 +237,27 @@ export const PALETTES: Partial<Record<LandId, Palette>> & { home: Palette } = {
       slab = mix( vec3( 0.43, 0.35, 0.31 ) * ( 0.75 + g1 * 0.5 ), slab, smoothstep( 0.04, 0.27, fl.g ) );
       slab *= 0.94 + 0.1 * smoothstep( 0.3, 0.8, fl.g );
       paint = mix( paint, slab * ( 0.72 + 0.28 * smoothstep( 0.2, 0.75, dot( paint, vec3( 0.4 ) ) ) ), mk );`,
+  },
+  mist: {
+    grounds: [0x3f25a6, 0x5733cc, 0x7446e6, 0x5a1c9e, 0x8a2cc4, 0x5c2c96, 0x7c3cac, 0xa850b4, 0x7a2a6c, 0xa24a78, 0x5648c0, 0x7060e0, 0x988cf4, 0x4a3ca2, 0x6656c4],
+    show: [[0.6, 0.62], [0.6, 0.6], [0.6, 0.45]],
+    floor: [0x35187e, 0x4a2298, 0x861fa4, 0x3c2a96],
+    rock: [0x3d3a9c, 0x5552bc, 0x2a2476, 0x8a88ea],
+    dirt: [0x6a4aa4, 0x8a68c0, 0xac8cdc, 0x523688, 0x6a5ab4, 0x8c7cd2],
+    sand: [0x7f78cc, 0x9f94e0, 0x6660b4, 0xe0b8ee, 0x534a98, 0x5a58a8, 0x7a78c8, 0x2e2a74],
+    bank: [0x3a2880, 0x543ea0, 0x2a2066, 0x2f62a8],
+    steep: 0x57529e, shade: 0x4a2f9c, tip: [0.015, 0.1, 0.2], shimmer: [0.06, 0.62, 0.95],
+    extra: `
+      // Leaves that fell last night, still bright.
+      float lf = smoothstep( 0.6, 0.72, fb( w * 0.9 + 77.0 ) ) * smoothstep( 0.45, 0.6, n1 );
+      c = mix( c, mix( vec3( 0.62, 0.12, 0.80 ), vec3( 0.80, 0.22, 0.42 ), b.r ), lf * 0.6 * ( 1.0 - a.a ) );`,
+    mask: 'clamp( cut( a.a, n2, 0.12 ) * step( h, 2.95 ) + b.a * smoothstep( 1.4, 0.4, h ) * 0.7, 0.0, 1.0 )',
+    detail: `
+      // Dust of the stones, each grain with its own moment.
+      vec2 gc = floor( gw * 13.0 );
+      float gr = fract( sin( dot( gc, vec2( 41.3, 289.1 ) ) ) * 43758.5453 );
+      float wink = step( 0.975, gr ) * ( 0.25 + 0.75 * smoothstep( 0.75, 1.0, sin( uTime * 0.9 + gr * 917.0 + gw.x * 0.4 ) ) );
+      paint += vec3( 0.75, 0.85, 1.0 ) * wink * smoothstep( 0.34, 0.08, length( fract( gw * 13.0 ) - 0.5 ) ) * 0.5 * smoothstep( 0.15, 0.5, mk );`,
   },
 }
 export const paletteOf = (l: Land): Palette => PALETTES[l.id] ?? PALETTES.home

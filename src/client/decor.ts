@@ -189,7 +189,7 @@ export abstract class Decor {
       return g
     }
     const mat = stylize(lambert({ side: THREE.DoubleSide }), {
-      sway: true, clear: true, rim: 0, key: 'grass', uniforms: { uPaint: { value: this.ground.painting.texture }, uFeet, uTip: { value: new THREE.Vector3(...pal.tip) } },
+      sway: true, clear: true, rim: 0, key: pal.shimmer ? 'grasslit' : 'grass', uniforms: { uPaint: { value: this.ground.painting.texture }, uFeet, uTip: { value: new THREE.Vector3(...pal.tip) }, uShimmer: { value: new THREE.Vector3(...(pal.shimmer ?? [0, 0, 0])) } },
       edit: (s) => {
         s.vertexShader = s.vertexShader
           .replace('#include <common>', `#include <common>
@@ -204,6 +204,16 @@ export abstract class Decor {
             float near = smoothstep( 0.75, 0.0, length( off ) );
             styled.xz += normalize( off + 0.001 ) * near * aSway * 0.9;
             styled.y -= near * aSway * 0.45;`)
+        if (!pal.shimmer) return
+        // The whole meadow brightens and darkens, slowly, in waves.
+        s.vertexShader = s.vertexShader
+          .replace('uniform vec3 uTip;', 'uniform vec3 uTip; varying float vTip;')
+          .replace('vec4 root = instanceMatrix[ 3 ];', 'vec4 root = instanceMatrix[ 3 ]; vTip = color.r * color.r * ( 0.55 + color.g * 0.9 );')
+        s.fragmentShader = s.fragmentShader
+          .replace('uniform float uTime;', 'uniform float uTime; uniform vec3 uShimmer; varying float vTip;')
+          .replace('float rimK =', `float breath = 0.42 + 0.58 * smoothstep( - 0.7, 0.9, sin( uTime * 0.55 + vWorld.x * 0.11 + sin( vWorld.z * 0.13 + uTime * 0.21 ) * 1.6 ) );
+          outgoingLight += uShimmer * vTip * breath;
+          float rimK =`)
       },
     })
     const high = o.tall ?? 1
@@ -261,7 +271,7 @@ export abstract class Decor {
     return g
   }
 
-  protected reeds(sway: THREE.Material): Bunch[] {
+  protected reeds(sway: THREE.Material, tone: [number, number, number, number] = [0x6b8040, 0xc2bd62, 0x9a9850, 0x7a4a38]): Bunch[] {
     const rng = this.rng
     return [0, 1].map(() => {
       const g = new Geo()
@@ -274,13 +284,13 @@ export abstract class Decor {
         const w = 0.026
         const x = Math.cos(a) * d
         const z = Math.sin(a) * d
-        const c = mix(C(0x6b8040), C(0xc2bd62), rng())
+        const c = mix(C(tone[0]), C(tone[1]), rng())
         const n: V3 = [Math.cos(a) * 0.3, 0.9, Math.sin(a) * 0.3]
         g.leaf([[x - w, -0.3, z], [x + w, -0.3, z], [x + Math.cos(a) * l * 0.4 + w * 0.8, h * 0.6, z + Math.sin(a) * l * 0.4], [x + Math.cos(a) * l * 0.4 - w * 0.8, h * 0.6, z + Math.sin(a) * l * 0.4]], n, lum(c, 0.72))
         g.leaf([[x + Math.cos(a) * l * 0.4 - w * 0.8, h * 0.6, z + Math.sin(a) * l * 0.4], [x + Math.cos(a) * l * 0.4 + w * 0.8, h * 0.6, z + Math.sin(a) * l * 0.4], [x + Math.cos(a) * l, h, z + Math.sin(a) * l]], n, c)
         if (i % 4 === 0) {
-          g.loft([{ p: [x, -0.2, z], r: 0.013 }, { p: [x * 1.2, h * 1.12, z * 1.2], r: 0.011 }], 3, C(0x9a9850), { along: true })
-          g.blob([x * 1.2, h * 1.16, z * 1.2], [0.05, 0.15, 0.05], C(0x7a4a38), { detail: 1 })
+          g.loft([{ p: [x, -0.2, z], r: 0.013 }, { p: [x * 1.2, h * 1.12, z * 1.2], r: 0.011 }], 3, C(tone[2]), { along: true })
+          g.blob([x * 1.2, h * 1.16, z * 1.2], [0.05, 0.15, 0.05], C(tone[3]), { detail: 1 })
         }
       }
       return this.bunch(g, sway)
@@ -289,17 +299,17 @@ export abstract class Decor {
   /** Things that lie on the water and rise and fall with it. */
   protected afloat(): THREE.Material {
     return stylize(lambert({ side: THREE.DoubleSide }), {
-      rim: 0, key: 'float', uniforms: { uLevel: this.level },
+      rim: 0, key: 'float', gloss: true, uniforms: { uLevel: this.level },
       edit: (e) => {
         e.vertexShader = e.vertexShader.replace('#include <common>', '#include <common>\nuniform float uLevel;').replace('styled = modelMatrix * styled;', `styled = modelMatrix * styled;
           styled.y += uLevel + sin( uTime * 1.1 + styled.x * 1.7 + styled.z ) * 0.012;`)
       },
     })
   }
-  protected lilies(): Bunch {
+  protected lilies(pad = 0x6f8f4a, petals: [number, number] = [0xffd9e6, 0xf7a9c4], glow = 0): Bunch {
     const lily = new Geo()
     for (const [x, z, s] of [[0, 0, 1], [0.62, 0.2, 0.7], [-0.3, 0.58, 0.55]] as V3[]) {
-      const c = C(0x6f8f4a)
+      const c = C(pad)
       const pts: V3[] = []
       for (let i = 0; i <= 11; i++) {
         const a = 0.35 + (i / 11) * 5.6
@@ -307,12 +317,14 @@ export abstract class Decor {
       }
       for (let i = 0; i < 11; i++) lily.leaf([[x, 0.02, z], pts[i], pts[i + 1]], [0, 1, 0], lum(c, 0.9 + (i % 2) * 0.16))
     }
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * 6.28
-      const q = (r: number, d: number, y: number): V3 => [Math.cos(a + d) * r, y, Math.sin(a + d) * r]
-      lily.leaf([q(0.02, 0, 0.05), q(0.1, 0.3, 0.1), q(0.17, 0, 0.15 + (i % 2) * 0.05), q(0.1, -0.3, 0.1)], [0, 1, 0], i % 2 ? C(0xffd9e6) : C(0xf7a9c4))
-    }
-    lily.blob([0, 0.09, 0], 0.035, C(0xf7d25a), { detail: 1 })
+    lily.finish(0, glow, () => {
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * 6.28
+        const q = (r: number, d: number, y: number): V3 => [Math.cos(a + d) * r, y, Math.sin(a + d) * r]
+        lily.leaf([q(0.02, 0, 0.05), q(0.1, 0.3, 0.1), q(0.17, 0, 0.15 + (i % 2) * 0.05), q(0.1, -0.3, 0.1)], [0, 1, 0], C(petals[i % 2 ? 0 : 1]))
+      }
+      lily.blob([0, 0.09, 0], 0.035, C(0xf7d25a), { detail: 1 })
+    })
     return this.bunch(lily, this.afloat(), false)
   }
   /** Upright buttresses with sharp ribs, one unit high, the tallest in the middle. */

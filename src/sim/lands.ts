@@ -264,5 +264,114 @@ export class Port extends Land {
   }
 }
 
+// ----------------------------------------------------------------- the island in the mist
+
+export const MIST_SHORE = { x: 82, z: 43 }
+/** Bare and round, in the middle of everything. Here the light comes first. */
+export const DAWN = { x: -18, z: -36, r: 13 }
+export const MOON_POND = { x: 31, z: 4, rx: 15, rz: 10.5 }
+/** Where the mist has turned to stone. */
+export const HOLLOW = { x: 50, z: -52, rx: 25, rz: 14.5 }
+/** Somebody felled a whole forest here, long ago. */
+export const STUMPS = { x: -46, z: 38, rx: 33, rz: 23 }
+/** Trunks as wide as a house: place and radius. Their crowns are lost in the mist. */
+export const TRUNKS: { x: number; z: number; r: number }[] = [
+  { x: 7, z: 33, r: 3 }, { x: 40, z: 38, r: 2.1 }, { x: 64, z: 6, r: 2.3 }, { x: 18, z: 62, r: 2.4 }, { x: -12, z: 58, r: 2 }, { x: -70, z: 8, r: 2.4 }, { x: -44, z: 4, r: 2.1 },
+  { x: 14, z: -30, r: 2.2 }, { x: -52, z: -36, r: 2.3 }, { x: -22, z: -70, r: 2.5 }, { x: 16, z: -80, r: 2 }, { x: -78, z: -28, r: 1.9 }, { x: 80, z: -14, r: 1.9 }, { x: 52, z: 66, r: 1.9 }, { x: -22, z: 14, r: 1.9 },
+]
+/** Mushrooms one can stand under: place and height. */
+export const CAPS: { x: number; z: number; s: number }[] = [
+  { x: -17, z: 1, s: 3.9 }, { x: -50, z: -73, s: 2.6 }, { x: -39, z: -48, s: 3.2 }, { x: 18, z: -20, s: 2.4 }, { x: -39, z: 12, s: 2.2 }, { x: 63, z: -36, s: 2.8 }, { x: -32, z: -5, s: 3.3 }, { x: 4, z: -29, s: 3 },
+  { x: 19, z: -36, s: 3.6 }, { x: 32, z: -28, s: 2.4 }, { x: 9, z: -5, s: 2.2 }, { x: -2, z: 27, s: 2.8 }, { x: -59, z: -46, s: 3.4 }, { x: -63, z: -7, s: 3.8 }, { x: 46, z: 15, s: 2.6 }, { x: -56, z: 9, s: 3 },
+  { x: 2, z: -69, s: 3.2 }, { x: 36, z: -49, s: 2.5 }, { x: 37, z: -69, s: 2.4 }, { x: 59, z: -4, s: 3.8 }, { x: -11, z: 16, s: 2.8 }, { x: -9, z: -55, s: 3.7 },
+]
+/** The largest stones of the hollow: place and height. */
+export const SPIRES: { x: number; z: number; h: number }[] = [
+  { x: 59, z: -42, h: 5.2 }, { x: 62, z: -50, h: 4.4 }, { x: 69, z: -57, h: 4.3 }, { x: 47, z: -41, h: 5.7 }, { x: 36, z: -44, h: 4.3 }, { x: 53, z: -61, h: 4.7 }, { x: 41, z: -61, h: 5.6 }, { x: 42, z: -49, h: 4.4 }, { x: 48, z: -55, h: 5.7 }, { x: 29, z: -52, h: 3.7 }, { x: 35, z: -57, h: 4.2 },
+]
+/** Trees that have grown into one another. What stands in between is not always air. Place and facing. */
+export const MIST_GATES: { x: number; z: number; r: number }[] = [{ x: 66, z: 37, r: 0.9 }, { x: -70, z: 50, r: -1.1 }, { x: 70, z: -64, r: 0.5 }, { x: -56, z: -62, r: -0.6 }]
+/** How far the two trees of a gate stand from its middle. */
+export const GATE_HALF = 2.1
+/** Stones that stand round the top of the hill, with a way in towards the path. */
+export const RAYS: { x: number; z: number; r: number; h: number }[] = Array.from({ length: 9 }, (_, i) => {
+  const a = 1.25 + (i / 8) * 4.75
+  return { x: DAWN.x + Math.sin(a) * 9.6, z: DAWN.z + Math.cos(a) * 9.6, r: a, h: 3.4 - Math.abs(i - 4) * 0.34 }
+})
+const MIST_PATHS: Line[] = [
+  smooth([[90, 47], [78, 41], [64, 35], [52, 27], [38, 23], [22, 20], [9, 14], [1, 2], [-4, -12], [-11, -25], [-17, -34]]),
+  smooth([[9, 14], [-3, 21], [-18, 29], [-34, 36], [-52, 42], [-68, 49]]),
+  smooth([[52, 27], [56, 12], [52, -8], [44, -24], [42, -40], [52, -54], [67, -62]]),
+  smooth([[-4, -12], [-22, -9], [-38, -17], [-46, -32], [-45, -48], [-54, -60]]),
+]
+const MIST_RAMPS = [{ x: -5, z: -17, r: 13 }, { x: -40, z: -20, r: 12 }, { x: 78, z: -30, r: 10 }]
+export class Mist extends Land {
+  override readonly things = [
+    ...TRUNKS.map((t): [number, number, number] => [t.x, t.z, t.r * 1.12]),
+    ...MIST_GATES.flatMap((g): [number, number, number][] => [-1, 1].map((s) => [g.x + Math.cos(g.r) * s * GATE_HALF, g.z - Math.sin(g.r) * s * GATE_HALF, 0.7])),
+    ...RAYS.map((t): [number, number, number] => [t.x, t.z, 0.75]),
+    ...CAPS.map((t): [number, number, number] => [t.x, t.z, 0.12 * t.s]),
+    ...SPIRES.map((t): [number, number, number] => [t.x, t.z, 0.17 * t.h]),
+  ] as [number, number, number][]
+  constructor(seed: number) {
+    super('mist', -560, -260, seed)
+  }
+  protected coastAt(x: number, z: number) {
+    // The water's edge is a straight one where boats come in.
+    return lerp(this.rim(x, z, 103, 12, 9, 3.4), 96 - x * 0.886 - z * 0.463, smoothstep(30, 14, hypot(x - 88, z - 46)))
+  }
+  protected pathAt(x: number, z: number) {
+    return min(...MIST_PATHS.map((p) => polyDist(x, z, p)))
+  }
+  beachWidth(x: number, z: number) {
+    return 3.6 + 6.5 * smoothstep(40, 12, hypot(x - 92, z - 48)) + 1.4 * noise2(x * 0.05, z * 0.05, this.seed + 4)
+  }
+  /** Metres into the ground that lies higher: the whole north, but for the hollow and the way into it. */
+  shelf(x: number, z: number, c: number) {
+    const s = this.seed
+    const wob = 1.8 * noise2(x * 0.1, z * 0.1, s + 6)
+    const north = -19 - z + 8 * noise2(x * 0.04, 3.1, s + 5) * smoothstep(4, 16, min(...MIST_RAMPS.map((r) => Math.abs(x - r.x)))) + wob
+    return min(north, c - 9 + 3 * noise2(x * 0.06, z * 0.06, s + 7), -oval(x, z, HOLLOW) - wob, polyDist(x, z, MIST_PATHS[2]) - 5.4 - wob)
+  }
+  protected shape(x: number, z: number, c: number, trail: number) {
+    const s = this.seed
+    if (c < 0) return max(-6, c * 0.17)
+    const bw = this.beachWidth(x, z)
+    const flat = smoothstep(5, 1.5, trail)
+    // Old ground, full of humps where roots have grown over.
+    const roll = 0.75 * fbm(x * 0.045, z * 0.045, s + 8, 3) + 0.16 * noise2(x * 0.17, z * 0.17, s + 9)
+    let h = lerp((c / bw) * 0.75, 1.5 + roll * (1 - 0.65 * flat), smoothstep(bw - 0.7, bw + 1.8, c))
+    const ramp = max(...MIST_RAMPS.map((r) => smoothstep(r.r, r.r * 0.3, near(x, z, r))))
+    const w1 = lerp(0.62, 7.5, ramp)
+    h += 4.1 * smoothstep(-w1, w1, this.shelf(x, z, c))
+    // The hill, round as a loaf, with an easy way up from the south.
+    const d = near(x, z, DAWN)
+    const south = smoothstep(0.35, 0.9, ((x - DAWN.x) * 0.42 + (z - DAWN.z) * 0.91) / max(d, 0.1))
+    const w2 = lerp(2.6, 6.5, south)
+    h = lerp(h, 9.4, smoothstep(DAWN.r + w2, DAWN.r - w2 * 0.35, d + 0.8 * noise2(x * 0.15, z * 0.15, s + 10)))
+    // A pond that nobody has seen the bottom of.
+    const p = oval(x, z, MOON_POND) + 0.9 * noise2(x * 0.15, z * 0.15, s + 11)
+    h = lerp(h, min(h, 0.6), smoothstep(-6.5, -1.4, p))
+    h = lerp(h, -1.5, smoothstep(-1.5, 3.6, p))
+    // Where the great trunks stand, the ground is level enough for their roots.
+    return h
+  }
+  /** How much one stands in the forest of evening colours, 0 to 1. */
+  dusky(x: number, z: number) {
+    return smoothstep(26, 42, z * 0.86 + x * 0.34 + 13 * noise2(x * 0.03, z * 0.03, this.seed + 20)) * smoothstep(-2, 8, near(x, z, STUMPS) - 24)
+  }
+  biome(x: number, z: number): Biome {
+    const c = this.coastal(x, z)
+    if (c < 0) return 'sea'
+    const h = this.h(x, z)
+    if (h < 0.02) return 'water'
+    if (c < this.beachWidth(x, z) + 0.3) return 'beach'
+    if (near(x, z, DAWN) < DAWN.r + 2 && h > 7) return 'dawn'
+    if (h < 3.6 && oval(x, z, HOLLOW) > -1.5) return 'hollow'
+    if (h < 3.6 && oval(x, z, STUMPS) > -1) return 'stumps'
+    return this.dusky(x, z) > 0.5 ? 'dusk' : 'glow'
+  }
+}
+
 /** Every island but the first, in the order in which they are numbered. Only ever add to the end. */
-export const ABROAD: ((seed: number) => Land)[] = [(s) => new Red(s + 100), (s) => new Snow(s + 200), (s) => new Port(s + 300)]
+export const ABROAD: ((seed: number) => Land)[] = [(s) => new Red(s + 100), (s) => new Snow(s + 200), (s) => new Port(s + 300), (s) => new Mist(s + 400)]
