@@ -234,7 +234,7 @@ class Warning {
   readonly mesh: THREE.Mesh
   t = 0
   time = 1
-  private readonly uni = { uFill: { value: 0 }, uFade: { value: 0 } }
+  private readonly uni = { uFill: { value: 0 }, uFade: { value: 0 }, uSize: { value: new THREE.Vector2(1, 1) } }
   private readonly seg = 16
   constructor() {
     const g = new THREE.BufferGeometry()
@@ -251,14 +251,19 @@ class Warning {
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
       uniforms: this.uni, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }',
-      fragmentShader: `varying vec2 vUv; uniform float uFill; uniform float uFade;
+      fragmentShader: `varying vec2 vUv; uniform float uFill; uniform float uFade; uniform vec2 uSize;
         void main() {
-          float e = min( vUv.y, 1.0 - vUv.y );
-          float edge = 1.0 - smoothstep( 0.03, 0.09, e );
-          float tip = smoothstep( 0.965, 1.0, vUv.x );
-          float in_ = step( vUv.x, uFill );
-          float a = mix( 0.2, 0.52, in_ ) + edge * 0.5 + tip * 0.4;
-          gl_FragColor = vec4( mix( vec3( 1.0, 0.34, 0.16 ), vec3( 1.0, 0.72, 0.42 ), edge * 0.6 ), clamp( a, 0.0, 0.92 ) * uFade * smoothstep( 0.0, 0.08, vUv.x ) );
+          // Metres inside a strip with round corners.
+          float r = uSize.y * 0.36;
+          vec2 q = abs( vUv - 0.5 ) * uSize - uSize * 0.5 + r;
+          float d = r - length( max( q, 0.0 ) ) - min( max( q.x, q.y ), 0.0 );
+          float line = smoothstep( 0.02, 0.05, d ) * smoothstep( 0.13, 0.09, d );
+          float glow = smoothstep( 0.0, 0.05, d ) * smoothstep( 0.6, 0.05, d );
+          float past = smoothstep( 0.02, -0.02, vUv.x - uFill );
+          float front = past * smoothstep( 0.28, 0.0, uFill - vUv.x );
+          float inside = smoothstep( 0.03, 0.07, d );
+          float a = inside * ( 0.1 + past * 0.2 + front * 0.2 ) + glow * 0.2 + line * 0.6;
+          gl_FragColor = vec4( mix( vec3( 0.72, 0.05, 0.035 ), vec3( 1.0, 0.5, 0.3 ), max( line, front * 0.45 ) ), min( a, 0.9 ) * uFade );
           #include <colorspace_fragment>
         }`,
     }))
@@ -278,6 +283,7 @@ class Warning {
       }
     }
     p.needsUpdate = true
+    this.uni.uSize.value.set(len, width)
     this.t = 0
     this.time = time
     this.mesh.visible = true

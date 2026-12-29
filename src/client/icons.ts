@@ -103,8 +103,8 @@ export class Portrait {
     light(this.scene, 3)
     this.man = new PersonView(look)
     this.scene.add(this.man.group)
-    this.cam.position.set(0, 1.25, 5.1)
-    this.cam.lookAt(0, 0.93, 0)
+    this.cam.position.set(0, 1.32, 5.8)
+    this.cam.lookAt(0, 1.01, 0)
   }
   draw(dt: number, gear: Doing['gear']) {
     const c = this.gl.domElement

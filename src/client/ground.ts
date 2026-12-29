@@ -169,12 +169,12 @@ export class Ground {
           float dm = cut( a.b, n3 * 0.6 + n2 * 0.4, 0.1 );
           c = mix( c, c * vec3( 0.86, 0.76, 0.72 ), cut( a.b + 0.16, n3 * 0.6 + n2 * 0.4, 0.12 ) );
           c = mix( c, dirt, dm );
-          vec3 sand = mix( hex( 0xd8a070 ), hex( 0xeaba88 ), tone );
-          sand = mix( sand, hex( 0xc48a62 ), smoothstep( 0.56, 0.74, n3 * 0.6 + n1 * 0.4 ) * 0.6 );
-          sand = mix( sand, hex( 0xfad3a2 ), smoothstep( 0.62, 0.8, n2 ) * 0.5 );
+          vec3 sand = mix( hex( 0xe0ab78 ), hex( 0xf0c492 ), tone );
+          sand = mix( sand, hex( 0xce966a ), smoothstep( 0.56, 0.74, n3 * 0.6 + n1 * 0.4 ) * 0.6 );
+          sand = mix( sand, hex( 0xfddcae ), smoothstep( 0.6, 0.78, n2 ) * 0.55 );
           // Wet near the water, dusky and rippled below it.
           float ripple = sin( ( w.y + w.x * 0.35 + n2 * 3.0 ) * 5.0 ) * 0.5 + 0.5;
-          sand = mix( sand, hex( 0xa86e5c ), smoothstep( 0.4, 0.05, h ) * 0.75 );
+          sand = mix( sand, hex( 0xb27c66 ), smoothstep( 0.2, 0.02, h + ( n3 - 0.5 ) * 0.08 ) * 0.75 );
           sand = mix( sand, mix( hex( 0xa9809a ), hex( 0xc79aa2 ), ripple * 0.6 ), smoothstep( 0.0, -0.3, h ) );
           sand = mix( sand, hex( 0x6a5a92 ), smoothstep( -0.5, -1.0, h ) * 0.7 );
           // Around fresh water the bank is dark earth.
@@ -297,8 +297,12 @@ export class Ground {
     const idx: number[] = []
     for (let j = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++) {
       const a = j * N + i
-      if (Math.max(t.heights[a], t.heights[a + 1], t.heights[a + N], t.heights[a + N + 1]) < -3.2) continue
-      idx.push(a, a + N, a + 1, a + 1, a + N, a + N + 1)
+      const [p, q, r, u] = [t.heights[a], t.heights[a + 1], t.heights[a + N], t.heights[a + N + 1]]
+      const top = Math.max(p, q, r, u)
+      if (top < -3.2) continue
+      // On a cliff the fold follows the edge. Nobody can stand there, so it need not match the rules.
+      if (top - Math.min(p, q, r, u) > 1.05 && Math.abs(p - u) < Math.abs(q - r)) idx.push(a, a + N, a + N + 1, a, a + N + 1, a + 1)
+      else idx.push(a, a + N, a + 1, a + 1, a + N, a + N + 1)
     }
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3))
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3))
@@ -356,7 +360,9 @@ export class Water {
           float t = uTime;
           vec2 warp = vec2( vn( p * 0.7 + t * 0.23 ), vn( p * 0.7 + 31.0 - t * 0.19 ) ) - 0.5;
           float depth = uLevel - ground( p + warp * 0.35 );
-          if ( depth < -0.02 ) discard;
+          // The edge itself is thin and uneven, so the shore never shows its triangles.
+          float thin = smoothstep( 0.004, 0.05, uLevel - ground( p ) + ( vn( p * 2.3 + t * 0.12 ) - 0.5 ) * 0.045 + ( vn( p * 7.0 ) - 0.5 ) * 0.02 );
+          if ( depth < -0.02 || thin < 0.01 ) discard;
           float inland = smoothstep( 80.0, 62.0, length( p ) );
           vec3 shallow = vec3( 0.36, 0.43, 0.76 ), mid = vec3( 0.085, 0.125, 0.39 ), deep = vec3( 0.030, 0.032, 0.125 );
           vec3 c = mix( shallow, mid, smoothstep( 0.08, 0.9, depth ) );
@@ -391,7 +397,7 @@ export class Water {
           float g = vn( p * 3.1 + warp * 6.0 + t * 0.6 ) * vn( p * 5.7 - t * 0.45 );
           c += vec3( 1.0, 0.84, 0.72 ) * smoothstep( 0.78, 0.93, g ) * 0.5 * smoothstep( 0.3, 1.0, depth );
           float cloud = 1.0 - 0.22 * smoothstep( 0.42, 0.66, texture2D( uCloud, p * 0.0062 + t * vec2( 0.0021, 0.0009 ) ).r );
-          gl_FragColor = vec4( c * uLight * cloud, min( a, 1.0 ) );
+          gl_FragColor = vec4( c * uLight * cloud, min( a, 1.0 ) * thin );
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

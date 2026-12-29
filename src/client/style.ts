@@ -230,7 +230,7 @@ export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}):
           outgoingLight += diffuseColor.rgb * vMat.y;
         #endif
         #ifdef STYLE_FX
-          outgoingLight = mix( outgoingLight, uGlowColor, vFx.y * ( 0.16 + 0.5 * rimK ) );
+          outgoingLight = mix( outgoingLight * ( 1.0 + 0.3 * vFx.y ), uGlowColor, vFx.y * ( 0.07 + 0.36 * rimK ) );
         #endif
         #include <opaque_fragment>`)
     o.edit?.(s)
