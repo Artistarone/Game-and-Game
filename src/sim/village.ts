@@ -14,7 +14,7 @@ import { LAKE } from './terrain.ts'
 
 /** Metres from the middle of the village, which is always on the corner of four tiles. */
 type Spot = [x: number, z: number]
-interface House {
+export interface House {
   at: Spot
   /** Tiles from west to east and from north to south. */
   w: number
@@ -68,34 +68,38 @@ export function foundVillage(w: World): boolean {
   shoo(w, at[0], at[1], 20)
   return true
 }
+/** Takes away what grows on a rectangle of ground. */
+export function clearPlot(w: World, x: number, z: number, W: number, D: number) {
+  for (const n of [...w.nodesNear(x + W / 2, z + D / 2, Math.max(W, D) / 2 + 1)]) {
+    const r = 0.4 + NODES[n.kind].solid * n.s
+    if (n.x > x - r && n.x < x + W + r && n.z > z - r && n.z < z + D + r) w.dropNode(n)
+  }
+}
+/** Puts up a house with everything in it. */
+export function raiseHouse(w: World, cx: number, cz: number, h: House, own: string) {
+  const [x0, z0] = [cx + h.at[0], cz + h.at[1]]
+  clearPlot(w, x0, z0, h.w * 2, h.d * 2)
+  for (let i = 0; i < h.w; i++) for (let j = 0; j < h.d; j++) w.raise('floor', x0 + i * 2 + 1, z0 + j * 2 + 1, h.floor, 0, own)
+  const side = (s: 'n' | 's' | 'e' | 'w', k: number): PieceId => (h.door[0] === s && h.door[1] === k ? 'door' : s === 'n' ? 'wall' : (s === 's' ? h.w : h.d) > 2 || k === 0 ? 'window' : 'wall')
+  const put = (s: 'n' | 's' | 'e' | 'w', k: number, x: number, z: number, r: number) => {
+    const piece = side(s, k)
+    w.raise(piece, x, z, piece === 'wall' ? h.wall : h.trim, r, own)
+  }
+  for (let i = 0; i < h.w; i++) {
+    put('n', i, x0 + i * 2 + 1, z0, 0)
+    put('s', i, x0 + i * 2 + 1, z0 + h.d * 2, 0)
+  }
+  for (let j = 0; j < h.d; j++) {
+    put('w', j, x0, z0 + j * 2 + 1, 1)
+    put('e', j, x0 + h.w * 2, z0 + j * 2 + 1, 1)
+  }
+  for (let i = 0; i < h.w; i++) for (let j = 0; j < h.d; j++) w.raise('roof', x0 + i * 2 + 1, z0 + j * 2 + 1, h.roof, 0, own)
+  for (const [piece, x, z, mat, r] of h.things) w.raise(piece, cx + x, cz + z, mat, r ?? 0, own)
+}
 function build(w: World, [cx, cz]: Spot) {
   const own = 'village'
-  const clear = (x: number, z: number, W: number, D: number) => {
-    for (const n of [...w.nodesNear(x + W / 2, z + D / 2, Math.max(W, D) / 2 + 1)]) {
-      const r = 0.4 + NODES[n.kind].solid * n.s
-      if (n.x > x - r && n.x < x + W + r && n.z > z - r && n.z < z + D + r) w.dropNode(n)
-    }
-  }
-  for (const h of HOUSES) {
-    const [x0, z0] = [cx + h.at[0], cz + h.at[1]]
-    clear(x0, z0, h.w * 2, h.d * 2)
-    for (let i = 0; i < h.w; i++) for (let j = 0; j < h.d; j++) w.raise('floor', x0 + i * 2 + 1, z0 + j * 2 + 1, h.floor, 0, own)
-    const side = (s: 'n' | 's' | 'e' | 'w', k: number): PieceId => (h.door[0] === s && h.door[1] === k ? 'door' : s === 'n' ? 'wall' : (s === 's' ? h.w : h.d) > 2 || k === 0 ? 'window' : 'wall')
-    const put = (s: 'n' | 's' | 'e' | 'w', k: number, x: number, z: number, r: number) => {
-      const piece = side(s, k)
-      w.raise(piece, x, z, piece === 'wall' ? h.wall : h.trim, r, own)
-    }
-    for (let i = 0; i < h.w; i++) {
-      put('n', i, x0 + i * 2 + 1, z0, 0)
-      put('s', i, x0 + i * 2 + 1, z0 + h.d * 2, 0)
-    }
-    for (let j = 0; j < h.d; j++) {
-      put('w', j, x0, z0 + j * 2 + 1, 1)
-      put('e', j, x0 + h.w * 2, z0 + j * 2 + 1, 1)
-    }
-    for (let i = 0; i < h.w; i++) for (let j = 0; j < h.d; j++) w.raise('roof', x0 + i * 2 + 1, z0 + j * 2 + 1, h.roof, 0, own)
-    for (const [piece, x, z, mat, r] of h.things) w.raise(piece, cx + x, cz + z, mat, r ?? 0, own)
-  }
+  const clear = (x: number, z: number, W: number, D: number) => clearPlot(w, x, z, W, D)
+  for (const h of HOUSES) raiseHouse(w, cx, cz, h, own)
   // Open ground in the middle, so that everybody sees the fire.
   for (const n of [...w.nodesNear(cx, cz - 0.5, 8)]) if (['oak', 'birch', 'pine', 'palm'].includes(n.kind)) w.dropNode(n)
   // The old tree under which they all came to their senses stands behind it, between two houses.
@@ -178,7 +182,7 @@ export function stock(w: World, p: Player, share = 1) {
 export function dawn(w: World) {
   fillStores(w)
   for (const p of w.players) if (p.mind) {
-    if (p.band === 'settler') stock(w, p, 0.6)
+    if (p.band !== 'raider' && p.band !== 'pirate') stock(w, p, 0.6)
     wish(w, p)
   }
 }
@@ -191,13 +195,16 @@ export function wish(w: World, p: Player) {
   if (!list || w.rng() < 0.35) return
   const [what, n] = list[Math.floor(w.rng() * list.length)]
   const beast = what === 'raider' || what in SPECIES
-  const pay = beast ? (what === 'raider' ? 34 : { rabbit: 5, deer: 9, boar: 18, wolf: 22, bear: 110, moose: 30, golem: 300, sprite: 10 }[what as keyof typeof SPECIES]) * n : worth({ id: what as ItemId }) * n * 1.7 + 6
+  const pay = beast ? (what === 'raider' ? 34 : { rabbit: 5, deer: 9, boar: 18, wolf: 22, bear: 110, moose: 30, golem: 300, sprite: 10, runner: 24, scorpion: 34, worm: 420, mammoth: 90, frostwolf: 30, seal: 12, giant: 480, shark: 45 }[what as keyof typeof SPECIES]) * n : worth({ id: what as ItemId }) * n * 1.7 + 6
   m.ask = { t: beast ? 'hunt' : 'bring', ...(beast ? { sp: what as never } : { id: what as ItemId }), n, got: 0, pay: Math.round(pay), by: null, until: w.days + 4 }
 }
 const NEEDS: Record<string, [string, number][]> = {
   's-hangyeol': [['wolf', 2], ['raider', 2], ['bandage', 3]], 's-daon': [['raider', 3], ['bear', 1], ['wolf', 3]], 's-bomi': [['mushroom', 6], ['meat', 5], ['moonfish', 1], ['pumpkin', 3]],
   's-mujin': [['iron', 4], ['obsidian', 2], ['crystal', 2], ['ironOre', 6]], 's-saebyeok': [['hideWolf', 3], ['flowerBlue', 6], ['hideBear', 2], ['hideDeer', 4]], 's-ideun': [['boar', 2], ['rabbit', 3], ['bone', 6]],
   's-garam': [['mushroom', 5], ['fiber', 16], ['bread', 2]], 's-sol': [['coconut', 3], ['copper', 3], ['bandage', 2]], 's-onyu': [['wolf', 2], ['flint', 5], ['bear', 1]], 's-noeul': [['flowerRed', 5], ['crystal', 1], ['bone', 6], ['mushroom', 6]],
+  'p-seorin': [['shark', 3], ['gold', 4], ['ambergris', 1]], 'p-oksim': [['tuna', 4], ['crab', 4], ['barley', 10]], 'p-mireu': [['spruce', 12], ['hideMammoth', 3], ['oak', 30]], 'p-chohui': [['sting', 2], ['coral', 4], ['snowberry', 6]], 'p-morae': [['moonfish', 1], ['bread', 4]],
+  'n-sara': [['scorpion', 3], ['ice', 6], ['coconut', 6]], 'n-nuri': [['berry', 8], ['fiber', 16]], 'n-harang': [['goldOre', 6], ['crystal', 2], ['frostIron', 2]], 'n-iseul': [['scorpion', 4], ['bandage', 4], ['worm', 1]],
+  'w-mureu': [['frostwolf', 3], ['bread', 6], ['date', 6], ['giant', 1]], 'w-seha': [['berry', 6], ['coconut', 3]],
   'r-jopil': [['pearl', 1], ['iron', 5], ['dyeJade', 1]], 'r-dalgu': [['meat', 6], ['bread', 4]], 'r-myoun': [['obsidian', 3]], 'r-mugyeom': [['star', 1], ['crystal', 4]],
 }
 
@@ -414,7 +421,7 @@ function stroll(w: World, p: Player, r = 7) {
   const [cx, cz] = w.village!
   for (let i = 0; i < 6; i++) {
     const [x, z] = [cx + range(w.rng, -r, r), cz + range(w.rng, -r * 0.6, r)]
-    if (!w.open(Math.floor(x) + 128, Math.floor(z) + 128) || w.floorAt(x, z)) continue
+    if (!w.open(Math.floor(x) + 128, Math.floor(z) + 128, 'person') || w.floorAt(x, z)) continue
     w.goTo(p, x, z)
     break
   }

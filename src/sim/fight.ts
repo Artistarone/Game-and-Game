@@ -6,6 +6,7 @@ import { ARTS, SIGNS, type ArtId } from './arts.ts'
 import { fellAnimal, provoke } from './animals.ts'
 import { attacked, fellPerson, friends } from './folk.ts'
 import { endDuel } from './law.ts'
+import { hurtBoats, overboard } from './sea.ts'
 import { HALF } from './terrain.ts'
 import type { Animal, Player, World } from './world.ts'
 
@@ -21,7 +22,7 @@ export type HurtKind = 'hit' | 'big' | 'bleed' | Element
 
 /** What a staff calls depends on the stone in its head. */
 export const elementOf = (s: Stack | null): Element | undefined =>
-  s?.id !== 'staff' ? undefined : (({ obsidian: 'fire', crystal: 'frost', copper: 'storm', bone: 'soul', star: 'star' } as Partial<Record<ItemId, Element>>)[s.make?.parts[0] ?? 'crystal'] ?? 'frost')
+  s?.id !== 'staff' ? undefined : (({ obsidian: 'fire', crystal: 'frost', frostHeart: 'frost', copper: 'storm', bone: 'soul', coral: 'soul', star: 'star' } as Partial<Record<ItemId, Element>>)[s.make?.parts[0] ?? 'crystal'] ?? 'frost')
 
 // --------------------------------------------------------------------- states
 
@@ -97,7 +98,7 @@ export const tempo = (b: Body) => 1 + (aura(b, 'quick') ? aura(b, 'quick')!.v * 
 
 export function tickAuras(w: World, b: Body, dt: number) {
   if (Math.abs(b.kx) + Math.abs(b.kz) > 0.05) {
-    if (!isPerson(b) || !b.dead) w.slide(b, b.kx * dt, b.kz * dt, girth(b) * 0.8, isPerson(b) ? 'person' : 'beast')
+    if ((!isPerson(b) || !b.dead) && (b.aboard ?? null) === null) w.slide(b, b.kx * dt, b.kz * dt, girth(b) * 0.8, isPerson(b) ? (b.swim ? 'swimmer' : 'person') : b.sp === 'shark' ? 'fish' : 'beast')
     b.kx *= Math.exp(-9 * dt)
     b.kz *= Math.exp(-9 * dt)
   }
@@ -165,6 +166,8 @@ export function heal(w: World, b: Body, n: number, quiet = false) {
 /** Whether `a` means harm to `b`, so that what it swings about may strike them. */
 export function hostile(w: World, a: Body, b: Body): boolean {
   if (a === b || b.hp <= 0) return false
+  // Nothing reaches what lies beneath the sand.
+  if (!isPerson(b) && b.under) return false
   if (isPerson(a) && isPerson(b)) return !b.dead && !friends(w, a, b)
   if (isPerson(a)) {
     const q = b as Animal
@@ -229,6 +232,8 @@ export function hit(w: World, src: Body | null, dst: Body, amount: number, o: Bl
       return 0
     }
   }
+  // What a sting is still wet with stays in the wound.
+  if (src && isPerson(src) && !o.dot && !o.bleed && src.gear.hand?.make?.parts.includes('sting')) o = { ...o, bleed: 0.1 }
   const from = o.at ?? src
   const guard = !o.dot && !o.sure && aura(dst, 'guard')
   if (guard && from && Math.abs(turn(dst.dir, Math.atan2(from.x - dst.x, from.z - dst.z))) < 1.8) {
@@ -295,6 +300,7 @@ export function hit(w: World, src: Body | null, dst: Body, amount: number, o: Bl
   if (!o.dot) {
     knock(w, src, dst, n, o)
     if (o.el) touch(w, src, dst, n, o.el)
+    if (o.pull !== undefined && isPerson(dst) && dst.aboard !== null && overboard(w, dst, src)) return n
   }
   if (src) react(w, dst, src)
   return n
@@ -474,7 +480,7 @@ export interface Shot {
 export function shoot(w: World, b: Body, k: ShotKind, dir: number, o: { range: number; v: number; mul: number; r?: number; blow?: Blow; pierce?: boolean; boom?: number; back?: boolean; el?: Element; from?: number }) {
   const from = o.from ?? 0.7
   const s: Shot = {
-    id: w.nextId++, k, by: b.id, x: b.x + Math.sin(dir) * from, z: b.z + Math.cos(dir) * from, y: w.groundY(b.x, b.z) + 1.25, dx: Math.sin(dir), dz: Math.cos(dir),
+    id: w.nextId++, k, by: b.id, x: b.x + Math.sin(dir) * from, z: b.z + Math.cos(dir) * from, y: (isPerson(b) && b.aboard !== null ? b.y : w.surfaceY(b.x, b.z)) + 1.25, dx: Math.sin(dir), dz: Math.cos(dir),
     v: o.v, left: o.range - from, r: o.r ?? 0.3, dmg: power(w, b) * o.mul, blow: { el: o.el, ...o.blow }, pierce: !!o.pierce, boom: o.boom ?? 0, back: !!o.back, seen: [], el: o.el,
     of: isPerson(b) ? b.gear.hand?.make?.parts[0] : undefined,
   }
@@ -511,7 +517,7 @@ function tickShots(w: World, dt: number) {
           else end = true
         }
         // Cliffs and walls stop it.
-        const g = w.groundY(s.x, s.z)
+        const g = w.surfaceY(s.x, s.z)
         if (g > s.y + 0.3 || w.walled(s.x - s.dx * d, s.z - s.dz * d, s.x, s.z)) {
           end = true
           if (s.back) s.left = 0
@@ -535,6 +541,7 @@ function tickShots(w: World, dt: number) {
     if (!end) continue
     w.shots.splice(w.shots.indexOf(s), 1)
     if (s.boom) for (const q of foesOf(w, by, s.x, s.z, s.boom)) hit(w, by, q, s.dmg, { ...s.blow, at: { x: s.x - s.dx, z: s.z - s.dz } })
+    if (s.boom) hurtBoats(w, s.x, s.z, s.boom, s.dmg * 0.6, by)
     w.emit({ t: 'fx', k: s.boom ? 'burst' : 'stick', x: s.x, z: s.z, y: s.y, r: s.boom, el: s.el, dir: Math.atan2(s.dx, s.dz), n: s.seen.length })
   }
 }
@@ -605,6 +612,7 @@ function tickZones(w: World, dt: number) {
       if (z.t >= z.life && z.last.done === undefined) {
         z.last.done = 1
         for (const q of foesOf(w, by, z.x, z.z, z.r)) hit(w, by, q, z.dmg, { ...z.blow, at })
+        hurtBoats(w, z.x, z.z, z.r, z.dmg, by)
         w.emit({ t: 'fx', k: 'crash', x: z.x, z: z.z, r: z.r, el: z.el })
       }
       continue
@@ -620,7 +628,7 @@ function tickZones(w: World, dt: number) {
     }
     if (z.k === 'tornado') {
       const [nx, nz] = [z.x + Math.sin(z.dir) * z.v * dt, z.z + Math.cos(z.dir) * z.v * dt]
-      if (Math.abs(w.groundY(nx, nz) - w.groundY(z.x, z.z)) < 0.8) {
+      if (Math.abs(w.surfaceY(nx, nz) - w.surfaceY(z.x, z.z)) < 0.8) {
         z.x = nx
         z.z = nz
       }
@@ -642,6 +650,7 @@ function tickZones(w: World, dt: number) {
       for (const q of foesOf(w, by, x, y, 1.7)) hit(w, by, q, z.dmg, { ...z.blow, at: { x, z: y } })
       continue
     }
+    if (z.k === 'fire') hurtBoats(w, z.x, z.z, z.r, z.dmg, by)
     for (const q of foesOf(w, by, z.x, z.z, z.r)) hit(w, by, q, z.dmg, { ...z.blow, at: z.k === 'tornado' ? at : { x: q.x, z: q.z } })
   }
 }
@@ -675,7 +684,7 @@ export function landing(w: World, b: Body, x: number, z: number, reach: number):
   const g = w.groundY(b.x, b.z)
   for (let k = d; k > 0.4; k -= 0.4) {
     const [px, pz] = [b.x + Math.sin(a) * k, b.z + Math.cos(a) * k]
-    if (!w.open(Math.floor(px) + HALF, Math.floor(pz) + HALF) || w.groundY(px, pz) - g > 1.5 || w.walled(b.x, b.z, px, pz)) continue
+    if (!w.open(Math.floor(px) + HALF, Math.floor(pz) + HALF, 'person') || w.groundY(px, pz) - g > 1.5 || w.walled(b.x, b.z, px, pz)) continue
     return [px, pz]
   }
   return [b.x, b.z]

@@ -1,13 +1,11 @@
-// The island itself: heights, ground types and where one can walk.
+// The known world: the island where people wake up, and the sea with every other island in it.
 // x runs east, z runs south, y is up. Sea level is y = 0.
 
-import { clamp, fbm, hash2, lerp, noise2, polyDist, smoothstep } from './rng.ts'
+import { DEEP, GROUND, HALF, Land, SIZE, STEEP, WATER, WORLD, cellAt, smooth, type Biome, type LandId, type Line } from './land.ts'
+import { ABROAD } from './lands.ts'
+import { fbm, hash2, lerp, noise2, polyDist, smoothstep } from './rng.ts'
 
-export const SIZE = 256
-export const HALF = SIZE / 2
-const N = SIZE + 1
-
-export type Biome = 'sea' | 'beach' | 'meadow' | 'birch' | 'oak' | 'pine' | 'rock' | 'ruins' | 'water'
+export { HALF, SIZE, WORLD, cellAt, type Biome, type LandId } from './land.ts'
 
 export const SPAWN = { x: 5, z: 80 }
 export const RUINS = { x: -50, z: -58, r: 12 }
@@ -16,25 +14,6 @@ export const HILL = { x: 50, z: -60, r: 25 }
 export const LAKE = { x: -12, z: -5, rx: 15, rz: 12.5 }
 const CLIFF1 = 3.5
 const CLIFF2 = 3.3
-
-type Line = readonly (readonly [number, number])[]
-/** Rounds the corners of a hand-placed line. */
-function smooth(pts: Line, closed = false): [number, number][] {
-  const out: [number, number][] = []
-  const n = pts.length
-  const at = (i: number) => (closed ? pts[(i + n) % n] : pts[clamp(i, 0, n - 1)])
-  for (let i = 0; i < (closed ? n : n - 1); i++) {
-    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)]
-    for (let k = 0; k < 6; k++) {
-      const t = k / 6
-      const f = (a: number, b: number, c: number, d: number) =>
-        0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t)
-      out.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])])
-    }
-  }
-  if (!closed) out.push([pts[n - 1][0], pts[n - 1][1]])
-  return out
-}
 
 /** Dirt paths worn by those who came before. */
 export const PATHS: readonly Line[] = [
@@ -89,46 +68,18 @@ const RAMPS = [
 ]
 const HILL_RAMP = { x: 30, z: -52, r: 11 }
 
-export class Terrain {
-  readonly seed: number
-  readonly heights = new Float32Array(N * N)
-  /** Metres inside the coastline (negative in the sea). */
-  readonly coast = new Float32Array(N * N)
-  /** Metres to the nearest path. */
-  readonly trail = new Float32Array(N * N)
-  /** 1 where the ground can be stood on, per 1 m cell. */
-  readonly walk = new Uint8Array(SIZE * SIZE)
-
+/** The island where people wake up. */
+export class Home extends Land {
   /** The middle of the village and of the raiders' camp, once there are any. */
   yard: readonly [number, number] | null = null
   pit: readonly [number, number] | null = null
+  override readonly things = OLD_THINGS
 
   constructor(seed: number) {
-    this.seed = seed
-    for (let j = 0; j < N; j++) {
-      for (let i = 0; i < N; i++) {
-        const x = i - HALF
-        const z = j - HALF
-        const k = j * N + i
-        this.coast[k] = this.coastAt(x, z)
-        this.trail[k] = Math.min(...PATHS.map((p) => polyDist(x, z, p)))
-        this.heights[k] = this.shape(x, z, this.coast[k], this.trail[k])
-      }
-    }
-    for (let j = 0; j < SIZE; j++) {
-      for (let i = 0; i < SIZE; i++) {
-        const a = this.heights[j * N + i]
-        const b = this.heights[j * N + i + 1]
-        const c = this.heights[(j + 1) * N + i]
-        const d = this.heights[(j + 1) * N + i + 1]
-        const steep = Math.max(a, b, c, d) - Math.min(a, b, c, d)
-        const mid = (a + b + c + d) / 4
-        this.walk[j * SIZE + i] = steep < 1.05 && mid > -0.72 ? 1 : 0
-      }
-    }
+    super('home', 0, 0, seed)
   }
 
-  private coastAt(x: number, z: number): number {
+  protected coastAt(x: number, z: number): number {
     const s = this.seed
     const r = Math.hypot(x, z)
     const ca = r ? x / r : 1
@@ -142,6 +93,9 @@ export class Terrain {
       3 * noise2(x * 0.07, z * 0.07, s + 3) -
       13 * south
     return rim - r
+  }
+  protected pathAt(x: number, z: number) {
+    return Math.min(...PATHS.map((p) => polyDist(x, z, p)))
   }
 
   beachWidth(x: number, z: number): number {
@@ -159,7 +113,7 @@ export class Terrain {
     return Math.min(edge, c - 9 + 2.5 * noise2(x * 0.06, z * 0.06, this.seed + 7))
   }
 
-  private shape(x: number, z: number, c: number, trail: number): number {
+  protected shape(x: number, z: number, c: number, trail: number): number {
     const s = this.seed
     if (c < 0) return Math.max(-6, c * 0.17)
     const bw = this.beachWidth(x, z)
@@ -197,52 +151,12 @@ export class Terrain {
     return h
   }
 
-  private sample(a: Float32Array, x: number, z: number): number {
-    const u = clamp(x + HALF, 0, SIZE - 1e-4)
-    const v = clamp(z + HALF, 0, SIZE - 1e-4)
-    const i = Math.floor(u)
-    const j = Math.floor(v)
-    const fx = u - i
-    const fz = v - j
-    const k = j * N + i
-    return (a[k] * (1 - fx) + a[k + 1] * fx) * (1 - fz) + (a[k + N] * (1 - fx) + a[k + N + 1] * fx) * fz
-  }
-
-  /** Ground height, matching the triangles that are drawn. */
-  h(x: number, z: number): number {
-    const u = clamp(x + HALF, 0, SIZE - 1e-4)
-    const v = clamp(z + HALF, 0, SIZE - 1e-4)
-    const i = Math.floor(u)
-    const j = Math.floor(v)
-    const fx = u - i
-    const fz = v - j
-    const k = j * N + i
-    const a = this.heights[k]
-    const b = this.heights[k + 1]
-    const c = this.heights[k + N]
-    const d = this.heights[k + N + 1]
-    return fx + fz <= 1 ? a + (b - a) * fx + (c - a) * fz : d + (c - d) * (1 - fx) + (b - d) * (1 - fz)
-  }
-  coastal(x: number, z: number) {
-    return this.sample(this.coast, x, z)
-  }
   /** Metres to the nearest bare earth. */
-  trailAt(x: number, z: number) {
-    let d = this.sample(this.trail, x, z)
+  override trailAt(x: number, z: number) {
+    let d = super.trailAt(x, z)
     for (const [at, lines] of [[this.yard, TRODDEN], [this.pit, TRAMPLED]] as const) if (at && Math.abs(x - at[0]) < 20 && Math.abs(z - at[1]) < 20) for (const [line, wide] of lines) d = Math.min(d, polyDist(x - at[0], z - at[1], line) - wide)
     return d
   }
-  /** Rise over run. */
-  slope(x: number, z: number): number {
-    const e = 0.7
-    return Math.hypot(this.h(x + e, z) - this.h(x - e, z), this.h(x, z + e) - this.h(x, z - e)) / (2 * e)
-  }
-  canStand(x: number, z: number): boolean {
-    const i = Math.floor(x + HALF)
-    const j = Math.floor(z + HALF)
-    return i >= 0 && j >= 0 && i < SIZE && j < SIZE && this.walk[j * SIZE + i] === 1
-  }
-
   biome(x: number, z: number): Biome {
     const c = this.coastal(x, z)
     if (c < 0) return 'sea'
@@ -256,5 +170,81 @@ export class Terrain {
     if (x + wob < -43) return 'birch'
     if (x + wob > 53) return 'oak'
     return 'meadow'
+  }
+}
+
+/** Every island and the sea between them. Places are counted from the middle of the first island. */
+export class Terrain {
+  readonly seed: number
+  readonly home: Home
+  readonly lands: readonly Land[]
+  /** What each square metre of the world is like underfoot. */
+  readonly walk = new Uint8Array(WORLD * WORLD)
+  private last: Land
+
+  constructor(seed: number) {
+    this.seed = seed
+    this.home = new Home(seed)
+    this.last = this.home
+    this.lands = [this.home, ...ABROAD.map((make) => make(seed))]
+    this.raise(this.home)
+  }
+  land(id: LandId): Land {
+    return this.lands.find((l) => l.id === id)!
+  }
+  /** Lets an island rise from the sea at once. */
+  raise(l: Land) {
+    for (const _ of this.rising(l));
+  }
+  /** The same, bit by bit. */
+  *rising(l: Land): Generator<void> {
+    if (l.ready) return
+    yield* l.grow()
+    for (let j = 0; j < SIZE; j++) this.walk.set(l.walk.subarray(j * SIZE, (j + 1) * SIZE), cellAt(l.ox, j + l.oz))
+  }
+
+  /** The island in whose square of the world this spot lies, risen or not. */
+  over(x: number, z: number): Land | null {
+    const l = this.last
+    if (Math.abs(x - l.ox) <= HALF && Math.abs(z - l.oz) <= HALF) return l
+    for (const q of this.lands) if (Math.abs(x - q.ox) <= HALF && Math.abs(z - q.oz) <= HALF) return (this.last = q)
+    return null
+  }
+  /** The same, if there is anything there yet. */
+  at(x: number, z: number): Land | null {
+    const l = this.over(x, z)
+    return l?.ready ? l : null
+  }
+  h(x: number, z: number): number {
+    const l = this.at(x, z)
+    return l ? l.h(x - l.ox, z - l.oz) : DEEP
+  }
+  /** Metres inside the coastline, less than nothing at sea. */
+  coastal(x: number, z: number): number {
+    const l = this.at(x, z)
+    return l ? l.coastal(x - l.ox, z - l.oz) : -99
+  }
+  trailAt(x: number, z: number): number {
+    const l = this.at(x, z)
+    return l ? l.trailAt(x - l.ox, z - l.oz) : 99
+  }
+  slope(x: number, z: number): number {
+    const l = this.at(x, z)
+    return l ? l.slope(x - l.ox, z - l.oz) : 0
+  }
+  biome(x: number, z: number): Biome {
+    const l = this.at(x, z)
+    return l ? l.biome(x - l.ox, z - l.oz) : 'sea'
+  }
+  private foot(x: number, z: number): number {
+    const k = cellAt(Math.floor(x + HALF), Math.floor(z + HALF))
+    return k < 0 ? STEEP : this.walk[k]
+  }
+  canStand(x: number, z: number): boolean {
+    return this.foot(x, z) === GROUND
+  }
+  /** Whether the water is over one's head here, or nearly. */
+  deep(x: number, z: number): boolean {
+    return this.foot(x, z) === WATER
   }
 }

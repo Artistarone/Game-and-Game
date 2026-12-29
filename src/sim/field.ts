@@ -82,12 +82,14 @@ export const watery = (w: World, x: number, z: number) => w.terrain.h(x, z) < w.
 export function castLine(w: World, p: Player, x: number, z: number): string | null {
   if (p.dead || p.gear.hand?.id !== 'rod') return null
   const d = Math.hypot(x - p.x, z - p.z)
-  if (w.wet(p.x, p.z) > 0.5) return '물이 너무 깊습니다. 얕은 곳에서 던지세요'
+  if (p.swim) return '헤엄치면서는 낚을 수 없습니다'
+  if (p.aboard === null && w.wet(p.x, p.z) > 0.5) return '물이 너무 깊습니다. 얕은 곳에서 던지세요'
   if (d > CAST) return '너무 멉니다. 물가로 더 다가가세요'
   if (d < 1.6 || !watery(w, x, z)) return '더 깊은 물에 던지세요'
   w.dismount(p, false)
   p.goal = null
   p.path = null
+  p.course = null
   p.dir = Math.atan2(x - p.x, z - p.z)
   p.act = { k: 'fish', x, z, t: -0.9, bite: wait(w, p), told: false }
   w.emit({ t: 'line', by: p.id, x, z })
@@ -95,7 +97,8 @@ export function castLine(w: World, p: Player, x: number, z: number): string | nu
 }
 const wait = (w: World, p: Player) => (p.mind ? range(w.rng, 12, 38) : range(w.rng, 2.6, 8.5) / (1 + p.skills.fish / 120))
 
-type Water = 'sea' | 'lake'
+/** Under the coast, in fresh water, far out, and through a hole in the ice. */
+type Water = 'sea' | 'lake' | 'deep' | 'ice'
 const HAUL: [ItemId, Water | 'any', (w: World, skill: number) => number][] = [
   ['carp', 'lake', (w) => (w.night ? 3 : 6)],
   ['sweetfish', 'lake', (w) => (Math.abs(w.hour - 6) < 1.6 || Math.abs(w.hour - 18.6) < 1.6 ? 9 : 2)],
@@ -105,12 +108,22 @@ const HAUL: [ItemId, Water | 'any', (w: World, skill: number) => number][] = [
   ['pearl', 'sea', (_w, k) => 0.2 + k / 160],
   ['fiber', 'any', (_w, k) => 1.4 - k / 90],
   ['branch', 'any', (_w, k) => 0.9 - k / 120],
+  ['crab', 'sea', (w) => (w.tide() < 0.05 ? 2 : 0.8)],
+  ['tuna', 'deep', () => 6],
+  ['swordfish', 'deep', (w, k) => (w.night ? 0.6 : 1.4) + k / 45],
+  ['bream', 'deep', () => 2],
+  ['squid', 'deep', (w) => (w.night ? 7 : 1)],
+  ['pearl', 'deep', (_w, k) => 0.25 + k / 160],
+  ['sweetfish', 'ice', () => 7],
+  ['squid', 'ice', (w) => (w.night ? 2 : 0.5)],
+  ['moonfish', 'ice', (w, k) => (w.night ? 1.6 : 0.4) + k / 70],
 ]
 /** A pull on the line. In time, something comes up. */
 export function pull(w: World, p: Player): boolean {
   const a = p.act
   if (a.k !== 'fish' || a.t < a.bite || a.t > a.bite + WINDOW) return false
-  const place: Water = w.terrain.coastal(a.x, a.z) < 3 ? 'sea' : 'lake'
+  const out = w.terrain.coastal(a.x, a.z)
+  const place: Water = out < -26 ? 'deep' : out < 3 ? 'sea' : w.terrain.over(a.x, a.z)?.id === 'snow' ? 'ice' : 'lake'
   const pool = HAUL.map(([id, at, f]) => [id, at === 'any' || at === place ? Math.max(0, f(w, p.skills.fish)) : 0] as const)
   let r = w.rng() * pool.reduce((n, [, v]) => n + v, 0)
   const id = (pool.find(([, v]) => (r -= v) < 0) ?? pool[0])[0]
@@ -119,7 +132,7 @@ export function pull(w: World, p: Player): boolean {
   else w.give(p, { id, n })
   w.gain(p, 'fish', item(id).tags?.includes('fish') ? 2 : 1)
   w.emit({ t: 'caught', by: p.id, id, x: a.x, z: a.z })
-  if (id === 'moonfish') w.tell(`${p.name}${josa(p.name, '이', '가')} 달고기를 낚았다.`)
+  if (id === 'moonfish' || id === 'swordfish') w.tell(`${p.name}${josa(p.name, '이', '가')} ${item(id).name}${josa(item(id).name, '을', '를')} 낚았다.`)
   Object.assign(a, { t: -1.3, bite: wait(w, p), told: false })
   return true
 }

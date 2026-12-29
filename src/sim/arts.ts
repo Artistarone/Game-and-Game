@@ -8,6 +8,7 @@ import {
   type Blow, type Body, type Cast, type Element, type Slot,
 } from './fight.ts'
 import { wakeStones } from './animals.ts'
+import { boatOf, burnAt, gnaw, type BoatKind } from './sea.ts'
 import type { Animal, Player, World } from './world.ts'
 
 export type ArtId =
@@ -20,6 +21,11 @@ export type ArtId =
   // Beasts and stones.
   | 'bite' | 'howl' | 'gore' | 'toss' | 'antlers' | 'stamp' | 'claws' | 'pounce' | 'bearRoar'
   | 'slab' | 'pound' | 'rings' | 'hail' | 'gaze' | 'summon' | 'bump'
+  // Those across the sea.
+  | 'talons' | 'pincer' | 'sting' | 'dive' | 'gulp' | 'spit' | 'sandBreath' | 'tusks' | 'trample' | 'stampede' | 'lunge'
+  | 'snowball' | 'crush' | 'frostBreath' | 'iceRain' | 'leapCrush' | 'whiteout'
+  // Ships.
+  | 'whaler' | 'fullSail' | 'firepots' | 'paddle'
 
 export interface Art {
   name: string
@@ -319,13 +325,13 @@ export const ARTS: Record<ArtId, Art> = {
     name: '덮쳐 물기', text: '', cd: 1.7, aim: 'way', len: 0.98, rest: 0.75, use: [0, 3.9], tone: 'blood',
     start: (w, b, c) => mark(w, b, 'line', b.x, b.z, c.dir, 4.7, 1.1, 0.58),
     flow: (_w, _b, c) => rush(c, 0.58, 0.92, 4.2),
-    steps: [[0.58, (w, b) => { w.emit({ t: 'cry', sp: (b as Animal).sp, x: b.x, z: b.z, mood: 'attack' }) }], ...sweepSteps(0.6, 0.92, 4, (w, b, c) => bump(w, b, c, 0.75, 1, { bleed: 0.1 }))],
+    steps: [[0.58, (w, b) => { w.emit({ t: 'cry', sp: (b as Animal).sp, x: b.x, z: b.z, mood: 'attack' }) }], ...sweepSteps(0.6, 0.92, 4, (w, b, c) => bump(w, b, c, 0.75, 1, (b as Animal).sp === 'frostwolf' ? { el: 'frost', kind: 'frost' } : { bleed: 0.1 }))],
   },
   howl: {
     name: '울음', text: '', cd: 20, aim: 'self', len: 1.5, bar: 1.35, rest: 0.3, use: [3, 14], when: 'crowd', tone: 'soul',
-    steps: [[0.3, (w, b) => w.emit({ t: 'cry', sp: 'wolf', x: b.x, z: b.z, mood: 'call' })], [1.35, (w, b) => {
+    steps: [[0.3, (w, b) => w.emit({ t: 'cry', sp: (b as Animal).sp, x: b.x, z: b.z, mood: 'call' })], [1.35, (w, b) => {
       fx(w, b, 'roar', { r: 5 })
-      for (const q of w.animals) if (q.sp === 'wolf' && Math.hypot(q.x - b.x, q.z - b.z) < 15 && !q.owner === !(b as Animal).owner) {
+      for (const q of w.animals) if (q.sp === (b as Animal).sp && Math.hypot(q.x - b.x, q.z - b.z) < 15 && !q.owner === !(b as Animal).owner) {
         put(w, q, 'haste', 8, 0.25)
         put(w, q, 'might', 8, 0.3)
       }
@@ -414,7 +420,122 @@ export const ARTS: Record<ArtId, Art> = {
     flow: (_w, _b, c) => rush(c, 0.5, 0.8, 3.4),
     steps: sweepSteps(0.52, 0.8, 4, (w, b, c) => bump(w, b, c, 0.7, 1, { push: 1 })),
   },
+  // -------------------------------------------------------------------- the red island
+  talons: {
+    name: '걷어차기', text: '', cd: 2.6, aim: 'way', len: 0.7, rest: 0.5, use: [0, 2.6], tone: 'wind',
+    start: (w, b, c) => mark(w, b, 'cone', b.x, b.z, c.dir, 2.9, 0.8, 0.42),
+    steps: [[0.42, (w, b) => { stroke(w, b, 2.9, 0.8, 1, { push: 2.6 }, 7) }]],
+  },
+  pincer: {
+    name: '집게질', text: '', cd: 2.4, aim: 'way', len: 0.85, rest: 0.45, use: [0, 2.7], tone: 'blood',
+    start: (w, b, c) => mark(w, b, 'cone', b.x, b.z, c.dir, 3, 0.95, 0.5),
+    steps: [[0.5, (w, b) => { stroke(w, b, 3, 0.95, 0.85, { root: 0.6 }, 7) }]],
+  },
+  sting: {
+    name: '독침', text: '', cd: 5, aim: 'way', len: 1.1, rest: 0.8, use: [1, 4.6], tone: 'life',
+    start: (w, b, c) => mark(w, b, 'line', b.x, b.z, c.dir, 5.2, 1.1, 0.68),
+    steps: [[0.68, (w, b, c) => { fx(w, b, 'thrust', { r: 5.2 }); line(w, b, b.x, b.z, c.dir, 5.2, 1.1, 1.05, { kind: 'big', bleed: 0.2, weak: [0.2, 5] }) }]],
+  },
+  dive: {
+    name: '모래 속으로', text: '', cd: 8.5, aim: 'spot', range: 30, len: 2.55, rest: 1.5, use: [0, 30], tone: 'earth',
+    start: (w, b) => { (b as Animal).under = 2.1; fx(w, b, 'burrow', { r: 3 }) },
+    steps: [[1, (w, b, c) => {
+      const foe = c.foe === undefined ? undefined : w.body(c.foe)
+      if (foe) [c.x, c.z] = [foe.x + Math.sin(foe.dir) * foe.speed * 0.35, foe.z + Math.cos(foe.dir) * foe.speed * 0.35]
+      if (!w.terrain.canStand(c.x, c.z) || w.floorAt(c.x, c.z) || w.terrain.slope(c.x, c.z) > 0.6) [c.x, c.z] = [b.x, b.z]
+      mark(w, b, 'disc', c.x, c.z, 0, 3.7, 0, 1.05)
+      fx(w, b, 'rumble', { x: c.x, z: c.z, r: 3.7, time: 1.05 })
+    }], [2.05, (w, b, c) => {
+      Object.assign(b, { x: c.x, z: c.z, under: 0 })
+      fx(w, b, 'erupt', { r: 3.7 })
+      disc(w, b, b.x, b.z, 3.7, 1.3, { kind: 'big', air: 0.9, push: 2, stop: true })
+    }]],
+  },
+  gulp: {
+    name: '삼키기', text: '', cd: 3.2, aim: 'way', len: 1.35, rest: 0.8, use: [0, 5.6], tone: 'blood',
+    start: (w, b, c) => mark(w, b, 'cone', b.x, b.z, c.dir, 6.2, 0.62, 0.8),
+    steps: [[0.8, (w, b) => { fx(w, b, 'slam', { ...at(ahead(b, 3.6)), r: 2.6 }); cone(w, b, 6.2, 0.62, 1.15, { kind: 'big', pull: 2.6, bleed: 0.08 }) }]],
+  },
+  spit: {
+    name: '모래 뱉기', text: '', cd: 7, aim: 'self', len: 1.8, bar: 0.6, rest: 0.6, use: [4.5, 22], tone: 'earth',
+    steps: [0.6, 0.95, 1.3].map((t): [number, (w: World, b: Body, c: Cast) => void] => [t, (w, b) => scatterAt(w, b, 3, 5, (x, z) => { mark(w, b, 'disc', x, z, 0, 2.3, 0, 1); fx(w, b, 'lob', { tx: x, tz: z, time: 1, n: 1 }); zone(w, b, 'fall', x, z, { r: 2.3, life: 1, mul: 0.75, blow: { slow: [0.4, 2.5], stop: true } }) })]),
+  },
+  sandBreath: {
+    name: '모래 바람', text: '', cd: 17, aim: 'way', len: 2.3, bar: 1.15, rest: 1.1, use: [2, 15], when: 'hurt', tone: 'gold',
+    start: (w, b, c) => { for (const k of [-0.62, 0, 0.62]) mark(w, b, 'line', b.x, b.z, c.dir + k, 16, 2.6, 1.2) },
+    steps: [[1.2, (w, b, c) => { fx(w, b, 'roar', { r: 5 }); for (const k of [-0.62, 0, 0.62]) zone(w, b, 'quake', b.x, b.z, { r: 16, w: 2.6, v: 21, life: 0.85, dir: c.dir + k, mul: 1.1, blow: { kind: 'big', push: 3, stop: true, weak: [0.25, 4] } }) }]],
+  },
+  // -------------------------------------------------------------------- the white island
+  tusks: {
+    name: '엄니 쓸기', text: '', cd: 3.4, aim: 'way', len: 1.1, rest: 0.7, use: [0, 3.6], tone: 'earth',
+    start: (w, b, c) => mark(w, b, 'cone', b.x, b.z, c.dir, 4.4, 1.1, 0.7),
+    steps: [[0.7, (w, b) => { stroke(w, b, 4.4, 1.1, 1, { push: 3.8 }, 7) }]],
+  },
+  trample: {
+    name: '짓밟기', text: '', cd: 10, aim: 'self', len: 1.4, rest: 0.9, use: [0, 3.4], tone: 'earth',
+    start: (w, b) => mark(w, b, 'disc', b.x, b.z, 0, 4.3, 0, 1),
+    steps: [[1, (w, b) => { fx(w, b, 'slam', { r: 4.3 }); disc(w, b, b.x, b.z, 4.3, 1.15, { stun: 0.9, kind: 'big' }) }]],
+  },
+  stampede: {
+    name: '내달리기', text: '', cd: 9, aim: 'way', len: 2.05, rest: 1.3, use: [4, 12], tone: 'earth',
+    start: (w, b, c) => mark(w, b, 'line', b.x, b.z, c.dir, 13, 2.8, 1),
+    flow: (_w, _b, c) => rush(c, 1, 1.95, 11.5),
+    steps: [[1, (w, b) => { w.emit({ t: 'cry', sp: (b as Animal).sp, x: b.x, z: b.z, mood: 'attack' }); fx(w, b, 'dash', { time: 0.9, n: 2 }) }], ...sweepSteps(1.02, 1.95, 10, (w, b, c) => bump(w, b, c, 1.5, 1.4, { air: 0.7, push: 3, kind: 'big' }))],
+  },
+  snowball: {
+    name: '눈덩이 굴리기', text: '', cd: 5.5, aim: 'way', len: 1.6, rest: 0.6, use: [5, 18], tone: 'frost',
+    start: (w, b, c) => mark(w, b, 'line', ...ahead({ x: b.x, z: b.z, dir: c.dir }, 1), c.dir, 18, 2.8, 0.95),
+    steps: [[0.95, (w, b, c) => { fx(w, b, 'snowball', { dir: c.dir, r: 18, time: 1.05 }); zone(w, b, 'quake', ...ahead(b, 1), { r: 18, w: 2.8, v: 17, life: 1.05, el: 'frost', mul: 1.05, blow: { kind: 'frost', push: 3.4, stop: true } }) }]],
+  },
+  crush: {
+    name: '내려치기', text: '', cd: 2.6, aim: 'way', len: 1.4, rest: 0.5, use: [0, 4.8], tone: 'earth',
+    start: (w, b, c) => mark(w, b, 'disc', ...ahead({ x: b.x, z: b.z, dir: c.dir }, 2.7), 0, 3.7, 0, 0.8),
+    steps: [[0.8, (w, b) => { const [x, z] = ahead(b, 2.7); fx(w, b, 'slam', { x, z, r: 3.7 }); disc(w, b, x, z, 3.7, 1, { push: 2.4, kind: 'big' }) }]],
+  },
+  frostBreath: {
+    name: '서리 숨결', text: '', cd: 14, aim: 'way', len: 3.1, bar: 1.1, rest: 0.8, use: [0, 9], tone: 'frost',
+    start: (w, b, c) => mark(w, b, 'cone', b.x, b.z, c.dir, 10, 0.55, 1.1),
+    steps: Array.from({ length: 8 }, (_, i): [number, (w: World, b: Body, c: Cast) => void] => [1.1 + i * 0.23, (w, b, c) => { fx(w, b, 'breath', { dir: c.dir, r: 10, el: 'frost', n: i }); cone(w, b, 10, 0.55, 0.24, { kind: 'frost', el: 'frost', push: 0.35 }, c.dir) }]),
+  },
+  iceRain: {
+    name: '고드름비', text: '', cd: 13, aim: 'self', len: 1.9, bar: 0.8, rest: 0.5, use: [3, 18], tone: 'frost',
+    steps: [0.8, 1.15, 1.5].map((t): [number, (w: World, b: Body, c: Cast) => void] => [t, (w, b) => scatterAt(w, b, 4, 5.5, (x, z) => { mark(w, b, 'disc', x, z, 0, 2.2, 0, 1.05); zone(w, b, 'fall', x, z, { r: 2.2, life: 1.05, mul: 0.8, el: 'frost', blow: { kind: 'frost', push: 0.6, stop: true } }) })]),
+  },
+  leapCrush: {
+    name: '뛰어내리기', text: '', cd: 11, aim: 'spot', range: 14, len: 1.7, rest: 1.1, use: [5, 14], tone: 'earth',
+    start: (w, b, c) => { ;[c.x, c.z] = landing(w, b, c.x, c.z, 14); mark(w, b, 'disc', c.x, c.z, 0, 4.4, 0, 1.4) },
+    flow: (_w, b, c) => { fly(b, c, 0.8, 1.4); return null },
+    steps: [[0.8, (w, b, c) => { w.emit({ t: 'cry', sp: (b as Animal).sp, x: b.x, z: b.z, mood: 'attack' }); fx(w, b, 'leap', { tx: c.x, tz: c.z, time: 0.6, n: 2 }) }], [1.4, (w, b) => { fx(w, b, 'slam', { r: 4.4 }); disc(w, b, b.x, b.z, 4.4, 1.3, { stun: 0.8, kind: 'big', push: 1.5 }) }]],
+  },
+  whiteout: {
+    name: '눈보라', text: '', cd: 24, aim: 'self', len: 2, bar: 1.4, rest: 0.4, use: [0, 16], when: 'hurt', tone: 'frost',
+    steps: [[1.4, (w, b) => { w.emit({ t: 'cry', sp: (b as Animal).sp, x: b.x, z: b.z, mood: 'call' }); fx(w, b, 'nova', { r: 9, el: 'frost' }); zone(w, b, 'wave', b.x, b.z, { r: 14, life: 1.1, v: 13, mul: 0.6, el: 'frost', blow: { kind: 'frost', slow: [0.45, 4], stop: true, push: 1 } }); put(w, b, 'might', 14, 0.25) }]],
+  },
+  // ------------------------------------------------------------------------ at sea
+  lunge: {
+    name: '물어뜯기', text: '', cd: 3.4, aim: 'way', len: 1.2, rest: 1.7, use: [0, 6.4], tone: 'blood',
+    start: (w, b, c) => mark(w, b, 'line', b.x, b.z, c.dir, 7.6, 1.5, 0.7),
+    flow: (_w, _b, c) => rush(c, 0.7, 1.12, 6.8),
+    steps: [[0.7, (w, b) => fx(w, b, 'splash', { r: 1.6 })], ...sweepSteps(0.72, 1.12, 5, (w, b, c) => bump(w, b, c, 1, 1, { bleed: 0.12, kind: 'big' })), [1.14, (w, b) => gnaw(w, b as Animal)]],
+  },
+  whaler: {
+    name: '고래 작살', text: '뱃머리에서 굵은 작살을 쏩니다. 맞은 것은 배 곁으로 끌려옵니다. 지친 뱃사람은 물에 빠집니다.', cd: 4, aim: 'way', range: 24, len: 0.5, use: [4, 21], tone: 'steel',
+    steps: [[0.16, (w, b, c) => { shoot(w, b, 'spear', c.dir, { range: 24, v: 34, mul: 1, r: 0.75, blow: { kind: 'big', pull: 3.4, root: 0.8, stop: true } }).dmg = 48; fx(w, b, 'loose') }]],
+  },
+  fullSail: {
+    name: '바람 잡기', text: '돛을 활짝 펴고 바람을 가득 받습니다. 한동안 배가 훨씬 빨라집니다.', cd: 15, aim: 'self', len: 0.05, move: 1, when: 'start', tone: 'wind',
+    steps: [[0, (w, b) => { const s = boatOf(w, b); if (s) s.rush = 6; fx(w, b, 'gust') }]],
+  },
+  firepots: {
+    name: '불항아리 쏘기', text: '불항아리를 멀리 쏘아 보냅니다. 떨어진 자리는 물 위에서도 타고, 배를 태웁니다. 가방에 든 불항아리를 하나 씁니다.', cd: 3, aim: 'spot', range: 24, len: 0.6, use: [6, 22], tone: 'fire',
+    steps: [[0.2, (w, b, c) => { if (isPerson(b)) burnAt(w, b, c.x, c.z, 0.55 + Math.hypot(c.x - b.x, c.z - b.z) * 0.035) }]],
+  },
+  paddle: {
+    name: '힘껏 젓기', text: '두 팔로 힘껏 저어 앞으로 쑥 나아갑니다.', cd: 8, aim: 'self', len: 0.05, move: 1, when: 'start', tone: 'wind',
+    steps: [[0, (w, b) => { const s = boatOf(w, b); if (s) s.rush = 2.6; fx(w, b, 'splash', { r: 1.4 }) }]],
+  },
 }
+const at = ([x, z]: [number, number]) => ({ x, z })
 
 /** Checks again and again while a body rushes along. */
 function sweepSteps(from: number, to: number, n: number, f: (w: World, b: Body, c: Cast) => void): [number, (w: World, b: Body, c: Cast) => void][] {
@@ -453,8 +574,11 @@ export function artsOf(s: Stack | null): ArtId[] {
   if (s.id === 'staff') return ['orb', 'ripple', CALLS[elementOf(s) ?? 'frost']]
   return HAND[s.id] ?? (WORN[s.id] ? [WORN[s.id]!] : [])
 }
-export function artAt(p: Pick<Player, 'gear'>, slot: Slot): ArtId | null {
+/** What a boat can do. Whoever has the helm uses this instead of what is in the hand. */
+const DECK: Record<BoatKind, [ArtId | null, ArtId | null, ArtId | null]> = { raft: [null, 'paddle', null], sail: ['whaler', 'fullSail', 'firepots'] }
+export function artAt(p: Pick<Player, 'gear'> & { helm?: BoatKind | null }, slot: Slot): ArtId | null {
   const g: Record<GearSlot, Stack | null> = p.gear
+  if (p.helm && (slot === 'q' || slot === 'w' || slot === 'e')) return DECK[p.helm][slot === 'q' ? 0 : slot === 'w' ? 1 : 2]
   if (slot === 'q' || slot === 'w' || slot === 'e') return artsOf(g.hand)[slot === 'q' ? 0 : slot === 'w' ? 1 : 2]
   if (slot === 'r') return g.body ? (WORN[g.body.id] ?? 'breathe') : 'breathe'
   if (slot === 'd') return g.head ? (WORN[g.head.id] ?? null) : null

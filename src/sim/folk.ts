@@ -6,9 +6,10 @@ import { range, turn } from './rng.ts'
 import { ARTS, SIGNS, artAt, wounded } from './arts.ts'
 import { aura, bound, far, foesOf, girth, hostile, inMark, isPerson, maxHp, put, SLOTS, type Body, type Ref, type Slot } from './fight.ts'
 import { personOf, RAIDERS, SETTLERS, type Job, type Person } from './people.ts'
-import { accord, betray, call, slain, speak as say, struck } from './law.ts'
+import { accord, betray, call, slain, speak as say, struck, wronged } from './law.ts'
 import { SPAWN } from './terrain.ts'
 import { along, daily, foundVillage, lookout, scare, stock, wish, type Plan } from './village.ts'
+import { deckhand, dwell, passage } from './abroad.ts'
 import { aimAt, BAG_SLOTS, tileOf, type Player, type Struct, type World } from './world.ts'
 
 export type { Band, Job } from './people.ts'
@@ -95,8 +96,15 @@ export function friends(w: World, a: Player, b: Player): boolean {
   // Those who walk together do not fall out on the way.
   if (a.mind?.with && a.mind.with === (b.mind ? b.mind.with : b.id)) return true
   if (b.mind?.with === a.id) return true
-  if (a.band !== 'raider' && b.band !== 'raider') return true
-  return a.band === b.band || accord(w, a.band === 'raider' ? b : a)
+  const rough = (p: Player) => p.band === 'raider' || p.band === 'pirate'
+  if (a.band === b.band || (!rough(a) && !rough(b))) return true
+  const [bad, o] = rough(a) ? [a, b] : [b, a]
+  if (bad.band === 'pirate') {
+    // They want what is aboard, and leave those alone who have paid.
+    const p = o.mind ? (o.mind.with ? w.players.find((q) => q.id === o.mind!.with) : null) : o
+    return !p || passage(w, p)
+  }
+  return o.band === 'port' || o.band === 'nomad' || accord(w, o)
 }
 
 /** What a person makes of being struck. */
@@ -116,12 +124,15 @@ export function attacked(w: World, p: Player, by: Body) {
       return scare(w, p, by)
     }
     call(w, by, p.x, p.z, true)
-  } else if (isPerson(by) && !by.mind && accord(w, by)) betray(w, by, 30)
+  } else if (p.band === 'raider' && isPerson(by) && !by.mind && accord(w, by)) betray(w, by, 30)
+  else if (p.band === 'port' || p.band === 'nomad') wronged(w, p, by)
   const now = m.foe === null ? undefined : w.body(m.foe)
   if (!now || w.rng() < 0.2 || Math.hypot(now.x - p.x, now.z - p.z) > 7) m.foe = by.id
   m.angry = 18
   say(w, p, 'hurt', 0.25)
-  rally(w, p, by)
+  if (p.band !== 'port') return rally(w, p, by)
+  // In the harbour nobody steps in. They make room and lay their bets.
+  for (const q of w.players) if (q !== p && q.band === 'port' && q.mind?.foe === null && !q.dead && Math.hypot(q.x - p.x, q.z - p.z) < 13 && w.rng() < 0.3) say(w, q, 'cheer')
 }
 /** Everyone of the same band close by joins in. */
 function rally(w: World, p: Player, foe: Body) {
@@ -168,12 +179,22 @@ export function tickFolk(w: World, dt: number) {
       if (p.dead <= dt * 2) {
         w.players.splice(w.players.indexOf(p), 1)
         p.dead = 0
-        w.resting.push(p)
+        // Another crew comes with another ship.
+        if (p.band !== 'pirate') w.resting.push(p)
         w.emit({ t: 'personGone', id: p.id })
       }
       continue
     }
-    think(w, p, dt)
+    const m = p.mind
+    // Whoever is left behind across the sea finds a ship home, once nobody looks.
+    if (!m.with && p.aboard === null && p.band !== 'pirate' && away(p, ...m.home) > 190 && !w.players.some((q) => !q.mind && Math.hypot(q.x - p.x, q.z - p.z) < 38)) {
+      w.players.splice(w.players.indexOf(p), 1)
+      m.back = w.days + 0.2
+      w.resting.push(p)
+      w.emit({ t: 'personGone', id: p.id })
+      continue
+    }
+    if (w.awake(p.x, p.z)) think(w, p, dt)
   }
   for (const p of [...w.resting]) {
     const m = p.mind!
@@ -181,7 +202,7 @@ export function tickFolk(w: World, dt: number) {
     const ashore = p.band === 'settler'
     const [x, z] = ashore ? [SPAWN.x + 9, SPAWN.z - 2] : m.home
     // Nobody appears out of thin air while someone is watching.
-    if (w.days < m.back || w.players.some((q) => !q.mind && Math.hypot(q.x - x, q.z - z) < 30)) continue
+    if (w.days < m.back || !w.terrain.at(x, z) || w.players.some((q) => !q.mind && Math.hypot(q.x - x, q.z - z) < 30)) continue
     w.resting.splice(w.resting.indexOf(p), 1)
     const t = personOf(p.id)
     if (!t) continue
@@ -199,6 +220,7 @@ function think(w: World, p: Player, dt: number) {
   m.look -= dt
   m.hush -= dt
   m.angry = Math.max(0, m.angry - dt)
+  if (p.aboard !== null) return deckhand(w, p)
   if (bound(p)) {
     if (w.rng() < dt * 1.6 * m.nerve) for (const s of SLOTS) {
       const id = artAt(p, s)
@@ -208,7 +230,7 @@ function think(w: World, p: Player, dt: number) {
   }
   if (m.look <= 0) {
     m.look = range(w.rng, 0.25, 0.4)
-    if (m.foe === null) (p.band === 'settler' ? lookout : notice)(w, p)
+    if (m.foe === null && p.band !== 'port' && p.band !== 'nomad') (p.band === 'settler' ? lookout : notice)(w, p)
   }
   const foe = m.foe === null ? undefined : w.body(m.foe)
   if (foe && !lost(w, p, foe)) return brawl(w, p, foe, dt)
@@ -227,7 +249,8 @@ function think(w: World, p: Player, dt: number) {
   }
   if (m.with) along(w, p, dt)
   else if (p.band === 'settler') daily(w, p, dt)
-  else camp(w, p, dt)
+  else if (p.band === 'raider') camp(w, p, dt)
+  else dwell(w, p, dt)
 }
 
 const away = (p: Player, x: number, z: number) => Math.hypot(p.x - x, p.z - z)
@@ -426,7 +449,7 @@ function camp(w: World, p: Player, dt: number) {
   if (w.rng() < 0.45) {
     for (let i = 0; i < 6; i++) {
       const [x, z] = [hx + range(w.rng, -5, 5), hz + range(w.rng, -5, 5)]
-      if (!w.open(Math.floor(x) + 128, Math.floor(z) + 128)) continue
+      if (!w.open(Math.floor(x) + 128, Math.floor(z) + 128, 'person')) continue
       w.goTo(p, x, z)
       break
     }
@@ -455,7 +478,7 @@ export function makePerson(w: World, t: Person, at: [number, number]): Player {
   for (const [k, g] of Object.entries(t.gear)) p.gear[k as GearSlot] = piece(g, t.name)
   p.hp = maxHp(p)
   p.mind = { ...MIND(), job: t.job, home, nerve: t.nerve, wait: range(w.rng, 0, 4), look: w.rng(), hush: range(w.rng, 0, 8) }
-  if (t.band === 'raider') stockUp(w, p)
+  if (t.band === 'raider' || t.band === 'pirate') stockUp(w, p)
   stock(w, p)
   wish(w, p)
   return p

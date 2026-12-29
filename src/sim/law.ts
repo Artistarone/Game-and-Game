@@ -23,8 +23,10 @@ export interface Deeds {
   truce: number
   /** Nights behind bars. */
   caught: number
+  /** Day until which the red sail lets one pass. */
+  sea: number
 }
-export const DEEDS = (): Deeds => ({ bounty: 0, blood: 0, karma: 0, fame: 0, raid: 0, truce: 0, caught: 0 })
+export const DEEDS = (): Deeds => ({ bounty: 0, blood: 0, karma: 0, fame: 0, raid: 0, truce: 0, caught: 0, sea: 0 })
 
 /** What an islander thinks of a player, -100 to 100. */
 export const feel = (q: Player, p: Player): number => q.mind?.feel[p.id] ?? 0
@@ -158,6 +160,16 @@ export function struck(w: World, q: Player, by: Body) {
   // Whoever is wanted and fights back digs themselves in deeper.
   crime(w, p, 'assault', q)
 }
+/** Where there is no law, whoever has been wronged sees to it themselves. */
+export function wronged(w: World, q: Player, by: Body) {
+  const p = master(w, by)
+  if (!p || p.duel === q.id || q.mind!.wrong > w.now) return
+  q.mind!.wrong = w.now + 12
+  warm(w, q, p, -18)
+  // The caravan is one family.
+  if (q.band === 'nomad') for (const o of w.players) if (o !== q && o.band === 'nomad') warm(w, o, p, -9)
+  stir(p, { karma: q.band === 'nomad' ? -4 : -1 })
+}
 /** Somebody has fallen. */
 export function slain(w: World, q: Player, by: Body | null) {
   const p = master(w, by)
@@ -167,6 +179,16 @@ export function slain(w: World, q: Player, by: Body | null) {
       p.deeds.blood++
       if (!crime(w, p, 'murder', q)) w.tell(`${q.name}${josa(q.name, '이', '가')} 쓰러진 채 발견됐다. 본 사람은 없다.`)
     } else w.tell(`${q.name}${josa(q.name, '이', '가')} ${!by ? '쓰러졌다' : isPerson(by) ? `${by.name}에게 당했다` : '짐승에게 당했다'}.`)
+  } else if (q.band === 'port' || q.band === 'nomad') {
+    if (!p) return
+    stir(p, { karma: q.band === 'nomad' ? -14 : -5, fame: q.mind!.job === 'boss' || q.mind!.job === 'fighter' ? 8 : 2 })
+    for (const o of w.players) if (o.band === q.band && o.mind) warm(w, o, p, q.band === 'nomad' ? -30 : -6)
+    w.tell(q.band === 'port' ? `까마귀 부두에서 ${q.name}${josa(q.name, '이', '가')} ${p.name}에게 쓰러졌다. 아무도 말리지 않았다.` : `${p.name}${josa(p.name, '이', '가')} 대상의 ${q.name}${josa(q.name, '을', '를')} 해쳤다. 노래가 끊겼다.`)
+  } else if (q.band === 'pirate') {
+    if (!p) return
+    felled(w, p, 'raider')
+    stir(p, { karma: 2, fame: q.mind!.job === 'captain' ? 10 : 2 })
+    if (q.mind!.job === 'captain') w.tell(`${p.name}${josa(p.name, '이', '가')} 붉은 돛의 비연을 바다에 빠뜨렸다.`)
   } else if (p) {
     felled(w, p, 'raider')
     stir(p, { karma: 3, fame: q.mind!.job === 'chief' ? 12 : 2, raid: -14 })
@@ -215,6 +237,10 @@ export function pinch(w: World, p: Player, q: Player, i: number): 'got' | 'felt'
     if (q.band === 'raider') {
       betray(w, p, 30)
       speak(w, q, 'thief', 2)
+    } else if (q.band !== 'settler') {
+      wronged(w, q, p)
+      speak(w, q, 'thief', 2)
+      if (q.mind!.job !== 'sailor') Object.assign(q.mind!, { foe: p.id, angry: 16 })
     } else crime(w, p, 'theft', q, v * 0.5, true)
     return 'felt'
   }
@@ -237,6 +263,13 @@ export function taken(w: World, p: Player, s: { own?: string }, v: number) {
   if (s.own === 'raider') {
     if (watchers(w, p).some((q) => q.band === 'raider')) betray(w, p, 35)
     else w.gain(p, 'sneak', 0.6)
+  } else if (s.own !== 'village') {
+    w.gain(p, 'sneak', 0.8)
+    const eye = watchers(w, p).find((q) => q.band === (s.own === 'port' ? 'port' : 'nomad') && w.rng() < 0.85 - p.skills.sneak / 170)
+    if (!eye) return
+    wronged(w, eye, p)
+    speak(w, eye, 'thief', 2)
+    Object.assign(eye.mind!, { foe: p.id, angry: 16 })
   } else {
     w.gain(p, 'sneak', 0.8)
     noticed(w, p, v)

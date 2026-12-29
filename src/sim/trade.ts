@@ -12,10 +12,12 @@ const WORTH: Partial<Record<ItemId, number>> = {
   coin: 1, branch: 0.5, birch: 1.5, oak: 1.6, pine: 1.5, palm: 1.4, stone: 1, flint: 3, obsidian: 10, bone: 3, ore: 3.5, copper: 9, ironOre: 6, iron: 15, crystal: 22, star: 90, fiber: 0.7,
   hideRabbit: 3, hideDeer: 6, hideBoar: 9, hideWolf: 11, hideBear: 26, hideMoose: 18, berry: 1, mushroom: 1.5, coconut: 2.5, meat: 3, barley: 1.3, pumpkin: 5,
   carp: 4, sweetfish: 6, bream: 8, squid: 7, moonfish: 45, bread: 7, flowerRed: 1.5, flowerBlue: 1.5, flowerYellow: 1.5, dyeRed: 7, dyeBlue: 7, dyeYellow: 7, dyeWhite: 28, dyeInk: 28, dyeJade: 34, bandage: 5, pearl: 60,
+  sandstone: 1.2, sulfur: 4, goldOre: 13, gold: 32, sting: 20, wormTooth: 95, spruce: 2, ice: 1.6, frostOre: 12, frostIron: 30, ivory: 24, frostHeart: 110, sharkTooth: 12, coral: 14, ambergris: 160,
+  hideScorp: 15, feather: 7, hideFrost: 16, hideSeal: 12, hideMammoth: 24, hideShark: 14, tuna: 12, swordfish: 26, crab: 6, cactus: 2, date: 3, snowberry: 3, firepot: 9, chart: 70,
 }
 const CARE = [0.7, 1, 1.7, 3.4]
 export function worth(s: Pick<Stack, 'id' | 'make'>): number {
-  if (!s.make) return WORTH[s.id] ?? 2
+  if (!s.make || s.id === 'chart') return WORTH[s.id] ?? 2
   const sum = (n: (i: number) => number) => s.make!.parts.reduce((v, p, i) => v + (WORTH[p] ?? 1) * n(i), 0)
   if (DISHES.includes(s.id)) return (sum(() => 1) * 1.5 + 2) * CARE[s.make.q]
   const r = RECIPES.find((q) => q.out === s.id)

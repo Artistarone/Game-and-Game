@@ -1,12 +1,16 @@
-// Who lives on the island besides you, what they wear and what they say.
+// Who lives on the islands besides you, what they wear and what they say.
 // All their names and lines live here, so they can be edited or translated in one place.
 
 import type { GearSlot, ItemId, SkillId, Tag } from './data.ts'
 
-export type Band = 'free' | 'settler' | 'raider'
-export type Job = 'bandit' | 'chief' | 'guard' | 'cook' | 'smith' | 'tailor' | 'farmer' | 'fisher' | 'woodman' | 'hunter' | 'healer'
+/** Settlers and raiders on the first island, the harbour, the wanderers of the red and the white island, and those who live off ships. */
+export type Band = 'free' | 'settler' | 'raider' | 'port' | 'nomad' | 'pirate'
+export type Job =
+  | 'bandit' | 'chief' | 'guard' | 'cook' | 'smith' | 'tailor' | 'farmer' | 'fisher' | 'woodman' | 'hunter' | 'healer'
+  | 'boss' | 'fence' | 'keeper' | 'fighter' | 'gambler' | 'shipwright' | 'sailor' | 'caravan' | 'tamer' | 'escort' | 'drummer' | 'whaler' | 'captain'
 export const JOBS: Record<Job, string> = {
   bandit: '약탈자', chief: '약탈자 두령', guard: '경비', cook: '요리사', smith: '대장장이', tailor: '옷장이', farmer: '농부', fisher: '낚시꾼', woodman: '나무꾼', hunter: '사냥꾼', healer: '치료사',
+  boss: '항구 주인', fence: '암거래상', keeper: '등대지기', fighter: '싸움꾼', gambler: '노름꾼', shipwright: '배목수', sailor: '뱃사람', caravan: '대상 우두머리', tamer: '조련사', escort: '호위', drummer: '북재비', whaler: '고래잡이', captain: '해적 선장',
 }
 
 /** A thing with what it is made of, how well, and its colour. */
@@ -155,7 +159,136 @@ export const SETTLERS: Person[] = [
     tales: ['다쳤으면 앉아서 쉬게나. 앉아만 있어도 피는 멎는다네.', '지팡이에 무얼 물리느냐가 무얼 부르느냐를 정하지. 뼈는 넋, 수정은 서리, 구리는 벼락.', '나는 이 해변에서 열두 번 눈을 떴네. 번번이 가방만 없더군.', '죽는 건 두렵지 않네. 잊는 게 두렵지. 그래서 이름을 자꾸 부른다네.', '폐허의 돌은 밤에 열이 오르네. 누군가 안에서 뒤척이는 게지.', '돌지기는 지키는 게 아니라 갇힌 걸세. 별돌이 심장이거든. 꺼내면 잠들고, 또 깨어나고.'],
   },
 ]
-export const FOLK = [...RAIDERS, ...SETTLERS]
+
+/** The harbour that answers to nobody. Places are counted from the middle of its island. */
+export const HARBOUR: Person[] = [
+  {
+    id: 'p-seorin', name: '까마귀 서린', band: 'port', job: 'boss', look: [1, 2, 0, 0, 0], max: 280, skill: 48, nerve: 0.85, post: [17, -5], purse: 420, brave: true,
+    gear: { hand: ['sword', ['gold', 'oak', 'fiber'], 3], body: ['leather', ['hideShark', 'fiber'], 2, 0x343944], head: ['hat', ['fiber'], 2, 0x343944], back: ['cape', ['feather', 'fiber'], 2, 0x343944] },
+    wants: ['gold', 'pearl', 'star', 'ambergris', 'ivory', 'frostHeart', 'wormTooth'], likes: ['ambergris', 'pearl'],
+    tales: ['여기엔 법이 없어. 나만 있지.', '돈을 뺏겨도, 얼굴을 맞아도, 나한테 오지 마. 그건 네 일이야.', '바다에서 붉은 돛을 보거든 둘 중 하나야. 통행세를 냈거나, 헤엄을 잘 치거나.', '섬고래가 지나간 자리를 뒤져 봐. 용연향 한 덩이면 이 부두 절반을 산다.', '비연한테 배를 준 건 나야. 돌려받을 생각은 없고.', '나도 처음엔 맨몸으로 떠밀려 왔어. 주운 건 까마귀 한 마리뿐이었지. 그놈이 첫 손님을 물어다 줬고.'],
+  },
+  {
+    id: 'p-dambi', name: '담비', band: 'port', job: 'fence', look: [0, 1, 4, 0, 0], max: 110, skill: 20, nerve: 0.55, post: [9, -9], purse: 520,
+    gear: { hand: ['twin', ['sting', 'birch', 'fiber'], 1], body: ['leather', ['hideFrost', 'fiber'], 1, 0x4a2a30], head: ['hood', ['hideScorp', 'fiber'], 1] },
+    keeps: [['chart', 2], ['obsidian', 3], ['crystal', 2], ['dyeInk', 2], ['dyeJade', 2], ['dyeWhite', 2], ['sulfur', 6], ['gold', 2]], wants: ['gem', 'metal', 'hide', 'fish', 'gold', 'ivory', 'pearl', 'coral', 'feather'], likes: ['crystal', 'chart'],
+    makes: [['cape', ['feather', 'fiber'], 1, 0xd64a3c], ['twin', ['obsidian', 'birch', 'fiber'], 2], ['hood', ['hideScorp', 'fiber'], 1, 0x343944], ['bow', ['spruce', 'sharkTooth', 'fiber']], ['staff', ['coral', 'birch', 'fiber']]],
+    tales: ['어디서 났냐고? 바다에서. 여기 물건은 다 바다에서 났어.', '지도는 진짜야. 반은.', '붉은 섬에선 금을, 눈섬에선 상아를 사 와. 거꾸로 팔면 바보고.', '주머니 조심해. 나도 조심하고 있어. 네 손.', '등대지기는 표시 없는 섬도 안대. 술 말고 달고기를 갖다줘 봐.', '팔지 않는 게 하나 있어. 이름이야. 담비는 빌린 거고.'],
+  },
+  {
+    id: 'p-oksim', name: '솥뚜껑 옥심', band: 'port', job: 'cook', look: [2, 1, 1, 1, 0], max: 160, skill: 22, nerve: 0.5, post: [8, -18], purse: 160, also: { cook: 55 },
+    gear: { hand: ['hammer', ['copper', 'oak', 'fiber'], 1], body: ['leather', ['hideDeer', 'fiber'], 1, 0xd64a3c] },
+    keeps: [['bread', 6], ['tuna', 3], ['crab', 5], ['bandage', 4], ['coconut', 5]], wants: ['food', 'fish', 'barley'], likes: ['swordfish', 'pumpkin'],
+    tales: ['싸우려면 나가서 싸워. 솥 엎으면 내가 끝낸다.', '게는 물이 빠질 때 잡아. 껍데기째 구워야 하고.', '다랑어랑 청새치는 배 위에서만 물어. 뭍에서 던져 봐야 헛손질이야.', '추운 데 갈 거면 스튜를 싸 가. 뱃속부터 데워야 안 얼어.', '외상은 안 돼. 죽은 놈들 외상이 저 벽만큼이야.'],
+  },
+  {
+    id: 'p-dogyeom', name: '박치기 도겸', band: 'port', job: 'fighter', look: [3, 4, 0, 1, 2], max: 330, skill: 50, nerve: 0.9, post: [-21, 23], purse: 200, brave: true,
+    gear: { hand: ['hammer', ['iron', 'oak', 'hideBoar'], 2], body: ['fur', ['hideMammoth', 'bone', 'fiber'], 1] },
+    likes: ['meat', 'ivory'], wants: ['meat', 'bandage', 'iron'],
+    tales: ['돈 걸 거야? 안 걸 거면 비켜, 그림자 진다.', '땅에 뜬 붉은 자국은 거짓말을 안 해. 거짓말은 사람이 하지.', '한 번 맞고 한 번 구르고 한 번 때려. 그게 다야.', '눈섬 거인이랑 붙어 보는 게 꿈이야. 심장이 얼음이라며?', '진 사람한테 술 사는 게 여기 유일한 법이야.'],
+  },
+  {
+    id: 'p-hongi', name: '여섯눈 홍이', band: 'port', job: 'gambler', look: [1, 3, 6, 0, 0], max: 90, skill: 14, nerve: 0.6, post: [20, 5], purse: 260,
+    gear: { hand: ['sword', ['copper', 'birch', 'fiber'], 1], body: ['leather', ['feather', 'fiber'], 1, 0xe9b22e], back: ['cape', ['hideSeal', 'fiber'], 1, 0x2fa58c] },
+    likes: ['coin', 'gold', 'dyeYellow'], wants: ['gold', 'pearl'],
+    tales: ['주사위는 정직해. 던지는 손이 문제지.', '비기면 내가 이겨. 그게 자릿세야.', '손재주가 있으면 눈 하나쯤 바꿔도 돼. 안 들키면.', '여섯이 두 번 나온 날 섬이 하나 떠올랐대. 난 그 말 믿어.', '딴 돈은 배에 싣지 마. 붉은 돛이 냄새를 맡아.'],
+  },
+  {
+    id: 'p-mireu', name: '톱밥 미르', band: 'port', job: 'shipwright', look: [4, 0, 3, 1, 1], max: 140, skill: 12, nerve: 0.35, post: [14, 18], purse: 240, also: { build: 70, wood: 40 },
+    gear: { hand: ['axe', ['iron', 'spruce', 'fiber'], 2], body: ['leather', ['hideDeer', 'fiber'], 1, 0x5f86a0] },
+    keeps: [['oak', 30], ['fiber', 24], ['palm', 14], ['firepot', 4]], wants: ['wood', 'hide', 'fiber', 'sulfur', 'iron'], likes: ['spruce', 'hideMammoth'],
+    tales: ['배는 셋만 알면 돼. 나무, 가죽, 겁.', '바람을 등지면 빠르고 안으면 느려. 돛이 부푸는 쪽을 봐.', '바위에 빨리 박으면 깨지고 천천히 박으면 긁혀. 그러니까 뭍 가까이선 천천히.', '나무 셋이면 구멍 하나는 막아. 배 안에 늘 싣고 다녀.', '뗏목으로 먼바다에 나가지 마. 상어가 널빤지째 물어뜯어.', '언젠가 섬고래 등에 집을 짓고 싶어. 움직이는 부두라니, 세금도 못 걷지.'],
+  },
+  {
+    id: 'p-chohui', name: '붉은 바늘 초희', band: 'port', job: 'healer', look: [0, 1, 5, 0, 0], max: 100, skill: 26, nerve: 0.55, post: [8, 9], purse: 120, also: { forage: 40 },
+    gear: { hand: ['staff', ['coral', 'birch', 'fiber'], 2], body: ['leather', ['hideDeer', 'fiber'], 1, 0xd64a3c], head: ['hood', ['hideDeer', 'fiber'], 1, 0xd64a3c] },
+    keeps: [['bandage', 10], ['snowberry', 5], ['coral', 3], ['dyeRed', 3]], wants: ['sting', 'coral', 'flower', 'snowberry', 'bone'], likes: ['sting', 'flowerRed'],
+    tales: ['어디 찢어졌어? 값은 먼저.', '전갈 독은 약이 되기도 해. 독침 있으면 가져와.', '산호는 얕은 바다 밑에 있어. 지팡이에 물리면 빼앗은 숨이 돌아오지.', '링에서 진 사람 셋 중 둘은 이리로 와. 하나는 바다로 가고.', '눈딸기는 얼어 죽기 직전에 먹어도 산다는데, 해 본 사람은 말이 없더라.'],
+  },
+  {
+    id: 'p-morae', name: '등지기 모래', band: 'port', job: 'keeper', look: [1, 3, 7, 0, 1], max: 85, skill: 10, nerve: 0.4, post: [-29, -29], purse: 60,
+    gear: { hand: ['torch', ['branch', 'fiber'], 1], body: ['leather', ['hideMoose', 'fiber'], 1], head: ['hood', ['hideSeal', 'fiber'], 1] },
+    keeps: [['chart', 1], ['bandage', 2]], likes: ['moonfish', 'bread', 'stew'], wants: ['food', 'fuel'],
+    tales: ['불은 한 번도 꺼뜨린 적 없네. 꺼지면 어느 섬이 먼저 길을 잃을지 모르거든.', '동쪽으로 끝까지 가면 붉은 섬, 거기서 북서로 한참이면 눈섬이야. 눈섬에서 서쪽은… 안개뿐이지.', '안개 속에서 보랏빛이 비치는 밤이 있어. 갔다 온 배는 없네.', '섬고래는 해 도는 반대로 돈다네. 물을 뿜을 때 곁에 있으면 무언가 두고 가지.', '이 섬들은 뿌리가 없어. 다 떠 있는 거야. 가끔 하나씩 가라앉고, 하나씩 떠오르고.', '나는 여기서 누굴 기다리냐고? 가라앉은 섬에서 올 배를.'],
+  },
+  {
+    id: 'p-manseok', name: '술통 만석', band: 'port', job: 'sailor', look: [2, 0, 3, 1, 2], max: 120, skill: 10, nerve: 0.2, post: [27, 17], purse: 15,
+    gear: { body: ['leather', ['hideDeer', 'fiber'], 0, 0x7c8a3e] },
+    likes: ['stew', 'crab', 'coconut'], tales: ['으흐… 배가 두 척으로 보이네. 하나는 내 거였는데.', '바위섬에 묻었지. 뭘? …그걸 잊었어.', '가라앉은 궤짝은 물 위에서 빛이 어른거려. 갈고리로 걸면 돼. 근데 상어가 먼저 와.', '하얀 거인이 숨을 들이쉬면 옆으로 뛰어. 앞에 있으면 고드름이 된다고.', '모래 위에선 살금살금. 뛰면 모래왕이 듣는다. 내 친구는 뛰었어.'],
+  },
+]
+/** The caravan that rests under the palms of the red island. */
+export const CARAVAN: Person[] = [
+  {
+    id: 'n-sara', name: '해무늬 사라', band: 'nomad', job: 'caravan', look: [3, 2, 0, 0, 0], max: 170, skill: 30, nerve: 0.65, post: [-3, -1], purse: 260, brave: true,
+    gear: { hand: ['spear', ['gold', 'oak', 'fiber'], 2], body: ['leather', ['feather', 'fiber'], 2, 0xe9b22e], head: ['hood', ['hideDeer', 'fiber'], 1, 0xf3f0e6], back: ['cape', ['feather', 'fiber'], 1, 0xd64a3c] },
+    keeps: [['date', 14], ['cactus', 8], ['gold', 3], ['sulfur', 8]], wants: ['coconut', 'ice', 'snowberry', 'iron', 'frostIron', 'fish', 'hideMammoth'], likes: ['ice', 'snowberry', 'pearl'],
+    tales: ['그늘에 앉아요. 여기서는 그늘이 인사예요.', '한낮에는 걷지 말고, 걷더라도 모자를 써요. 밀짚이 쇠보다 나아요.', '모래에서 뛰지 마요. 발소리를 듣는 것이 있어요. 갈비뼈가 솟은 곳은 그것이 먹고 남긴 자리고요.', '얼음을 본 적이 있어요. 딱 한 번. 손에서 사라지는 돌이라니, 값을 매길 수가 없었죠.', '우리는 가라앉은 섬에서 왔어요. 그래서 물보다 모래를 믿어요.', '모래왕은 왕이 아니에요. 이 섬의 심장을 감고 자는 거예요. 놓으면 섬도 놓이니까.'],
+  },
+  {
+    id: 'n-nuri', name: '바람귀 누리', band: 'nomad', job: 'tamer', look: [2, 1, 2, 0, 0], max: 105, skill: 18, nerve: 0.5, post: [-6, 4], purse: 90, also: { tame: 66 },
+    gear: { hand: ['bow', ['palm', 'flint', 'fiber'], 1], body: ['leather', ['feather', 'fiber'], 1, 0x2fa58c], head: ['hat', ['fiber'], 1] },
+    keeps: [['feather', 8], ['date', 6], ['meat', 4]], wants: ['date', 'cactus', 'berry', 'fiber'], likes: ['berry', 'feather'],
+    makes: [['cape', ['feather', 'fiber'], 1, 0x2fa58c], ['pack', ['feather', 'fiber']], ['leather', ['feather', 'fiber'], 1, 0xe9b22e]],
+    tales: ['달음새는 대추야자를 좋아해요. 선인장도. 쫓아가면 못 잡고, 내밀면 와요.', '등에 타면 바람이 귀를 막아요. 그래서 제 별명이 이거예요.', '큰뿔은 힘, 달음새는 발. 털코끼리는… 집이 걸어가는 거죠.', '달음새는 뒷발질을 해요. 놀라게 했으면 옆으로 비켜서요.', '새끼 때 제 이름을 불러 준 새가 있었어요. 진짜예요.'],
+  },
+  {
+    id: 'n-harang', name: '저울 하랑', band: 'nomad', job: 'smith', look: [4, 0, 0, 1, 2], max: 130, skill: 16, nerve: 0.4, post: [-9, 0], purse: 220, also: { craft: 66, mine: 50 },
+    gear: { hand: ['pick', ['iron', 'oak', 'fiber'], 1], body: ['leather', ['hideScorp', 'fiber'], 1] },
+    keeps: [['sandstone', 14], ['goldOre', 4], ['copper', 5]], wants: ['goldOre', 'gold', 'crystal', 'coral', 'frostIron', 'sulfur'], likes: ['crystal', 'frostHeart', 'coral'],
+    makes: [['sword', ['gold', 'palm', 'fiber'], 2], ['helm', ['gold', 'hideDeer', 'fiber']], ['plate', ['gold', 'hideDeer', 'fiber']], ['spear', ['sting', 'palm', 'fiber']], ['staff', ['copper', 'palm', 'fiber'], 2]],
+    tales: ['금은 무르지만 사람은 더 무르지. 그래서 금을 두르는 거야.', '노란 줄 박힌 바위는 협곡 안쪽이랑 상 위에 있어. 두 개 녹여 하나 나오고.', '유황에 끈이랑 그릇이면 불항아리가 돼. 물 위에서도 타니까 배에 두면 든든하지.', '전갈 껍질은 쇠보다 가볍고 가죽보다 질겨. 문제는 전갈이 안 벗어 준다는 거야.', '저울은 거짓말을 못 해. 그래서 다들 내 저울을 싫어하지.'],
+  },
+  {
+    id: 'n-iseul', name: '두건 이슬', band: 'nomad', job: 'escort', look: [2, 1, 0, 1, 0], max: 210, skill: 36, nerve: 0.75, post: [-13, -7], purse: 60, brave: true,
+    gear: { hand: ['twin', ['iron', 'oak', 'fiber'], 2], body: ['leather', ['hideScorp', 'fiber'], 2, 0xf3f0e6], head: ['hood', ['hideDeer', 'fiber'], 1, 0xf3f0e6], back: ['cape', ['hideDeer', 'fiber'], 1, 0xf3f0e6] },
+    likes: ['stew', 'coconut'], wants: ['bandage', 'meat'],
+    tales: ['협곡 벽에 등을 붙이고 다녀. 전갈은 앞에서 집게로 잡고 위에서 찔러.', '꼬리가 뒤로 젖혀지면 비켜. 찔리면 힘이 빠져.', '낮엔 협곡이 서늘하고 밤엔 바위가 따뜻해. 거꾸로 다니는 놈이 죽어.', '모래왕이 고개를 숙이면 물러나. 고개를 들면 더 멀리.'],
+  },
+  {
+    id: 'n-maru', name: '북치는 마루', band: 'nomad', job: 'drummer', look: [3, 3, 1, 0, 1], max: 95, skill: 8, nerve: 0.3, post: [-6, -5], purse: 40,
+    gear: { body: ['leather', ['hideDeer', 'fiber'], 1, 0xe07a3e], head: ['hat', ['fiber'], 1, 0xd64a3c] },
+    keeps: [['date', 5], ['bone', 6]], likes: ['bread', 'flowerYellow', 'crab'], wants: ['bone', 'hide'],
+    tales: ['북은 전갈 껍질로 메워요. 소리가 붉거든요.', '밤이 되면 불가로 와요. 여기선 추는 사람이 손님이에요.', '모래왕은 북소리를 좋아해요. 그래서 갈비뼈 근처에선 절대 안 쳐요.', '이 노래는 끝이 없어요. 끝나면 섬이 가라앉는대요. 그래서 다음 사람이 이어 부르죠.'],
+  },
+]
+/** Two who have stayed where nobody stays. */
+export const WHALERS: Person[] = [
+  {
+    id: 'w-mureu', name: '고래뼈 무르', band: 'nomad', job: 'whaler', look: [1, 3, 7, 1, 2], max: 220, skill: 38, nerve: 0.7, post: [4, 4], purse: 110, brave: true, also: { craft: 50 },
+    gear: { hand: ['spear', ['ivory', 'spruce', 'fiber'], 2], body: ['fur', ['hideMammoth', 'bone', 'fiber'], 2], head: ['hood', ['hideSeal', 'fiber'], 1] },
+    keeps: [['hideSeal', 5], ['hideFrost', 3], ['meat', 6], ['ivory', 2], ['spruce', 14]], wants: ['bread', 'barley', 'pumpkin', 'date', 'fiber', 'sulfur', 'gold'], likes: ['bread', 'date', 'stew'],
+    makes: [['fur', ['hideFrost', 'bone', 'fiber']], ['cape', ['hideFrost', 'fiber'], 1, 0xf3f0e6], ['hood', ['hideSeal', 'fiber']], ['fur', ['hideMammoth', 'bone', 'fiber']], ['leather', ['hideSeal', 'fiber']], ['spear', ['ivory', 'spruce', 'fiber']]],
+    tales: ['그 차림으로? …불 옆에 앉게. 말은 그다음이야.', '가죽옷은 바람을 막고 털옷은 겨울을 막지. 털코끼리 털이면 눈보라도 잔소리로 들려.', '털코끼리는 하나를 건드리면 다 온다네. 눈딸기를 내밀면 얘기가 다르고.', '고래는 이제 안 잡아. 등에 나무가 자라는 걸 본 뒤로는. 누군가의 섬일지도 모르잖나.', '언덕 꼭대기에 흰거인이 앉아 있어. 숨을 들이쉬면 옆으로 뛰어. 구덩이에 박힌 놈들을 여럿 봤네.', '그 거인 말이야, 눈물이 얼어서 심장이 됐다더군. 누굴 기다리다 그리된 거래.'],
+  },
+  {
+    id: 'w-seha', name: '눈먼 세하', band: 'nomad', job: 'fisher', look: [0, 2, 7, 0, 0], max: 95, skill: 12, nerve: 0.4, post: [-51, -34], purse: 50, also: { fish: 80 },
+    gear: { hand: ['rod', ['spruce', 'fiber'], 2], body: ['fur', ['hideFrost', 'bone', 'fiber'], 1], head: ['hood', ['hideMammoth', 'fiber'], 1, 0x3f6fc4] },
+    keeps: [['sweetfish', 6], ['snowberry', 6], ['moonfish', 1]], wants: ['bread', 'berry', 'fiber'], likes: ['berry', 'coconut'],
+    tales: ['쉿. 얼음이 말하는 중이야.', '눈은 안 보여도 찌는 보여. 손끝으로.', '구멍은 내가 열어 둬. 닫히면 호수가 숨을 못 쉬거든.', '동쪽 웅덩이에서 김이 나. 거기 들어가면 뼈까지 녹아. 좋은 쪽으로.', '밤하늘이 초록으로 흔들리면 달고기가 올라와. 색은 몰라도 소리는 알아.'],
+  },
+]
+/** The red sail that is seen off the harbour. */
+export const PIRATES: Person[] = [
+  {
+    id: 'x-biyeon', name: '붉은 돛 비연', band: 'pirate', job: 'captain', look: [2, 2, 5, 0, 0], max: 260, skill: 44, nerve: 0.8, post: [0, 0], purse: 180,
+    gear: { hand: ['sword', ['iron', 'oak', 'fiber'], 2], body: ['leather', ['hideShark', 'fiber'], 2, 0xd64a3c], head: ['hat', ['fiber'], 1, 0x343944], back: ['cape', ['hideSeal', 'fiber'], 1, 0xd64a3c] },
+    likes: ['pearl', 'gold'],
+  },
+  {
+    id: 'x-duchi', name: '갈고리 두치', band: 'pirate', job: 'bandit', look: [3, 4, 0, 1, 2], max: 110, skill: 16, nerve: 0.4, post: [0, 0], purse: 40,
+    gear: { hand: ['spear', ['sharkTooth', 'oak', 'fiber'], 1], body: ['leather', ['hideBoar', 'fiber'], 1] },
+  },
+  {
+    id: 'x-semo', name: '불똥 세모', band: 'pirate', job: 'bandit', look: [1, 1, 4, 0, 0], max: 85, skill: 20, nerve: 0.55, post: [0, 0], purse: 40,
+    gear: { hand: ['bow', ['pine', 'iron', 'fiber'], 1], body: ['leather', ['hideDeer', 'fiber'], 1, 0x343944], head: ['hood', ['hideDeer', 'fiber'], 1, 0xd64a3c] },
+  },
+  {
+    id: 'x-nodan', name: '노단', band: 'pirate', job: 'bandit', look: [2, 0, 2, 0, 1], max: 85, skill: 18, nerve: 0.5, post: [0, 0], purse: 30,
+    gear: { hand: ['bow', ['birch', 'flint', 'fiber'], 1], body: ['leather', ['hideSeal', 'fiber'], 1] },
+  },
+]
+export const FOLK = [...RAIDERS, ...SETTLERS, ...HARBOUR, ...CARAVAN, ...WHALERS, ...PIRATES]
 export const personOf = (id: string): Person | undefined => FOLK.find((p) => p.id === id)
 
 export type Mood = 'see' | 'hurt' | 'help' | 'win' | 'fall' | 'idle' | 'lost' | 'chief' | 'dawn' | 'dusk' | 'hello' | 'dear' | 'wary' | 'thief' | 'halt' | 'wake' | 'flee' | 'cheer' | 'yield' | 'truce' | 'bye' | 'thanks' | 'deal' | 'bell'
@@ -202,5 +335,50 @@ export const LINES: Record<Band, Partial<Record<Mood, string[]>>> = {
     deal: ['어디서 났는지는 안 묻는다.', '좋은 물건이군.'],
     chief: ['쓸모없는 것들. 비켜라, 내가 한다.', '여기까지 온 건 네가 처음이다.'],
     idle: ['오늘은 바다가 뭘 토해 냈을까.', '돌지기가 밤마다 움직인다던데.', '두령이 고기 태우면 가만 안 둔댔어.', '별돌 하나면 배도 살 수 있다더라.', '마을 놈들 장작 쌓아 둔 것 봤나?', '무기는 손에 익은 게 최고지.'],
+  },
+  port: {
+    hurt: ['오호, 해보자고?', '여기가 어딘지 모르나?', '좋아, 말릴 사람도 없겠다.'],
+    help: ['오, 싸움이다!', '어느 쪽에 걸까?'],
+    win: ['바다로 돌아가.', '주머니는 내가 맡아 두지.', '다음엔 돈을 걸고 해.'],
+    fall: ['이 외상은… 달아 둬….', '하필… 오늘….'],
+    lost: ['도망은 잘 치네.', '물고기한테나 가라.'],
+    hello: ['새 얼굴이네.', '돈 냄새가 나는데.', '배는 어디 댔어?'],
+    dear: ['단골 왔네!', '오늘은 뭘 갖고 왔어?', '앉아, 앉아!'],
+    wary: ['뒤를 조심해.', '눈 마주치지 마.'],
+    thief: ['내 주머니에 손이 두 개네? 하나는 네 거고?', '잡았다, 이 손!'],
+    wake: ['해가 중천이면 깨워….', '뭐야, 배 떠나?'],
+    cheer: ['피! 피! 피!', '왼쪽! 왼쪽!', '열 개 걸었다, 지지 마!', '누가 솥뚜껑 좀 쳐 봐!'],
+    thanks: ['빚은 갚는다. 늦어도.', '너 이름이 뭐랬지?'],
+    deal: ['본 적 없는 거다, 우리.', '환불은 바다에서 해.', '좋은 거래였어. 나한테.'],
+    dusk: ['한 곡 뽑아 봐!', '붉은 돛이 돌아왔대.', '오늘 등대 불빛이 붉던데.', '여섯! 여섯 나와라!'],
+    idle: ['물때가 바뀌면 배가 하나 들어온대.', '까마귀가 지켜본다. 허튼짓 마.', '부두 널빤지가 또 하나 없어졌어.', '고래 노래 들었어? 어젯밤에.', '금은 붉은 섬에, 상아는 눈섬에.', '저 배, 어제는 이름이 달랐는데.'],
+  },
+  nomad: {
+    hurt: ['무슨 짓이에요!', '피를 부르는군.', '손님인 줄 알았는데!'],
+    help: ['둘러서!', '불에서 떨어지지 마!'],
+    win: ['묻어 주는 이도 없겠군.', '바람이 지워 줄 거요.'],
+    fall: ['노래를… 이어 줘….', '별이… 가깝네….'],
+    lost: ['가게 둬.', '이 땅이 알아서 할 거요.'],
+    hello: ['먼 길 왔네요.', '앉아서 숨부터 돌려요.', '바다를 건너왔다고요?'],
+    dear: ['벗이 왔다!', '당신 몫을 남겨 뒀어요.'],
+    wary: ['저 사람 눈을 봐.', '짐을 묶어.'],
+    thief: ['손님의 손이 짐 속에 있네?', '도둑질은 물보다 비싸다!'],
+    wake: ['벌써 떠날 시간이에요?', '바람이 바뀌었나?'],
+    cheer: ['발을 봐, 발을!', '좋다!'],
+    thanks: ['길에서 진 빚은 길에서 갚아요.', '이 얘기는 노래가 될 거요.'],
+    deal: ['공평한 저울이었어요.', '다음 섬에서 또 봐요.'],
+    dawn: ['그림자가 길 때 움직여요.', '물주머니부터 채워요.'],
+    dusk: ['불가로 와요.', '북 좀 쳐 봐, 마루!', '오늘은 별이 시끄럽네.', '이 노래, 다음은 당신이 불러요.'],
+    idle: ['모래 밑에서 소리가 났어.', '그늘이 한 뼘 옮겨 갔네.', '달음새가 잠을 설쳤어.', '바람 냄새가 바뀌었어.', '얼음 이야기 또 해 줘.'],
+  },
+  pirate: {
+    see: ['돛 내려!', '짐칸이 묵직해 보이는데!', '붉은 돛이다! 겁나지?', '작살 준비!', '바람을 등졌다, 붙어!'],
+    hurt: ['갑판에 피 묻었잖아!', '이게 어디서!'],
+    help: ['옆으로 붙여!', '불항아리 가져와!', '돛부터 태워!'],
+    win: ['잘 떠다녀라!', '배는 두고 가라!'],
+    fall: ['물은… 싫은데….', '선장…!'],
+    lost: ['뭍으로 튀었군.', '다음 물때에 보자.'],
+    idle: ['바람 좋다!', '저기 섬고래다. 건드리지 마.', '럼이 떨어졌어.', '까마귀가 셈하래.'],
+    truce: ['통행세 냈네. 지나가.', '깃발 봤다. 가라!'],
   },
 }
