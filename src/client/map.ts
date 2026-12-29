@@ -3,6 +3,7 @@
 import { clamp, hash2, lerp, mulberry, smoothstep } from '../sim/rng.ts'
 import { HALF, SIZE, WORLD, type Land, type LandId } from '../sim/land.ts'
 import { LANDS, PLACES, type PlaceId } from '../sim/places.ts'
+import { atOdds } from '../sim/company.ts'
 import { SAILED, SEEN, type Player, type World } from '../sim/world.ts'
 
 const N = 512
@@ -43,6 +44,8 @@ interface Mark {
   color: string
   name: string
   cross?: boolean
+  /** What this very one is called. */
+  who?: string
 }
 export type View = 'land' | 'sea'
 
@@ -54,7 +57,7 @@ export class MapPainter {
   private readonly paper = canvasOf(N)
   private washed = -1
 
-  constructor(w: World) {
+  constructor(w: World, me: Player) {
     this.w = w
     // Old paper: fibres, stains, darker towards the edge.
     const c = this.paper.getContext('2d')!
@@ -78,8 +81,7 @@ export class MapPainter {
       c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l)
       c.stroke()
     }
-    const me = w.players.find((p) => !p.mind)
-    const l = (me && w.terrain.over(me.x, me.z)) ?? w.terrain.home
+    const l = w.terrain.over(me.x, me.z) ?? w.terrain.home
     this.finish(this.sheet(l.ready ? l : w.terrain.home))
   }
 
@@ -228,6 +230,8 @@ export class MapPainter {
     for (const a of w.animals) if (a.owner === p.id && a !== p.ride && (a.aboard ?? null) === null) list.push({ x: a.x, z: a.z, color: '#7a4a35', name: '길들인 짐승' })
     for (const q of w.piles.values()) if (q.kind === 'grave' && q.owner === p.id) list.push({ x: q.x, z: q.z, color: '#4aa3f0', name: '두고 온 가방' })
     for (const [x, z] of p.crosses) list.push({ x, z, color: '#c22f22', name: '표시된 자리', cross: true })
+    // Others who play find each other, unless they have just come to blows.
+    for (const q of w.players) if (!q.mind && q !== p && !q.dead && !atOdds(p, q) && !q.auras.some((a) => a.k === 'hidden')) list.push({ x: q.x, z: q.z, color: '#7a4ec2', name: '함께 있는 사람', who: q.name })
     return list
   }
   legend(p: Player, view: View): [string, string][] {
@@ -279,6 +283,21 @@ export class MapPainter {
     c.fill()
     c.restore()
   }
+  /** Names of those who play, beside where they are. */
+  private names(c: CanvasRenderingContext2D, p: Player, at: (x: number, z: number) => [number, number], r: number, font: string, on: (x: number, z: number) => boolean = () => true) {
+    c.save()
+    c.font = font
+    c.lineWidth = 3.4 * r
+    c.strokeStyle = 'rgba(244,230,200,.9)'
+    c.fillStyle = '#4a2b86'
+    for (const m of this.marks(p)) {
+      if (!m.who || !on(m.x, m.z)) continue
+      const [x, y] = at(m.x, m.z)
+      c.strokeText(m.who, x, y - 11 * r)
+      c.fillText(m.who, x, y - 11 * r)
+    }
+    c.restore()
+  }
   /** Small strokes on open water. */
   private ripple(c: CanvasRenderingContext2D, x: number, y: number, s: number) {
     c.beginPath()
@@ -322,6 +341,7 @@ export class MapPainter {
       c.strokeText(PLACES[id].name, x, up)
       c.fillText(PLACES[id].name, x, up)
     }
+    this.names(c, p, at, r, font(13), on)
     if (on(p.x, p.z)) this.arrow(c, ...at(p.x, p.z), p.dir, 10 * r)
   }
 
@@ -396,7 +416,8 @@ export class MapPainter {
       c.fillText(LANDS[l.id].name, x, y + d / 2 + 6 * r)
     }
     this.rose(c, rose[0], rose[1], s * 0.075)
-    for (const m of this.marks(p)) if (m.cross || m.name === '내 배' || m.name === '두고 온 가방' || m.name === '잠자리') this.dot(c, ...at(m.x, m.z), (m.cross ? 5.4 : 4) * r, m)
+    for (const m of this.marks(p)) if (m.cross || m.who || m.name === '내 배' || m.name === '두고 온 가방' || m.name === '잠자리') this.dot(c, ...at(m.x, m.z), (m.cross ? 5.4 : 4) * r, m)
+    this.names(c, p, at, r, font(13))
     this.arrow(c, ...at(p.x, p.z), p.dir, 9 * r)
   }
   private rose(c: CanvasRenderingContext2D, x: number, y: number, s: number) {
@@ -489,7 +510,7 @@ export class MapPainter {
     for (const m of this.marks(p)) {
       const [x, y, d] = at(m.x, m.z)
       // What lies on another island is no use on this small one.
-      if (d < (m.cross ? 420 : 280)) this.dot(c, x, y, 4.6 * r, m)
+      if (d < (m.who ? 1200 : m.cross ? 420 : 280)) this.dot(c, x, y, 4.6 * r, m)
     }
     this.arrow(c, s / 2, s / 2, p.dir - yaw, 7.5 * r)
     // The day runs along the rim: sunrise left, noon on top, sunset right.

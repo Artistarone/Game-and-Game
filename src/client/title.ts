@@ -2,6 +2,8 @@
 
 import type { Look } from '../sim/world.ts'
 import { BEARDS, BUILDS, HAIRS, HAIR_STYLES, SKINS } from './body.ts'
+import type { Isle } from './door.ts'
+import { isleMark, isleText } from './others.ts'
 import { h } from './ui.ts'
 
 export interface TitleHost {
@@ -11,6 +13,12 @@ export interface TitleHost {
   onLook: (l: Look) => void
   onStart: (name: string) => void
   onContinue: () => void
+  /** Something one should know first. */
+  note?: string
+  /** Islands of others that are open just now. */
+  isles: () => Isle[]
+  /** Goes over to one of them, as the one who is kept here or as the one just made. */
+  onVisit: (to: Isle, name: string | null) => void
 }
 const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`
 
@@ -22,20 +30,38 @@ export function showTitle(host: TitleHost): () => void {
   const touch = matchMedia('(pointer: coarse)').matches
   const keys = h('p', { class: 'keys' }, touch ? '땅이나 물건을 누르면 움직입니다. 두 손가락으로 확대하고 돌립니다.' : '땅이나 물건을 누르면 움직입니다. Q W E R D F 기술, Space 구르기, 휠 확대, Z X 회전.')
   let making = !host.saved
+  const NAMELESS = '이름 없는 이'
+
+  // Others may open their islands while one is still looking at oneself.
+  const open = h('div', { class: 'card isles', hidden: true, role: 'group', 'aria-label': '지금 열려 있는 섬' })
+  let sign = ''
+  const look = () => {
+    const isles = host.isles()
+    const now = JSON.stringify(isles)
+    if (now === sign) return
+    sign = now
+    open.hidden = !isles.length
+    open.replaceChildren(h('h2', null, '지금 열려 있는 섬'), h('div', { class: 'folk' }, isles.map((i) => h('div', { class: 'with' }, isleMark(), h('b', null, `${i.name}의 섬`), h('span', null, isleText(i)), h('button', { class: 'chip', onclick: () => {
+      host.onVisit(i, making ? (box.querySelector('input')?.value.trim() || NAMELESS) : null)
+    } }, '함께 살기')))))
+  }
+  const beat = setInterval(look, 700)
+  const note = host.note ? h('p', { class: 'note', role: 'status' }, host.note) : null
 
   const go = () => {
+    clearInterval(beat)
     root.classList.add('off')
     setTimeout(() => root.remove(), 800)
   }
   const draw = () => {
-    const head = [h('h1', { class: 'mark' }, 'Game', h('i', null, '&'), 'Game'), h('p', { class: 'tag' }, making ? '바다가 당신을 데려왔습니다. 가진 것은 없습니다.' : '섬은 그대로 기다리고 있습니다.')]
+    const head = [h('h1', { class: 'mark' }, 'Game', h('i', null, '&'), 'Game'), note ?? h('p', { class: 'tag' }, making ? '바다가 당신을 데려왔습니다. 가진 것은 없습니다.' : '섬은 그대로 기다리고 있습니다.')]
     if (!making && host.saved) {
       const s = host.saved
       box.replaceChildren(...head,
         h('div', { class: 'card maker' }, h('p', null, h('b', null, s.name), `, ${s.title}. ${s.day}일째`),
           h('button', { class: 'go', onclick: () => { go(); host.onContinue() } }, '이어서 살기'),
           h('button', { class: 'soft', onclick: () => { making = true; host.onLook(host.look); draw() } }, '새 사람으로 처음부터')),
-        keys)
+        open, keys)
       box.querySelector<HTMLButtonElement>('.go')!.focus()
       return
     }
@@ -50,7 +76,7 @@ export function showTitle(host: TitleHost): () => void {
     const chips = (k: keyof Look, list: string[], label: string) => h('div', { class: 'pick', role: 'group', 'aria-label': label }, list.map((c, i) => h('button', { class: 'chip', 'aria-pressed': String((l[k] ?? 0) === i), 'data-k': k, 'data-v': i, onclick: () => set(k, i) }, c)))
     const start = () => {
       go()
-      host.onStart(name.value.trim() || '이름 없는 이')
+      host.onStart(name.value.trim() || NAMELESS)
     }
     name.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.isComposing) start()
@@ -64,8 +90,12 @@ export function showTitle(host: TitleHost): () => void {
         h('div', { class: 'row' }, h('span', null, '머리색'), swatch('hairColor', HAIRS, '머리색')),
         h('div', { class: 'row' }, h('span', null, '수염'), chips('beard', BEARDS, '수염')),
         h('button', { class: 'go', onclick: start }, '눈을 뜬다')),
-      keys)
+      open, keys)
   }
   draw()
-  return () => root.remove()
+  look()
+  return () => {
+    clearInterval(beat)
+    root.remove()
+  }
 }

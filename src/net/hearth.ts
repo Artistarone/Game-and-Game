@@ -451,7 +451,12 @@ export class Hearth {
     if ('x' in e) at = e
     else if (e.t === 'zone') at = e.z
     else if (e.t === 'mark') at = e.m
-    else if (e.t === 'speak') at = w.body(e.who)
+    else if (e.t === 'speak') {
+      const p = w.players.find((q) => q.id === e.who)
+      // Those who play hear each other all over the island, or they would never find each other.
+      if (p && !p.mind) return true
+      at = p
+    }
     else if (e.t === 'nodeBack' || e.t === 'bloom') at = w.nodes.get(e.id)
     else if (e.t === 'field' || e.t === 'sold') at = w.structs.get(e.id)
     else if ('by' in e && e.by !== undefined) at = w.body(e.by)

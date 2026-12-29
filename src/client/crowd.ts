@@ -2,6 +2,7 @@
 
 import * as THREE from 'three'
 import type { Player, World } from '../sim/world.ts'
+import type { Seat } from './beasts.ts'
 import type { BoatView } from './boats.ts'
 import { strokeOf } from './daily.ts'
 import { PersonView } from './person.ts'
@@ -35,6 +36,8 @@ export class Crowd {
   onStep: (p: Player) => void = () => {}
   /** One stroke of the work somebody is at. */
   onStroke: (p: Player) => void = () => {}
+  /** Where somebody sits who rides, once their animal has moved. */
+  seat: (p: Player, dt: number) => Seat | null = () => null
   /** Whether a place is out of sight under a roof. */
   covered: (x: number, z: number) => boolean = () => false
   private readonly boats: BoatView
@@ -78,7 +81,9 @@ export class Crowd {
     this.clock += dt
     this.wait -= dt
     const { w } = this
+    const here = new Set<string>()
     for (const p of w.players) {
+      here.add(p.id)
       if (p === me) continue
       const d = Math.hypot(p.x - focus.x, p.z - focus.z)
       let o = this.all.get(p.id)
@@ -100,6 +105,7 @@ export class Crowd {
       if (s > o.stroke && s >= 0) this.onStroke(p)
       o.stroke = s
       o.v.update(dt, {
+        seat: p.ride ? this.seat(p, dt) : null,
         x: p.x, y: p.y + this.boats.lift(p), z: p.z, dir: p.dir, speed: p.speed, act: p.act, gear: p.gear, dead: p.dead, wet: p.aboard === null ? w.wet(p.x, p.z) : 0, auras: p.auras, swim: p.swim, helm: this.boats.helm(p),
         hurt: Math.max(0, 1 - (this.clock - o.hurt) * 4), ready: ready(p), chair: o.chair, thrown: w.shots.some((s) => s.by === p.id && (s.k === 'axe' || s.k === 'spear')),
       })
@@ -108,5 +114,7 @@ export class Crowd {
         this.onStep(p)
       }
     }
+    // Whoever is out of sight on a visit, or has left.
+    for (const [id, o] of this.all) if (o.on && !here.has(id)) o.on = o.v.group.visible = false
   }
 }

@@ -7,14 +7,16 @@ import { ARTS, artAt } from '../sim/arts.ts'
 import { begin, hostile, isPerson, maxHp, SLOTS, type Body, type Ref, type Slot } from '../sim/fight.ts'
 import { clamp, lerp, smoothstep } from '../sim/rng.ts'
 import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type NodeKind, type Species } from '../sim/data.ts'
-import { CAST, castLine, grown, pull, watery, WINDOW } from '../sim/field.ts'
+import { CAST, grown, watery, WINDOW } from '../sim/field.ts'
 import type { Crime } from '../sim/law.ts'
+import { carryOut, type Act } from '../sim/orders.ts'
 import { JOBS } from '../sim/people.ts'
 import { boatOf, deckOf, hullName, HULLS, leaveBoat, nearSide, type Boat } from '../sim/sea.ts'
 import { trusts, WHALE } from '../sim/whale.ts'
-import { board, hear } from '../sim/talk.ts'
+import { board } from '../sim/talk.ts'
 import { LAKE, SPAWN } from '../sim/terrain.ts'
 import { World, aimAt, josa, type Ev, type Look, type Player } from '../sim/world.ts'
+import type { Visit } from '../net/visit.ts'
 import { Lines, type Angler } from './angle.ts'
 import { Bang } from './bang.ts'
 import { BeastView } from './beasts.ts'
@@ -22,19 +24,21 @@ import { BoatView } from './boats.ts'
 import { Crowd, onChair } from './crowd.ts'
 import { strokeOf } from './daily.ts'
 import { uFeet } from './decor.ts'
+import { Door, pause, pulse, type Isle } from './door.ts'
 import { Fx, SHAPE } from './fx.ts'
 import { C } from './geo.ts'
 import { Ghost, HouseView } from './houses.ts'
 import { Icons } from './icons.ts'
 import { levelAt } from './level.ts'
 import { NodeView } from './nodes.ts'
+import { and, company, rank, WANTED, type Circle } from './others.ts'
 import { PersonView } from './person.ts'
 import { buildHit, groundHit, structHit, targetHit, turns, USEFUL, type Found } from './pick.ts'
 import { Pins } from './pins.ts'
 import { Scenery } from './scenery.ts'
 import { Sound, type Surface } from './sound.ts'
 import { Stage, type Quality } from './stage.ts'
-import { claim, dropSave, holds, leaveNext, movedOn, readSave, readSettings, takeNext, writeSave, writeSettings, type Next } from './store.ts'
+import { claim, dropSave, holds, leaveNext, movedOn, readSave, readSettings, soul, takeNext, writeSave, writeSettings, type Next } from './store.ts'
 import { U } from './style.ts'
 import { showTitle } from './title.ts'
 import { CALM, Weather } from './weather.ts'
@@ -135,16 +139,30 @@ class Game {
   /** The island went on in another window. */
   private taken = false
   private readonly from: Next
+  /** The way to the others who have the game open. */
+  private readonly door: Door
+  /** Set while one is on somebody else's island. What happens there is decided over there. */
+  private readonly visit: Visit | null
+  /** Moment of the last beat while nobody looks at this window. */
+  private dozed = 0
+  /** Asks something of the world, here or wherever it goes on. */
+  private readonly act: Act = (what, args, then) => {
+    if (this.visit) return this.visit.ask(what, args, then)
+    const r = carryOut(this.w, this.me!, what, args)
+    then?.(r)
+  }
   /** What can still be made ready while the game is already running, a little in every frame. */
   private readonly chores: Generator<unknown>[] = []
 
-  constructor(w: World, settings: Settings, from: Next) {
+  constructor(w: World, settings: Settings, from: Next, door: Door, visit: Visit | null = null) {
     this.w = w
     this.settings = settings
     this.from = from
+    this.door = door
+    this.visit = visit
     this.look = from.look ?? this.look
     this.stage = new Stage(canvas, settings.quality)
-    this.me = w.players.find((p) => !p.mind) ?? null
+    this.me = visit?.me ?? w.players.find((p) => !p.mind) ?? null
   }
 
   async build() {
@@ -188,6 +206,7 @@ class Game {
       if (p.speed > 3.5) this.kick(p.x, p.z, 2)
     }
     this.crowd.onStroke = (p) => this.toil(p)
+    this.crowd.seat = (p, dt) => (p.ride ? this.beasts.carry(dt, p.ride, this.w.groundY(p.x, p.z)) : null)
     this.weather.onThunder = (far) => this.sound.rolling(far)
     this.crowd.covered = (x, z) => this.houses.covered(x, z, 0.7)
     this.icons = new Icons()
@@ -203,16 +222,24 @@ class Game {
     else st.gl.compile(st.scene, st.camera)
     await progress(0.98)
     this.frame(performance.now(), true)
+    if (this.visit && !(await this.arrive(this.visit))) return this.leave({ note: '섬에 닿지 못했습니다. 잠시 뒤에 다시 건너가 보세요.' })
     await progress(1)
     document.getElementById('boot')!.classList.add('off')
     setTimeout(() => document.getElementById('boot')?.remove(), 1000)
     const f = this.from
-    if (f.anew) this.begin(this.w.addPlayer('me', f.name ?? '', { ...this.look }), true)
+    if (this.visit) this.begin(this.visit.me, this.visit.fresh, [`${f.visit!.name}의 섬`, `${this.w.day + 1}일째. ${company(this.w).length}명이 함께 있습니다`])
+    else if (f.anew) this.begin(this.w.addPlayer('me', f.name ?? '', { ...this.look }), true)
     else if (f.on && this.me) this.goOn(this.me)
     else this.title()
     requestAnimationFrame((t) => this.loop(t))
   }
 
+  /** Everything is drawn: now one can be let in over there. */
+  private async arrive(v: Visit): Promise<boolean> {
+    v.enter()
+    for (let i = 0; i < 400 && v.state === 'wait'; i++) await pause(50)
+    return v.state === 'in'
+  }
   /** Back in the game without the title, seen from where it was seen before. */
   private goOn(p: Player) {
     const { yaw, dist } = this.from
@@ -227,15 +254,25 @@ class Game {
 
   /** What a newer version of this page needs to go on from here. */
   hand(): Next {
+    const { yawTo: yaw, distTo: dist } = this.stage
+    // Back to where one is a guest, as the one who went there.
+    if (this.visit) return { visit: this.from.visit, name: this.from.name, look: this.from.look, yaw, dist }
     this.save()
     const name = document.querySelector<HTMLInputElement>('#title input')?.value
-    return { on: this.playing && !this.taken, look: this.look, name, yaw: this.stage.yawTo, dist: this.stage.distTo, island: this.playing && !this.saveOk ? this.w.save() : undefined }
+    return { on: this.playing && !this.taken, look: this.look, name, yaw, dist, island: this.playing && !this.saveOk ? this.w.save() : undefined }
   }
 
   private leave(n: Next) {
     this.leaving = true
+    this.visit?.leave()
     leaveNext(n)
     location.reload()
+  }
+  /** Goes over to somebody else's island. One's own is kept as it is until one is back. */
+  private travel(to: Isle, name: string, look: Look) {
+    this.door.shut()
+    this.save()
+    this.leave({ visit: { id: to.id, name: to.name }, name, look })
   }
 
   private makeMan(look: Look) {
@@ -277,6 +314,9 @@ class Game {
         if (movedOn()) return this.leave({ on: true })
         this.begin(this.me!, false)
       },
+      note: this.from.note,
+      isles: () => this.door.isles(),
+      onVisit: (to, name) => (name === null ? this.travel(to, p!.name, p!.look) : this.travel(to, name, this.look)),
     })
   }
   private fresh = false
@@ -290,8 +330,23 @@ class Game {
     this.stage.yawTo = 0
     this.stage.yaw = Math.atan2(Math.sin(this.stage.yaw), Math.cos(this.stage.yaw))
     this.zoomIn = 1
+    const { door, visit, from } = this
+    const circle: Circle = {
+      isle: visit ? from.visit!.name : null,
+      open: () => (visit ? true : door.public ? this.settings.guests : null),
+      welcome: (on) => {
+        this.settings.guests = on
+        this.applySettings()
+        if (on) door.open(this.w, p, soul())
+        else door.shut()
+      },
+      isles: () => door.isles().filter((i) => i.id !== from.visit?.id),
+      travel: (to) => this.travel(to, visit ? (from.name ?? p.name) : p.name, visit ? (from.look ?? p.look) : p.look),
+      bar: (id) => door.hearth?.bar(id),
+      goHome: () => this.leave({ on: true }),
+    }
     const host: Host = {
-      w: this.w, me: p, icons: this.icons, sound: this.sound, settings: this.settings,
+      w: this.w, me: p, act: this.act, circle, icons: this.icons, sound: this.sound, settings: this.settings,
       applySettings: () => this.applySettings(),
       restart: () => {
         dropSave()
@@ -312,7 +367,7 @@ class Game {
     this.ui.onArt = (s) => this.art(s)
     this.ui.onSay = (t) => {
       this.words.set(p.id, { text: t, until: this.clock + 5 })
-      hear(this.w, p, t)
+      this.act('speak', [t])
     }
     this.ui.show(true)
     if (coarse) document.getElementById('app')!.classList.add('touch')
@@ -320,11 +375,18 @@ class Game {
       p.act = { k: 'wake', t: 0, len: 3.6 }
       this.w.events = []
       this.sound.wake()
-    } else this.ui.news(...news)
+    }
+    if (!fresh || visit) this.ui.news(...news)
     this.applySettings()
     this.nodes.dirty = true
+    pulse(200, () => this.unseen())
+    if (visit) {
+      this.snap = true
+      return
+    }
     claim()
     this.save()
+    if (this.settings.guests) door.open(this.w, p, soul())
   }
   /** What somebody just said. */
   private readonly words = new Map<string, { text: string; until: number }>()
@@ -361,7 +423,7 @@ class Game {
   private quality: Quality = 'mid'
 
   private save() {
-    if (!this.playing || this.leaving || this.gone()) return
+    if (!this.playing || this.leaving || this.visit || this.gone()) return
     const ok = writeSave(this.w)
     if (!ok && this.saveOk) this.ui?.hint('이 브라우저에는 저장할 수 없습니다. 창을 닫으면 섬이 사라집니다.', 6)
     this.saveOk = ok
@@ -369,8 +431,9 @@ class Game {
 
   /** Stops here if this island is being played in another window. */
   private gone(): boolean {
-    if (this.taken || !this.playing || holds()) return this.taken
+    if (this.taken || !this.playing || this.visit || holds()) return this.taken
     this.taken = true
+    this.door.shut()
     this.sound.suspend(true)
     document.getElementById('app')!.append(h('div', { id: 'taken' },
       h('b', null, '다른 창에서 이 섬을 이어 가고 있습니다'),
@@ -411,17 +474,26 @@ class Game {
       this.mouse.down = false
     })
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) this.save()
+      if (document.hidden) {
+        this.save()
+        this.dozed = performance.now()
+        this.keys.clear()
+        if (this.playing && this.me) this.act('steer', [0, 0])
+      } else this.awake()
       this.last = 0
       this.sound.suspend(document.hidden || this.gone())
     })
     addEventListener('storage', () => this.gone())
-    addEventListener('pagehide', () => this.save())
+    addEventListener('pagehide', () => {
+      if (!this.visit) this.save()
+      else if (!this.leaving) leaveNext(this.hand())
+    })
   }
 
   private down(e: PointerEvent) {
     if (!this.playing) return
     this.sound.start()
+    if (this.rise()) return
     // A press beside the line one speaks into only puts it away.
     const said = this.ui?.hush()
     ;(document.activeElement as HTMLElement | null)?.blur?.()
@@ -436,7 +508,7 @@ class Game {
       const [a, b] = [...this.touches.values()]
       this.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), dist: this.stage.distTo, yaw: this.stage.yawTo }
       this.mouse.down = false
-      if (this.me) this.w.steer(this.me, 0, 0)
+      if (this.me) this.act('steer', [0, 0])
       return
     }
     if (e.button === 1) {
@@ -479,7 +551,7 @@ class Game {
       this.mouse.down = false
       this.dragged = ''
       if (this.me && this.steering) {
-        this.w.steer(this.me, 0, 0)
+        this.act('steer', [0, 0])
         this.steering = false
       }
     }
@@ -494,8 +566,15 @@ class Game {
     this.hit = groundHit(this.w, this.ray.ray)
     this.found = this.hit && this.me && !this.ui?.build.on ? targetHit(this.w, this.ray.ray, this.hit, this.me, (x, z) => this.houses.covered(x, z)) : null
   }
+  /** Whoever lies awake while others are about gets up at any press. */
+  private rise(): boolean {
+    const a = this.me?.act
+    if (!this.playing || a?.k !== 'sleep' || a.t < a.len) return false
+    this.act('rise', [])
+    return true
+  }
   private press() {
-    const { w, me, ui } = this
+    const { me, ui } = this
     if (!me || !ui) return
     if (me.dead > 0) return
     if (ui.build.on) {
@@ -514,16 +593,16 @@ class Game {
     if (!foe && this.tug()) this.mouse.spent = true
     else if (right && b && isPerson(b) && !foe) {
       // Up to them from behind, for what is in their pockets.
-      w.use(me, { t: 'person', id: b.id, sly: true })
+      this.act('use', [{ t: 'person', id: b.id, sly: true }])
       this.fx.click(b.x, b.z, 0xd9c4ff)
       this.mouse.spent = true
     } else if (this.found && !right) {
       if (b && foe) this.attack(b)
-      else w.use(me, this.found.target)
+      else this.act('use', [this.found.target])
       this.fx.click(this.found.x, this.found.z, foe ? 0xff7a5c : 0xfff2b8)
     } else if (!right && this.angle()) this.mouse.spent = true
     else if (this.hit) {
-      w.goTo(me, this.hit.x, this.hit.z)
+      this.act('goTo', [this.hit.x, this.hit.z])
       this.fx.click(this.hit.x, this.hit.z, 0xf4fffb)
     }
   }
@@ -538,10 +617,13 @@ class Game {
   }
   /** Pulls on the line. Says whether that was all the press was meant for. */
   private tug(): boolean {
-    const { w, me } = this
+    const { me } = this
     if (me?.act.k !== 'fish') return false
     const a = me.act
-    if (pull(w, me)) return true
+    if (a.t >= a.bite && a.t <= a.bite + WINDOW) {
+      this.act('pull', [])
+      return true
+    }
     const at = this.pool()
     return !!at && Math.hypot(at.x - a.x, at.z - a.z) < 1.4
   }
@@ -554,15 +636,14 @@ class Game {
     const d = Math.hypot(dx, dz)
     this.fx.click(at.x, at.z, 0xbfeaff)
     if (d < CAST && !me.ride && w.wet(me.x, me.z) <= 0.5) {
-      const why = castLine(w, me, at.x, at.z)
-      if (why) this.refuse(why)
+      this.act('castLine', [at.x, at.z], (why) => why && this.refuse(why))
       return true
     }
     // Too far off: first to where it can be reached from.
     for (let r = 2.2; r < CAST - 0.6; r += 0.4) {
       const [x, z] = [at.x + (dx / d) * r, at.z + (dz / d) * r]
       if (!w.terrain.canStand(x, z) || w.wet(x, z) > 0.25) continue
-      w.goTo(me, x, z)
+      this.act('goTo', [x, z])
       this.toss = at
       return true
     }
@@ -580,7 +661,7 @@ class Game {
     return b.owner !== me!.id && !w.treat(me!, b)
   }
   private attack(b: Body) {
-    this.w.use(this.me!, aimAt(b))
+    this.act('use', [aimAt(b)])
     this.foe = { id: b.id, at: this.clock }
   }
   /** Uses an art, towards the pointer or, on a touch screen, towards whom one fights. */
@@ -599,10 +680,11 @@ class Game {
       to = b && b.hp > 0 && Math.hypot(b.x - me.x, b.z - me.z) < 14 ? b : w.nearFoe(me, me.x, me.z, 11)
     }
     const d = ARTS[id].aim === 'spot' ? 4 : 2
-    const why = w.cast(me, s, to?.x ?? me.x + Math.sin(me.dir) * d, to?.z ?? me.z + Math.cos(me.dir) * d)
-    if (!why) return
-    ui.bars.deny(s)
-    this.sound.no()
+    this.act('cast', [s, to?.x ?? me.x + Math.sin(me.dir) * d, to?.z ?? me.z + Math.cos(me.dir) * d], (why) => {
+      if (!why) return
+      ui.bars.deny(s)
+      this.sound.no()
+    })
   }
   private placeNow(first: boolean) {
     const { w, me, ui } = this
@@ -611,8 +693,7 @@ class Game {
       if (!first) return
       const s = structHit(w, this.ray.ray, me!, this.houses.inside)
       if (!s) return
-      const why = w.dismantle(me!, s.id)
-      if (why) this.refuse(why)
+      this.act('dismantle', [s.id], (why) => why && this.refuse(why))
       return
     }
     const at = buildHit(w, this.ray.ray, b.piece!, this.hit, me!)
@@ -621,26 +702,27 @@ class Game {
     const key = `${c.tx},${c.tz},${c.r}`
     if (!first && (key === this.dragged || !c.ok || turns(b.piece!))) return
     this.dragged = key
-    const why = w.place(me!, b.piece!, at.x, at.z, b.r, b.mat)
-    if (why) {
-      if (first) this.refuse(why)
-    } else {
+    this.act('place', [b.piece!, at.x, at.z, b.r, b.mat], (why) => {
+      if (why) {
+        if (first) this.refuse(why)
+        return
+      }
       me!.dir = Math.atan2(c.x - me!.x, c.z - me!.z)
       ui!.ranOut()
-    }
+    })
   }
   private refuse(why: string) {
     this.ui!.hint(why)
     this.sound.no()
   }
   private roll() {
-    const { me, w } = this
-    if (!me) return
+    const { me } = this
+    if (!me || this.rise()) return
     // By the water the same key pulls.
-    if (me.act.k === 'fish') return void pull(w, me)
+    if (me.act.k === 'fish') return this.act('pull', [])
     let [x, z] = this.stick()
     if (!x && !z && me.speed < 1 && this.hit && !coarse) [x, z] = [this.hit.x - me.x, this.hit.z - me.z]
-    w.roll(me, x, z)
+    this.act('roll', [x, z])
   }
   /** Direction held on the keyboard, turned with the camera. */
   private stick(): [number, number] {
@@ -660,7 +742,7 @@ class Game {
   private nearest() {
     const { w, me } = this
     if (!me) return
-    if (me.act.k === 'fish') return void pull(w, me)
+    if (me.act.k === 'fish') return this.act('pull', [])
     let best: Found['target'] | null = null
     let bd = 5.5
     const see = (target: Found['target'], x: number, z: number, ease = 0) => {
@@ -678,7 +760,7 @@ class Game {
     for (const b of w.boats.values()) if (b.id !== me.aboard && b.own !== 'pirate') see({ t: 'boat', id: b.id }, ...nearSide(b, me.x, me.z), 1)
     for (const s of w.propsNear(me.x, me.z, 4)) if (USEFUL.includes(s.piece) && !this.houses.covered(s.x, s.z)) see({ t: 'struct', id: s.id }, s.x, s.z, s.piece === 'chair' ? -0.6 : s.piece === 'plot' && s.crop && grown(w, s) < 1 ? -3 : 0.4)
     for (const n of w.nodesNear(me.x, me.z, 5.5)) if (!n.gone) see({ t: 'node', id: n.id }, n.x, n.z, NODES[n.kind].solid)
-    if (best) w.use(me, best)
+    if (best) this.act('use', [best])
   }
 
   private key(e: KeyboardEvent) {
@@ -691,6 +773,8 @@ class Game {
     if (e.repeat) return
     this.keys.add(code)
     this.sound.start()
+    if (code !== 'Escape' && this.rise()) return
+    if ((code === 'KeyY' || code === 'KeyN') && ui.answer(code === 'KeyY')) return
     const n = /^Digit([1-9])$/.exec(code)
     if (n && ui.meet.pick(Number(n[1]) - 1)) return
     if (n && Number(n[1]) < 9 && !ui.build.on) return ui.quick('bag', Number(n[1]) - 1)
@@ -708,6 +792,7 @@ class Game {
       case 'KeyB': return ui.setBuild(!ui.build.on)
       case 'KeyK': case 'KeyN': return ui.toggle('me')
       case 'KeyM': return ui.toggleMap()
+      case 'KeyP': return ui.toggle('folk')
       case 'KeyR': if (ui.build.on) ui.turnPiece(); return
       case 'KeyX': if (ui.build.on) ui.toggleRemove(); else this.stage.yawTo += Math.PI / 4; return
       case 'KeyV':
@@ -717,7 +802,7 @@ class Game {
       case 'Enter':
         if (e.target instanceof HTMLButtonElement) return
         e.preventDefault()
-        if (ui.meet.page === 'trade') ui.meet.strike()
+        if (ui.meet.page === 'trade' || ui.meet.page === 'swap') ui.meet.strike()
         else if (ui.meet.page !== 'talk') ui.talk()
         return
       case 'Escape': if (!ui.close()) ui.openWin('set'); return
@@ -729,17 +814,17 @@ class Game {
     if (!me || !ui) return
     const [x, z] = this.stick()
     if (x || z) {
-      w.steer(me, x, z)
+      this.act('steer', [x, z])
       this.keyed = true
     } else if (this.keyed) {
-      w.steer(me, 0, 0)
+      this.act('steer', [0, 0])
       this.keyed = false
     }
     if (this.keys.has('KeyG') && me.act.k === 'idle' && !me.goal && !this.keyed && !ui.meet.page) this.nearest()
     if (this.toss && me.act.k === 'idle' && !me.goal && !me.path) {
       const at = this.toss
       this.toss = null
-      if (!this.keyed && !this.steering && Math.hypot(at.x - me.x, at.z - me.z) < CAST) castLine(w, me, at.x, at.z)
+      if (!this.keyed && !this.steering && Math.hypot(at.x - me.x, at.z - me.z) < CAST) this.act('castLine', [at.x, at.z])
     }
     if (this.mouse.over) this.aim()
     else if (!this.mouse.down) {
@@ -772,8 +857,7 @@ class Game {
       const dz = this.hit.z - me.z
       const d = Math.hypot(dx, dz)
       this.steering = true
-      if (d > 0.5) w.steer(me, dx / d, dz / d)
-      else w.steer(me, 0, 0)
+      this.act('steer', d > 0.5 ? [dx / d, dz / d] : [0, 0])
     }
   }
   private keyed = false
@@ -819,6 +903,7 @@ class Game {
       return [d.name, TAKES[n.kind] ?? (d.tool ? SKILLS[d.skill].name : '줍기')]
     }
     const b = this.bodyAt(f)
+    if (b && isPerson(b) && !b.mind) return [b.name, this.harm(b) ? '싸우기' : '마주 보기']
     if (b && isPerson(b)) return [b.mind && b.band !== 'raider' ? `${JOBS[b.mind.job]} ${b.name}` : b.name, this.harm(b) ? '싸우기' : `${b.act.k === 'sleep' ? '깨우기' : '말 걸기'} · 오른쪽 버튼 주머니`]
     if (b && !isPerson(b)) {
       const does = this.harm(b) ? (SPECIES[b.sp].fierce ? '싸우기' : '사냥') : b.owner === me!.id ? (SPECIES[b.sp].mount ? '타기' : b.stay ? '따라오게 하기' : '기다리게 하기') : `${item(w.treat(me!, b)!).name} 주기`
@@ -832,7 +917,7 @@ class Game {
       const q = w.boats.get(f.target.id)
       if (!q) return null
       if (q.kind === 'whale') return ['섬고래', trusts(w, me!) ? '올라타기' : '다가가기']
-      const whose = q.own === me!.id ? '내 ' : q.own === 'pirate' ? '붉은 돛 ' : q.own ? '남의 ' : '주인 없는 '
+      const whose = q.own === me!.id ? '내 ' : q.own === 'pirate' ? '붉은 돛 ' : q.own ? `${this.person(q.own)?.name ?? '남'}의 ` : '주인 없는 '
       return [whose + hullName(q), q.crew.some((r) => typeof r === 'string' && this.person(r)?.band === 'pirate') ? '' : '타기']
     }
     if (f.target.t !== 'struct') return ['섬지기', '']
@@ -855,6 +940,7 @@ class Game {
     const lvl = (x: number, z: number) => levelAt(w, x, z)
     switch (e.t) {
       case 'hitNode': {
+        if (!mine && !this.near(e.x, e.z)) break
         nodes.knock(e.id)
         const y = w.groundY(e.x, e.z)
         const dir = Math.atan2(me.x - e.x, me.z - e.z)
@@ -880,6 +966,8 @@ class Game {
         break
       }
       case 'nodeGone': {
+        nodes.dirty = true
+        if (!mine && !this.near(e.x, e.z)) break
         nodes.fell(e.id, e.dir)
         const y = w.groundY(e.x, e.z)
         if (WOODY[e.kind] !== undefined) {
@@ -943,12 +1031,14 @@ class Game {
         houses.built(e.id)
         if (PIECES[e.piece].layer === 'floor' || e.piece === 'plot') this.scenery.floors()
         this.nodes.dirty = true
+        if (!this.near(e.x, e.z)) break
         sound.place(w.structs.get(e.id)?.mat === 'stone' || e.piece === 'furnace' || e.piece === 'campfire')
         fx.dust(e.x, e.z, 6, EARTH, 0.55, 1.4)
         break
       case 'removed':
         houses.changed()
         if (PIECES[e.piece].layer === 'floor' || e.piece === 'plot') this.scenery.floors()
+        if (!this.near(e.x, e.z)) break
         sound.undo()
         fx.dust(e.x, e.z, 6, EARTH, 0.6, 1.2)
         break
@@ -999,6 +1089,11 @@ class Game {
         break
       case 'speak':
         if (e.text) this.words.set(e.who, { text: e.text, until: this.clock + 2.6 + e.text.length * 0.08 })
+        // What those who play say to each other can be read again.
+        if (e.text && company(w).length > 1) {
+          const q = this.person(e.who)
+          if (q && !q.mind) ui.log(e.text, { by: q.name })
+        }
         break
       case 'personGone': {
         const v = this.crowd.view(e.id)
@@ -1062,6 +1157,31 @@ class Game {
       case 'talk': {
         const q = mine && this.person(e.who)
         if (q) ui.talkTo(q, { arrest: e.arrest, page: e.page })
+        break
+      }
+      case 'meet': {
+        const q = mine && this.person(e.who)
+        if (q) ui.mateWith(q)
+        break
+      }
+      case 'came':
+        if (e.who === me.id) break
+        if (!e.on) this.crowd.drop(e.who)
+        ui.news(e.name, e.on ? '이 섬에 왔습니다' : '섬을 떠났습니다')
+        ui.log(`${and(e.name)} ${e.on ? '왔습니다' : '떠났습니다'}`, { skill: true })
+        if (e.on) sound.arrive()
+        break
+      case 'pact': {
+        const asks = e.a === me.id
+        if (!asks && e.b !== me.id) break
+        const name = this.nameOf(asks ? e.b : e.a)
+        if (e.st === 'asked') asks || sound.promise()
+        else if (e.st === 'refused') asks && ui.hint(`${and(name)} 고개를 젓습니다`, 3.5)
+        else if (e.st === 'open') sound.open()
+        else if (e.st === 'done') {
+          sound.coins()
+          ui.hint(`${name}${josa(name, '과', '와')} 거래를 마쳤습니다`, 3.5)
+        } else ui.hint(e.what === 'duel' ? '너무 멀어져 겨루기가 끝났습니다' : '거래를 그만두었습니다', 3.5)
         break
       }
       case 'pocket': {
@@ -1367,6 +1487,7 @@ class Game {
     if (this.strokes % 3 === 0) this.fx.add({ x: p.x, y: level, z: p.z, life: 2.6, size: 0.8, grow: 3.4, color: c, a: 0.16, shape: SHAPE.ring, flat: true })
   }
   private asleep = false
+  private lies = false
   private later: (() => void) | null = null
   /** Close enough to be seen or heard. */
   private near(x: number, z: number) {
@@ -1460,6 +1581,81 @@ class Game {
     if (document.hidden || this.taken) return
     this.frame(t, false)
   }
+  /** Lets the world go on for a moment, here or as it is told of from where it does. */
+  private live(dt: number): Ev[] {
+    const { w, visit, door } = this
+    door.tick(dt)
+    if (visit) {
+      visit.look(this.ui!.inside)
+      visit.tick(dt)
+      if (visit.state === 'gone') this.lost()
+      return w.events.splice(0)
+    }
+    const { hearth } = door
+    hearth?.hear(dt)
+    for (let left = dt; left > 1e-4; left -= 0.034) w.tick(Math.min(left, 0.034))
+    const events = w.events.splice(0)
+    hearth?.tell(dt, events)
+    return events
+  }
+  /** What has been told of the island one visits, and is not drawn again by itself. */
+  private catchUp() {
+    const { visit } = this
+    if (!visit) return
+    const { stale } = visit
+    if (stale.nodes) this.nodes.dirty = true
+    if (stale.structs) this.houses.changed()
+    if (stale.floors) this.scenery.floors()
+    stale.nodes = stale.structs = stale.floors = false
+    if (!visit.jumped) return
+    visit.jumped = false
+    this.snap = true
+  }
+  /** Nobody looks at this window, but others may be here whose island this is, or whose guest one is. */
+  private unseen() {
+    const { me, visit, door } = this
+    if (!document.hidden || !this.playing || !me || this.taken) return
+    const now = performance.now()
+    const dt = clamp((now - this.dozed) / 1000, 0, 1.5)
+    this.dozed = now
+    if (!visit && !door.hearth?.guests.size) {
+      // Only listens for a knock.
+      door.tick(dt)
+      door.hearth?.hear(dt)
+      return
+    }
+    // Whoever is not at the keys comes to no harm at home.
+    const { food, warm, breath, hp } = me
+    if (!visit) me.safe = Math.max(me.safe, 2)
+    for (const e of this.live(dt)) if (e.t === 'came' || e.t === 'personGone' || e.t === 'animalGone' || (e.t === 'speak' && !this.person(e.who)?.mind)) this.happen(e)
+    if (!visit && me.dead <= 0) Object.assign(me, { food, warm, breath, hp: Math.max(hp, me.hp) })
+  }
+  /** Back at the window: everything is looked at anew. */
+  private awake() {
+    if (!this.playing) return
+    this.nodes.dirty = true
+    this.houses.changed()
+    this.scenery.floors()
+    this.catchUp()
+    this.snap = true
+  }
+  /** The island one was visiting cannot be reached any more. */
+  private lost() {
+    if (this.leaving || this.taken) return
+    this.taken = true
+    this.sound.suspend(true)
+    const { id, name } = this.from.visit!
+    const again = h('button', { class: 'go', onclick: () => this.leave({ ...this.hand() }) }, '다시 건너가기')
+    const text = h('p')
+    const look = () => {
+      const open = this.door.isles().some((i) => i.id === id)
+      again.disabled = !open
+      text.textContent = open ? '섬은 아직 열려 있습니다.' : `${and(name)} 섬을 닫았거나 연결이 끊어졌습니다. 다시 열리면 건너갈 수 있습니다.`
+    }
+    look()
+    setInterval(look, 700)
+    document.getElementById('app')!.append(h('div', { id: 'taken' }, h('b', null, `${name}의 섬에서 멀어졌습니다`), text, h('div', { class: 'line' }, again, h('button', { class: 'soft', onclick: () => this.leave({ on: true }) }, '내 섬으로 돌아가기'))))
+  }
   private frame(t: number, first: boolean) {
     const dt = this.last ? clamp((t - this.last) / 1000, 0, 0.12) : 0.016
     this.last = t
@@ -1494,6 +1690,7 @@ class Game {
   step(dt: number, snap: boolean) {
     const { w, stage: st, man } = this
     const me = this.me
+    const real = dt
     // A heavy blow holds everything still for a blink, so that it is felt.
     if (this.stall > 0) {
       const held = Math.min(dt, this.stall)
@@ -1504,8 +1701,18 @@ class Game {
     U.uTime.value = this.clock
     if (this.playing && me) {
       this.control()
-      for (let left = dt; left > 1e-4; left -= 0.034) w.tick(Math.min(left, 0.034))
-      for (const e of w.events.splice(0)) this.happen(e)
+      // Where others are about, the world itself never holds still.
+      const events = this.live(this.visit || this.door.hearth?.guests.size ? real : dt)
+      this.catchUp()
+      for (const e of events) {
+        if (!this.visit) this.happen(e)
+        else try {
+          this.happen(e)
+        } catch (err) {
+          // Told by another screen: one odd thing must not stop the rest.
+          console.debug('event', e.t, err)
+        }
+      }
       if (this.later && me.heat <= 0 && me.dead <= 0) {
         this.later()
         this.later = null
@@ -1547,6 +1754,12 @@ class Game {
         this.asleep = true
         this.ui!.veil(true, '', '', true)
       }
+      // The night only passes at once when everybody sleeps.
+      const lies = p.act.k === 'sleep' && p.act.t > p.act.len + 0.4
+      if (lies !== this.lies) {
+        this.lies = lies
+        if (lies) this.ui!.veil(true, '누워서 쉽니다', '깨어 있는 사람이 있어 밤이 그대로 흐릅니다. 아무 데나 누르면 일어납니다.', true)
+      }
       if (this.asleep && p.dead <= 0 && p.act.k !== 'sleep') {
         this.asleep = false
         this.ui!.veil(false)
@@ -1570,7 +1783,7 @@ class Game {
     } else {
       if (this.zoomIn > 0) this.zoomIn -= dt
       // Closer to whoever one talks to, with both of them above the window.
-      const q = this.ui!.meet.page === 'talk' || this.ui!.meet.page === 'trade' ? this.ui!.meet.who : null
+      const q = this.ui!.meet.page && this.ui!.meet.page !== 'pocket' ? this.ui!.meet.who : null
       // Out on the water one wants to see what is coming.
       const deck = p && boatOf(w, p)
       st.leanTo = q ? 0.72 : deck ? { raft: 1.15, sail: 1.5, whale: 1.75 }[deck.kind] : 1
@@ -1614,7 +1827,7 @@ class Game {
     this.houses.openChest = this.ui?.openChest ?? -1
     this.houses.update(dt, spot, f, R, st.yaw, st.dark)
     this.beasts.update(dt, f, R + 4, st.dark)
-    this.crowd.update(dt, f, R, p, (q) => q.heat > 0 || q.mind?.foe !== null)
+    this.crowd.update(dt, f, R, p, (q) => q.heat > 0 || (q.mind?.foe ?? null) !== null)
     if (this.playing && me) {
       this.bang.lifts.clear()
       if (man && man.high > 0.02) this.bang.lifts.set(me.id, me.y + man.high)
@@ -1701,7 +1914,14 @@ class Game {
       const foe = hostile(w, q, me)
       const far = Math.hypot(q.x - me.x, q.z - me.z)
       const near = far < 17
-      const hot = q.mind?.foe !== null || q.hp < maxHp(q) - 1
+      const hot = (q.mind?.foe ?? null) !== null || q.hp < maxHp(q) - 1
+      // Those who play are known by more than their trade.
+      if (!q.mind) {
+        const price = q.deeds.bounty >= WANTED
+        if (this.settings.names || foe) pins.hold(`p${q.id}`, foe ? 'tag foe' : price ? 'tag foe mate' : 'tag mate', q.x, y + (hot ? 0.17 : 0) + (q.ride ? (SADDLE[q.ride.sp] ?? 3.75) - 2.08 : 0), q.z, `${q.name}\n${price ? `수배, 조개돈 ${q.deeds.bounty}` : rank(q)}`)
+        if (hot) pins.hold(`l${q.id}`, foe ? 'life' : 'life own', q.x, y, q.z, '', q.hp / maxHp(q))
+        continue
+      }
       if (near && (this.settings.names || foe)) pins.hold(`p${q.id}`, foe ? 'tag foe' : 'tag', q.x, y + (hot ? 0.17 : 0), q.z, far < 8 && q.mind && q.band !== 'raider' ? `${q.name}\n${q.mind.with === me.id ? '동행' : q.act.k === 'sleep' ? '자는 중' : JOBS[q.mind.job]}` : q.name)
       if (hot) pins.hold(`l${q.id}`, foe ? 'life' : 'life own', q.x, y, q.z, '', q.hp / maxHp(q))
     }
@@ -1721,9 +1941,16 @@ class Game {
 
 async function start(from: Next) {
   await progress(0.04)
-  const saved = from.anew ? null : from.island ?? readSave()
-  let settings: Settings = { volume: 0.8, music: 0.7, quality: coarse ? 'low' : 'mid', auto: true, names: true, hands: 'mouse' }
+  const saved = from.anew || from.visit ? null : from.island ?? readSave()
+  let settings: Settings = { volume: 0.8, music: 0.7, quality: coarse ? 'low' : 'mid', auto: true, names: true, hands: 'mouse', guests: true }
   settings = { ...settings, ...readSettings() }
+  const door = new Door()
+  if (from.visit) {
+    const v = await cross(door, from)
+    if (v) return show(new Game(v.w, settings, from, door, v))
+    const { name } = from.visit
+    from = { note: `${name}의 섬에 닿지 못했습니다. 그 섬이 열려 있을 때 다시 건너갈 수 있습니다.` }
+  }
   let w: World
   try {
     w = saved ? World.load(saved) : new World(7)
@@ -1731,11 +1958,26 @@ async function start(from: Next) {
     // An island saved by an older version that can no longer be read.
     w = new World(7)
   }
-  const g = new Game(w, settings, from)
+  await show(new Game(w, settings, from, door))
+}
+async function show(g: Game) {
   hot?.snapshot?.(() => g.hand())
   await g.build()
   // For tools/play.mjs, which looks at the game from outside.
   Object.assign(window, { game: g, begin, ready: true })
+}
+/** Over the water to somebody else's island. */
+async function cross(door: Door, from: Next): Promise<Visit | null> {
+  const { id, name } = from.visit!
+  let enough = false
+  const stop = h('button', { class: 'soft', onclick: () => {
+    enough = true
+  } }, '그만두기')
+  document.getElementById('boot')!.append(stop)
+  await progress(0.02, `${name}의 섬을 찾고 있습니다`)
+  const v = await door.visit(id, { soul: soul(), name: from.name ?? '', look: from.look ?? { skin: 1, hair: 0, hairColor: 1, build: 0 } }, (part) => void progress(0.03 + part * 0.07, part > 0 ? `${name}의 섬으로 건너가고 있습니다` : undefined), () => enough)
+  stop.remove()
+  return v
 }
 
 /** Where this page is shown, a newer version can take over from the open one without losing the player's place. */

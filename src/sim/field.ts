@@ -75,6 +75,8 @@ export function nibble(w: World) {
 
 /** Seconds one has to pull once the float dips. */
 export const WINDOW = 1.15
+/** From another screen word of it takes a moment, there and back. */
+const time = (p: Player) => WINDOW + (p.led ? 0.35 : 0)
 export const CAST = 10.5
 export const watery = (w: World, x: number, z: number) => w.terrain.h(x, z) < w.tide() - 0.35 && !w.floorAt(x, z)
 
@@ -121,7 +123,7 @@ const HAUL: [ItemId, Water | 'any', (w: World, skill: number) => number][] = [
 /** A pull on the line. In time, something comes up. */
 export function pull(w: World, p: Player): boolean {
   const a = p.act
-  if (a.k !== 'fish' || a.t < a.bite || a.t > a.bite + WINDOW) return false
+  if (a.k !== 'fish' || a.t < a.bite || a.t > a.bite + time(p)) return false
   const out = w.terrain.coastal(a.x, a.z)
   const place: Water = out < -26 ? 'deep' : out < 3 ? 'sea' : w.terrain.over(a.x, a.z)?.id === 'snow' ? 'ice' : 'lake'
   const pool = HAUL.map(([id, at, f]) => [id, at === 'any' || at === place ? Math.max(0, f(w, p.skills.fish)) : 0] as const)
@@ -144,7 +146,7 @@ export function tickFish(w: World, p: Player, a: Extract<Act, { k: 'fish' }>, dt
     w.emit({ t: 'bite', by: p.id, x: a.x, z: a.z })
   }
   if (p.mind && a.t > a.bite + 0.4 && w.rng() < dt * 3) pull(w, p)
-  if (a.t > a.bite + WINDOW) {
+  if (a.t > a.bite + time(p)) {
     w.emit({ t: 'slip', by: p.id, x: a.x, z: a.z })
     Object.assign(a, { t: 0, bite: wait(w, p), told: false })
   }

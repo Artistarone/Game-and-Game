@@ -1,7 +1,7 @@
 // What is at hand while one is aboard: the hull, the wind, and what can be done with the boat.
 
 import { turn } from '../sim/rng.ts'
-import { boatOf, haulOut, hullName, HULLS, leaveBoat, mend, type Boat } from '../sim/sea.ts'
+import { boatOf, hullName, HULLS, type Boat } from '../sim/sea.ts'
 import { h, type Host } from './ui.ts'
 
 export const draw = (tag: string, props: Record<string, string | number>, ...kids: Element[]) => {
@@ -43,18 +43,17 @@ export class Deck {
 
   constructor(host: Host, hold: (b: Boat) => void) {
     this.host = host
-    const { w, me, sound } = host
-    const act = (label: string, f: (b: Boat) => string | null | void) => h('button', { class: 'chip', onclick: () => {
+    const { w, me, act, sound } = host
+    const chip = (label: string, f: () => void) => h('button', { class: 'chip', onclick: f }, label)
+    const order = (label: string, what: 'mend' | 'haulOut' | 'alight') => chip(label, () => act(what, [], (why) => (why ? w.say(me, why) : sound.tick())))
+    this.mend = order('고치기', 'mend')
+    this.haul = order('거두기', 'haulOut')
+    this.keep = chip('짐칸', () => {
       const b = boatOf(w, me)
-      const why = b && f(b)
-      if (why) {
-        w.say(me, why)
-        sound.no()
-      } else sound.tick()
-    } }, label)
-    this.mend = act('고치기', (b) => mend(w, me, b))
-    this.haul = act('거두기', (b) => haulOut(w, me, b))
-    this.keep = act('짐칸', hold)
+      if (!b) return
+      sound.tick()
+      hold(b)
+    })
     this.hull = h('div', { class: 'meter hull', role: 'img', 'aria-label': '선체' }, this.life, this.rest)
     const ticks = Array.from({ length: 16 }, (_, i) => draw('path', { class: 'tick', d: `M0 -${i % 4 ? 42 : 38}V-45`, transform: `rotate(${i * 22.5})` }))
     this.el = h('section', { id: 'deck', 'aria-label': '배', hidden: true },
@@ -62,10 +61,7 @@ export class Deck {
       h('div', null,
         h('p', null, this.name, this.word),
         this.hull,
-        h('div', { class: 'line' }, this.keep, act('내리기', (b) => {
-          if (b.v > 2.5) return b.kind === 'whale' ? '너무 빠릅니다. 멈추면 내릴 수 있습니다' : '배가 너무 빠릅니다'
-          leaveBoat(w, me)
-        }), this.mend, this.haul)))
+        h('div', { class: 'line' }, this.keep, order('내리기', 'alight'), this.mend, this.haul)))
   }
   /** Shown while aboard, unless something else needs the room. */
   update(dt: number, room: boolean) {

@@ -5,10 +5,12 @@ import {
   item, nameOf, statsOf, titleOf, type GearSlot, type ItemId, type PieceId, type Recipe, type Stack, type Stats,
 } from '../sim/data.ts'
 import { maxHp, SLOTS, type Slot } from '../sim/fight.ts'
-import { accord, feel, loot, moodOf, repute, watchers } from '../sim/law.ts'
+import { mate } from '../sim/company.ts'
+import { accord, feel, moodOf, repute, watchers } from '../sim/law.ts'
+import type { Act, Place } from '../sim/orders.ts'
 import { JOBS, personOf } from '../sim/people.ts'
-import { errand, mime, type Mime } from '../sim/talk.ts'
-import { buy, tagged, worth } from '../sim/trade.ts'
+import { errand, type Mime } from '../sim/talk.ts'
+import { tagged, worth } from '../sim/trade.ts'
 import { hullName, type Boat } from '../sim/sea.ts'
 import { PLACES, seaAt } from '../sim/places.ts'
 import { BREATH, type Bag, type Player, type Struct, type World } from '../sim/world.ts'
@@ -18,11 +20,12 @@ import { Portrait, type Icons } from './icons.ts'
 import { maker } from './maker.ts'
 import { MapPainter, type View } from './map.ts'
 import { Meet } from './meet.ts'
+import { Asking, circleSign, company, drawCircle, type Circle } from './others.ts'
 import { turns } from './pick.ts'
 import type { Quality } from './stage.ts'
 import type { Sound } from './sound.ts'
 
-type Kid = Node | string | number | null | undefined | false
+export type Kid = Node | string | number | null | undefined | false
 type Props = Record<string, unknown>
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props?: Props | null, ...kids: (Kid | Kid[])[]): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag)
@@ -54,6 +57,7 @@ const SVG = {
   map: 'M3 6l6-2.500 6 2.500 6-2.500v14.500L15 20.500 9 18l-6 2.500zM9 3.500V18M15 6v14.500',
   gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM9 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
   say: 'M4 5h16v11h-9l-4.500 4V16H4zM8 9h8M8 12h5',
+  folk: 'M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 19.500c.4-3.600 3-5.500 6.500-5.500s6.100 1.900 6.500 5.500M15.500 11.300a3.200 3.200 0 1 0-.6-6.200M17.500 14.300c2.400.4 3.800 2.200 4 5.200',
   x: 'M5 5l14 14M19 5L5 19',
 }
 export const crossMark = () => svg(SVG.x)
@@ -67,7 +71,7 @@ export const KEYS: Record<Hands, Record<Slot, string>> = {
 const caps = (m: Hands) => Object.fromEntries(SLOTS.map((s) => [s, KEYS[m][s].slice(3)])) as Record<Slot, string>
 
 const GROUPS = ['집', '살림', '마당', '바다'] as const
-export type Win = 'bag' | 'craft' | 'me' | 'set' | 'plot' | 'sign'
+export type Win = 'bag' | 'craft' | 'me' | 'set' | 'plot' | 'sign' | 'folk'
 export interface Settings {
   volume: number
   music: number
@@ -75,10 +79,15 @@ export interface Settings {
   auto: boolean
   names: boolean
   hands: Hands
+  /** Whether others may come to one's island. */
+  guests: boolean
 }
 export interface Host {
   w: World
   me: Player
+  /** Asks something of the world, wherever that goes on. */
+  act: Act
+  circle: Circle
   icons: Icons
   sound: Sound
   settings: Settings
@@ -160,7 +169,7 @@ export class UI {
   private readonly map: MapPainter
   private view: View = 'land'
   private sig = ''
-  private readonly el = {} as Record<'base' | 'hp' | 'food' | 'hpT' | 'foodT' | 'belt' | 'menu' | 'mini' | 'log' | 'news' | 'hint' | 'veil' | 'flash' | 'time' | 'place' | 'air' | 'warm', HTMLElement>
+  private readonly el = {} as Record<'base' | 'hp' | 'food' | 'hpT' | 'foodT' | 'belt' | 'menu' | 'mini' | 'log' | 'news' | 'hint' | 'veil' | 'flash' | 'time' | 'place' | 'air' | 'warm' | 'others', HTMLElement>
   private miniC!: HTMLCanvasElement
   private miniDue = 0
   private newsTimer = 0
@@ -172,13 +181,17 @@ export class UI {
   onArt: (s: Slot) => void = () => {}
   bars!: Bars
   private deck!: Deck
+  private asking!: Asking
+  /** Who else is about, in short, and when to look again. */
+  private others = ''
+  private othersDue = 0
   onSay: (t: string) => void = () => {}
 
   constructor(host: Host) {
     this.host = host
     this.hud = document.getElementById('hud')!
     this.over = document.getElementById('over')!
-    this.map = new MapPainter(host.w)
+    this.map = new MapPainter(host.w, host.me)
     this.meet = new Meet(host, this.hud, () => this.arrange())
     this.frame()
   }
@@ -213,14 +226,17 @@ export class UI {
     this.miniC = h('canvas')
     e.time = h('p')
     e.place = h('b')
-    e.mini = h('div', { id: 'mini' }, h('button', { 'aria-label': '지도 열기', onclick: () => this.toggleMap() }, this.miniC), e.place, e.time)
+    e.others = h('button', { class: 'others', 'aria-pressed': 'false', hidden: true, onclick: () => { this.host.sound.tick(); this.toggle('folk') } }, svg(SVG.folk), h('b', { class: 'num' }))
+    this.menuBtns.set('folk', e.others)
+    e.mini = h('div', { id: 'mini' }, h('button', { 'aria-label': '지도 열기', onclick: () => this.toggleMap() }, this.miniC), e.others, e.place, e.time)
     e.log = h('div', { id: 'log', 'aria-live': 'polite' })
     e.news = h('div', { id: 'news', role: 'status' })
     e.hint = h('div', { id: 'hint', role: 'status' })
     e.veil = h('div', { id: 'veil' })
     e.flash = h('div', { id: 'flash' })
     this.deck = new Deck(this.host, (b) => this.openHold(b))
-    this.hud.append(e.flash, e.log, this.deck.el, e.base, e.menu, e.mini, this.bars.target, e.news, e.hint, e.veil)
+    this.asking = new Asking(this.host, (why) => this.hint(why))
+    this.hud.append(e.flash, e.log, this.deck.el, e.base, e.menu, e.mini, this.bars.target, e.news, e.hint, this.asking.el, e.veil)
   }
   show(on: boolean) {
     document.getElementById('app')!.classList.toggle('quiet', !on)
@@ -286,7 +302,7 @@ export class UI {
       this.hintTimer -= dt
       if (this.hintTimer <= 0) e.hint.classList.remove('on')
     }
-    this.deck.update(dt, !this.build.on && this.meet.page !== 'talk' && this.meet.page !== 'trade')
+    this.deck.update(dt, !this.build.on && (!this.meet.page || this.meet.page === 'pocket'))
     const at = this.box?.s ?? this.spot
     if (this.box?.boat && me.aboard !== this.box.id) this.close()
     else if (at) {
@@ -297,8 +313,37 @@ export class UI {
         this.eyes = watchers(w, me)
       }
     }
+    this.asking.update()
+    // What two people lay out for each other is on the table for both at the same time.
+    const partner = me.swap && this.meet.page !== 'swap' && !this.meet.left(me.swap.with) ? mate(w, me.swap.with) : null
+    if (partner) {
+      this.face()
+      this.meet.barter(partner)
+    }
     this.meet.update(dt)
+    if ((this.othersDue -= dt) < 0) {
+      this.othersDue = 0.5
+      this.count()
+    }
     void dead
+  }
+  /** How many are here, beside the map. */
+  private count() {
+    const { w, circle: c } = this.host
+    const e = this.el.others
+    e.hidden = c.open() === null
+    if (e.hidden) return
+    const n = company(w).length
+    const isles = c.isles().length
+    const text = n > 1 ? String(n) : ''
+    if (e.lastElementChild!.textContent !== text) e.lastElementChild!.textContent = text
+    e.classList.toggle('call', n < 2 && isles > 0)
+    const label = `사람들 (P)${n > 1 ? `: ${n}명이 함께 있습니다` : isles ? `: 열려 있는 섬 ${isles}곳` : ''}`
+    if (e.title !== label) {
+      e.title = label
+      e.setAttribute('aria-label', label)
+    }
+    if (this.win === 'folk') this.others = circleSign(this.host)
   }
   private signature() {
     const { me, w } = this.host
@@ -310,6 +355,7 @@ export class UI {
     if (this.box) for (const q of this.box.bag) s += q ? q.id + q.n : '-'
     if (this.box?.own) s += this.eyes.map((q) => q.id).join() + this.honest
     if (this.win === 'me' && this.tab === 'name') s += JSON.stringify(me.deeds) + w.tales.length
+    if (this.win === 'folk') s += this.others
     return s
   }
   private redraw() {
@@ -323,7 +369,7 @@ export class UI {
   // ------------------------------------------------------------------- messages
 
   /** Adds a line at the lower left. Equal things add up. */
-  log(text: string, o: { icon?: string; skill?: boolean; key?: string; n?: number } = {}) {
+  log(text: string, o: { icon?: string; skill?: boolean; key?: string; n?: number; by?: string } = {}) {
     const box = this.el.log
     if (o.key) {
       const had = [...box.children].find((c) => (c as HTMLElement).dataset.key === o.key && !c.classList.contains('old')) as HTMLElement | undefined
@@ -336,20 +382,21 @@ export class UI {
         return
       }
     }
-    const line = h('div', { class: o.skill ? 'skill' : '' }, o.icon ? h('img', { src: o.icon, alt: '' }) : null, h('span', null, o.n ? `${text} ${o.n}` : text))
+    const line = h('div', { class: o.by ? 'said' : o.skill ? 'skill' : '' }, o.icon ? h('img', { src: o.icon, alt: '' }) : null, h('span', null, o.by ? h('b', null, o.by) : null, o.n ? `${text} ${o.n}` : text))
     if (o.key) {
       line.dataset.key = o.key
       line.dataset.n = String(o.n ?? 1)
     }
     box.append(line)
     while (box.children.length > 7) box.firstChild!.remove()
-    this.fade(line)
+    // What somebody has said is read again.
+    this.fade(line, o.by ? 13000 : 5200)
   }
-  private fade(e: HTMLElement) {
+  private fade(e: HTMLElement, ms = 5200) {
     clearTimeout(Number(e.dataset.a))
     clearTimeout(Number(e.dataset.b))
-    e.dataset.a = String(setTimeout(() => e.classList.add('old'), 5200))
-    e.dataset.b = String(setTimeout(() => e.remove(), 6100))
+    e.dataset.a = String(setTimeout(() => e.classList.add('old'), ms))
+    e.dataset.b = String(setTimeout(() => e.remove(), ms + 900))
   }
   news(title: string, text?: string, icon?: string) {
     this.newsQueue.push({ title, text, icon })
@@ -448,6 +495,10 @@ export class UI {
   }
   toggle(w: Win) {
     if (this.win === w && !this.box) return this.hide()
+    if (w === 'folk') {
+      if (this.host.circle.open() === null) return this.hint('여기서는 다른 사람을 만날 수 없습니다')
+      this.others = circleSign(this.host)
+    }
     this.openWin(w)
   }
   openWin(w: Win) {
@@ -496,9 +547,18 @@ export class UI {
     this.face()
     this.meet.pocket(q)
   }
+  /** Somebody else who plays. */
+  mateWith(q: Player) {
+    this.face()
+    this.meet.mate(q)
+  }
+  /** Says yes or no to what one has been asked. */
+  answer(yes: boolean): boolean {
+    return this.asking.answer(yes)
+  }
   /** What stands at the lower edge gives way to a talk and to building. */
   private arrange() {
-    const talk = this.meet.page === 'talk' || this.meet.page === 'trade'
+    const talk = !!this.meet.page && this.meet.page !== 'pocket'
     this.el.base.hidden = this.el.menu.hidden = talk || this.build.on
     document.getElementById('app')!.classList.toggle('meet', talk)
   }
@@ -526,6 +586,7 @@ export class UI {
     else if (this.win === 'craft') this.drawCraft()
     else if (this.win === 'me') this.drawMe()
     else if (this.win === 'plot') this.drawPlot()
+    else if (this.win === 'folk') this.shell('사람들', ...drawCircle(this.host, () => { this.others = circleSign(this.host); this.sig = '' }))
     else if (this.win === 'sign' && !this.panel) this.drawSign()
     else if (this.win === 'set' && !this.panel) this.drawSet()
   }
@@ -604,34 +665,41 @@ export class UI {
   }
   /** Into the open box or out of it. What is not one's own is bought or stolen. */
   private across(from: 'bag' | 'box', i: number, to?: number) {
-    const { w, me, sound } = this.host
-    const { bag, own, s } = this.box!
+    const { act, sound } = this.host
+    const { own } = this.box!
+    const at = this.place!
     if (from === 'bag') {
-      if (to === undefined) w.shift(me, i, bag, 'in')
-      else w.move(me, i, to, bag, 'in')
+      act('carry', [at, 'in', i, to ?? null])
     } else if (!own) {
-      if (to === undefined) w.shift(me, i, bag, 'out')
-      else w.move(me, i, to, bag, 'out')
+      act('carry', [at, 'out', i, to ?? null])
     } else if (this.pays) {
-      const why = buy(w, me, bag, i)
-      if (why) {
+      return act('buy', [this.box!.id, i], (why) => {
+        this.sig = ''
+        if (!why) return sound.coins()
         this.hint(why)
-        return sound.no()
-      }
-      sound.coins()
+        sound.no()
+      })
     } else {
-      loot(w, me, s!, i)
+      act('loot', [this.box!.id, i])
       sound.pilfer()
     }
     sound.pop()
     this.sig = ''
+  }
+  /** What is open, by name. */
+  private get place(): Place | null {
+    return this.box && [this.box.boat ? 'b' : 's', this.box.id]
+  }
+  /** What one is looking into: a box, a hold, or somebody's bag. */
+  get inside(): Place | ['p', string] | 0 {
+    return this.meet.who?.mind ? ['p', this.meet.who.id] : (this.place ?? 0)
   }
   private get pays() {
     return this.honest && this.box?.s?.piece === 'stall' && !!this.box.own
   }
   /** Uses, wears or takes off. */
   quick(from: 'bag' | 'box' | GearSlot, i: number) {
-    const { w, me, sound } = this.host
+    const { act, me, sound } = this.host
     if (from === 'box') this.across('box', i)
     else if (from === 'bag') {
       const s = me.bag[i]
@@ -640,33 +708,32 @@ export class UI {
       else {
         const d = item(s.id)
         if (d.kind === 'mat') return
-        w.useSlot(me, i)
+        act('useSlot', [i])
         if (d.slot) sound.pop()
       }
     } else {
-      w.takeOff(me, from)
+      act('takeOff', [from])
       sound.pop()
     }
     this.sig = ''
   }
   private drop(from: 'bag' | 'box' | GearSlot, i: number, at: Element | null) {
-    const { w, me, sound } = this.host
+    const { act, sound } = this.host
     const to = at?.closest('.slot') as HTMLElement | null
     if (to) {
       const tf = to.dataset.from as 'bag' | 'box' | GearSlot
       const ti = Number(to.dataset.i)
-      if (from === 'bag' && tf === 'bag') w.move(me, i, ti)
+      if (from === 'bag' && tf === 'bag') act('move', [i, ti])
       else if (from === 'bag' && tf === 'box') return this.across('bag', i, ti)
       else if (from === 'box' && tf === 'bag') return this.across('box', i, ti)
       else if (from === 'box' && tf === 'box') {
         if (this.box!.own) return
-        const b = this.box!.bag
-        ;[b[i], b[ti]] = [b[ti], b[i]]
-      } else if (from === 'bag') w.useSlot(me, i)
-      else if (tf === 'bag') w.takeOff(me, from as GearSlot)
+        act('tidy', [this.place!, i, ti])
+      } else if (from === 'bag') act('useSlot', [i])
+      else if (tf === 'bag') act('takeOff', [from as GearSlot])
       sound.pop()
     } else if (!at?.closest('.panel, #base, #menu') && from === 'bag') {
-      w.putDown(me, i)
+      act('putDown', [i])
       sound.pop()
     }
   }
@@ -678,19 +745,19 @@ export class UI {
   // ------------------------------------------------------------------------- bag
 
   private describe(s: Stack, from: 'bag' | 'box' | GearSlot, i: number): Kid[] {
-    const { me, w, sound } = this.host
+    const { me, act: ask, sound } = this.host
     const d = item(s.id)
     const st = statsOf(s)
     const worn = d.slot && from === 'bag' ? me.gear[d.slot] : null
     const acts = h('div', { class: 'line' })
     const act = (label: string, f: () => void) => acts.append(h('button', { class: 'chip', onclick: () => { f(); sound.pop(); this.sig = '' } }, label))
     if (from === 'bag' && !this.box) {
-      if (d.slot) act('입기', () => w.useSlot(me, i))
-      else if (d.kind === 'food') act('먹기', () => w.useSlot(me, i))
-      else if (d.heal) act('감기', () => w.useSlot(me, i))
-      else if (d.kind === 'use' && d.dye !== undefined) for (const g of ['body', 'back', 'head', 'pack'] as GearSlot[]) if (me.gear[g]?.make) act(`${item(me.gear[g]!.id).name} 물들이기`, () => w.dye(me, i, g))
-      act('내려놓기', () => w.putDown(me, i))
-    } else if (from !== 'box' && from !== 'bag') act('벗기', () => w.takeOff(me, from))
+      if (d.slot) act('입기', () => ask('useSlot', [i]))
+      else if (d.kind === 'food') act('먹기', () => ask('useSlot', [i]))
+      else if (d.heal) act('감기', () => ask('useSlot', [i]))
+      else if (d.kind === 'use' && d.dye !== undefined) for (const g of ['body', 'back', 'head', 'pack'] as GearSlot[]) if (me.gear[g]?.make) act(`${item(me.gear[g]!.id).name} 물들이기`, () => ask('dye', [i, g]))
+      act('내려놓기', () => ask('putDown', [i]))
+    } else if (from !== 'box' && from !== 'bag') act('벗기', () => ask('takeOff', [from]))
     if (d.slot === 'hand') acts.querySelector('button')?.replaceChildren(from === 'bag' ? '들기' : '내리기')
     const by = s.make?.by ? `${s.make.by} 만듦` : ''
     const parts = s.make && !DISHES.includes(s.id) ? [...new Set(s.make.parts)].map((p) => item(p).name).join(', ') : ''
@@ -750,7 +817,7 @@ export class UI {
 
   /** What can go into the ground, and how long it takes. */
   private drawPlot() {
-    const { me, w, icons, sound } = this.host
+    const { me, w, act, icons, sound } = this.host
     const s = this.spot
     if (!s) return
     const ids = (Object.keys(CROPS) as ItemId[]).sort((a, b) => Number(w.count(me, b) > 0) - Number(w.count(me, a) > 0))
@@ -760,18 +827,17 @@ export class UI {
         return h('button', { class: n ? '' : 'cannot', disabled: !n, onclick: () => {
           sound.tick()
           this.hide()
-          me.sow = id
-          w.use(me, { t: 'struct', id: s.id })
+          act('sow', [s.id, id])
         } }, h('img', { src: icons.kind(id), alt: '' }), item(id).name, h('small', null, n ? `${n}개` : '없음', ` · ${CROPS[id]!.days >= 1.2 ? '하루 반' : CROPS[id]!.days >= 0.95 ? '하루' : '한나절 남짓'}`))
       })))
   }
   private drawSign() {
-    const { sound } = this.host
+    const { act, sound } = this.host
     const s = this.spot
     if (!s) return
     const input = h('input', { maxLength: 40, value: s.text ?? '', placeholder: '여기 적을 말', 'aria-label': '팻말에 적을 말' })
     const done = () => {
-      s.text = input.value.trim() || undefined
+      act('write', [s.id, input.value])
       sound.read()
       this.hide()
     }
@@ -819,7 +885,7 @@ export class UI {
     return { id, n: 1, make: made ? { parts: picks, q: 1, by: '' } : undefined }
   }
   private drawCraft() {
-    const { me, w, icons, sound } = this.host
+    const { me, w, act, icons, sound } = this.host
     const here = w.stations(me)
     const r = this.recipe
     const picks = this.choose(r)
@@ -852,11 +918,11 @@ export class UI {
             own.length > 1 || (own.length === 1 && sl.tag) ? h('div', { class: 'mats' }, own.map((id) => h('button', { class: `mat${w.count(me, id) < sl.n ? ' few' : ''}`, 'aria-pressed': String(id === picks[k]), onclick: () => { this.picks.set(r.id + k, id); sound.tick(); this.sig = '' } }, h('img', { src: icons.kind(id), alt: '' }), `${item(id).name} ${w.count(me, id)}`))) : null)
         }),
         h('button', { class: 'go', disabled: !ok, onclick: () => {
-          const why = w.craft(me, r.id, picks)
-          if (why) {
+          act('craft', [r.id, picks], (why) => {
+            if (!why) return
             this.hint(why)
             sound.no()
-          }
+          })
         } }, !near ? `${STATION_NAMES[r.station!]} 가까이에서 만들 수 있습니다` : ok ? '만들기' : '재료가 모자랍니다')))
   }
 
@@ -880,8 +946,8 @@ export class UI {
     const left = Math.round(d.bounty)
     const rank = (v: number, list: [number, string][]) => (list.find(([k]) => v >= k) ?? list.at(-1)!)[1]
     const bar = (name: string, words: string, v: number, from: number) => h('div', { class: 'deed' }, h('b', null, name), h('span', null, words), h('div', { class: `track ${from < 0 ? 'both' : ''}` }, h('i', { style: `left:${((v - from) / (100 - from)) * 100}%` })))
-    const mine = w.players.filter((q) => q.mind?.ask?.by === me.id)
-    const known = w.players.filter((q) => q.mind && q.mind.met[me.id] !== undefined)
+    const mine = [...w.players, ...w.yonder].filter((q) => q.mind?.ask?.by === me.id)
+    const known = [...w.players, ...w.yonder].filter((q) => q.mind && q.mind.met[me.id] !== undefined)
     const news = w.tales.slice(-8).reverse()
     return [
       h('p', { class: 'empty' }, `섬사람들은 ${me.name}${/[가-힣]$/.test(me.name) && (me.name.charCodeAt(me.name.length - 1) - 0xac00) % 28 ? '을' : '를'} `, h('b', null, repute(me)), '으로 부릅니다.'),
@@ -920,7 +986,7 @@ export class UI {
       const list: [string, string][] = [
         ['땅 누르기', '걷기, 누른 채 끌면 따라 달리기'], ['무엇이든 누르기', '채집, 사용, 말 걸기, 싸우기'], ['사람에게 오른쪽 단추', '주머니 뒤지기'], ['낚싯대를 들고 물 누르기', '줄 던지기. 찌가 잠기면 한 번 더'], [wasd ? 'Q E R' : 'Q W E', '손에 든 것의 기술, 마우스가 가리키는 쪽으로'], [wasd ? 'F Z X' : 'R D F', '옷, 투구, 망토의 기술'],
         ['배에서 물 누르기', '그리로 갑니다. 뭍을 누르면 배를 대고 내립니다'], ['Space', '구르기'], ['Shift + 누르기', '누구든 공격'], ['G', '가장 가까운 것에 손대기'], [wasd ? 'WASD' : '방향키', '걷기'], ['1 ~ 8', '첫 줄의 물건 쓰기'],
-        [wasd ? '휠, 쉼표, 마침표' : '휠, Z, X', '확대와 회전. 가운데 단추로 끌어도 돕니다'], ['I C B K M', '가방, 만들기, 짓기, 기록, 지도'], ['Enter V', '말하기와 몸짓'], ['Esc', '닫기, 설정']]
+        [wasd ? '휠, 쉼표, 마침표' : '휠, Z, X', '확대와 회전. 가운데 단추로 끌어도 돕니다'], ['I C B K M P', '가방, 만들기, 짓기, 기록, 지도, 사람들'], ['Enter V', '말하기와 몸짓'], ['Esc', '닫기, 설정']]
       how.replaceChildren(...list.flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)]))
     }
     drawH()
@@ -947,8 +1013,8 @@ export class UI {
       h('div', { class: 'field' }, h('span', null, '이름표'), names),
       h('div', { class: 'field' }, h('span', null, '조작 방식'), hands),
       h('details', null, h('summary', null, '조작'), how),
-      h('details', null, h('summary', null, '제작자 도구'), maker(this.host)),
-      again)
+      // On somebody else's island nothing is one's own to undo.
+      ...(this.host.circle.isle !== null ? [h('button', { class: 'soft', onclick: () => this.host.circle.goHome() }, '내 섬으로 돌아가기')] : [h('details', null, h('summary', null, '제작자 도구'), maker(this.host)), again]))
   }
 
   // --------------------------------------------------------------------- building
@@ -1068,7 +1134,7 @@ export class UI {
   /** Words, and what the body can say. */
   talk(typing = !document.getElementById('app')!.classList.contains('touch')) {
     if (this.hush()) return
-    const { w, me, sound } = this.host
+    const { act, sound } = this.host
     const input = h('input', { maxLength: 60, placeholder: '할 말을 쓰고 Enter', 'aria-label': '말하기' })
     const shut = () => this.hush()
     this.sayEl = h('div', { id: 'say' },
@@ -1078,7 +1144,7 @@ export class UI {
         b.addEventListener('pointerdown', (e) => {
           e.preventDefault()
           sound.tick()
-          mime(w, me, id)
+          act('mime', [id])
           shut()
         })
         return b

@@ -268,6 +268,7 @@ export class Visit {
       if (Math.hypot(off.x, off.z) < 0.01) off.x = off.z = 0
       me.x += off.x
       me.z += off.z
+      if (me.ride) Object.assign(me.ride, { x: me.x, z: me.z })
     } else off.x = off.z = 0
     // The hands are busy with something: one faces it.
     const a = me.act
