@@ -1,7 +1,7 @@
 // The first screen: a beach, someone lying on it, and who they are going to be.
 
 import type { Look } from '../sim/world.ts'
-import { BUILDS, HAIRS, HAIR_STYLES, SKINS } from './body.ts'
+import { BEARDS, BUILDS, HAIRS, HAIR_STYLES, SKINS } from './body.ts'
 import { h } from './ui.ts'
 
 export interface TitleHost {
@@ -47,7 +47,7 @@ export function showTitle(host: TitleHost): () => void {
       for (const b of box.querySelectorAll<HTMLElement>(`[data-k="${k}"]`)) b.setAttribute('aria-pressed', String(Number(b.dataset.v) === v))
     }
     const swatch = (k: keyof Look, list: number[], label: string) => h('div', { class: 'swatches', role: 'group', 'aria-label': label }, list.map((c, i) => h('button', { style: `background:${css(c)}`, 'aria-label': `${label} ${i + 1}`, 'aria-pressed': String(l[k] === i), 'data-k': k, 'data-v': i, onclick: () => set(k, i) })))
-    const chips = (k: keyof Look, list: string[], label: string) => h('div', { class: 'pick', role: 'group', 'aria-label': label }, list.map((c, i) => h('button', { class: 'chip', 'aria-pressed': String(l[k] === i), 'data-k': k, 'data-v': i, onclick: () => set(k, i) }, c)))
+    const chips = (k: keyof Look, list: string[], label: string) => h('div', { class: 'pick', role: 'group', 'aria-label': label }, list.map((c, i) => h('button', { class: 'chip', 'aria-pressed': String((l[k] ?? 0) === i), 'data-k': k, 'data-v': i, onclick: () => set(k, i) }, c)))
     const start = () => {
       go()
       host.onStart(name.value.trim() || '이름 없는 이')
@@ -62,6 +62,7 @@ export function showTitle(host: TitleHost): () => void {
         h('div', { class: 'row' }, h('span', null, '피부'), swatch('skin', SKINS, '피부')),
         h('div', { class: 'row' }, h('span', null, '머리'), chips('hair', HAIR_STYLES.map((s) => s.replace(' 머리', '').replace('머리', '')), '머리 모양')),
         h('div', { class: 'row' }, h('span', null, '머리색'), swatch('hairColor', HAIRS, '머리색')),
+        h('div', { class: 'row' }, h('span', null, '수염'), chips('beard', BEARDS, '수염')),
         h('button', { class: 'go', onclick: start }, '눈을 뜬다')),
       keys)
   }

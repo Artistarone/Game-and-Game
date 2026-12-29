@@ -95,6 +95,8 @@ export interface StyleOptions {
   hole?: boolean
   /** Has polished and glowing parts where the model says so. */
   gloss?: boolean
+  /** Is thin and seen from both sides: how light its far side is. */
+  back?: number
   rim?: number
   /** Extra uniforms and shader edits. */
   uniforms?: Record<string, THREE.IUniform>
@@ -209,7 +211,8 @@ export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}):
       .replace('void main() {', `float styleShadow( float v ) { return mix( v, 1.0, vLeaf * 0.62 ); }
       void main() {`)
       .replace('#include <opaque_fragment>', `
-        float rimK = pow( 1.0 - saturate( dot( normal, normalize( vViewPosition ) ) ), 3.0 );
+        float rimK = pow( 1.0 - ${o.back ? 'abs' : 'saturate'}( dot( normal, normalize( vViewPosition ) ) ), 3.0 );
+        ${o.back ? `if ( ! gl_FrontFacing ) outgoingLight *= ${o.back.toFixed(3)};` : ''}
         outgoingLight += uRim * rimK * ${(o.rim ?? 0.5).toFixed(3)} * ( 0.35 + diffuseColor.rgb );
         #ifdef STYLE_GLOSS
           if ( vMat.x > 0.01 ) {
@@ -232,7 +235,7 @@ export function stylize<T extends THREE.Material>(mat: T, o: StyleOptions = {}):
         #include <opaque_fragment>`)
     o.edit?.(s)
   }
-  mat.customProgramCacheKey = () => flags.join() + (o.rim ?? 0.5) + (o.key ?? '')
+  mat.customProgramCacheKey = () => flags.join() + (o.rim ?? 0.5) + (o.back ?? '') + (o.key ?? '')
   return mat
 }
 

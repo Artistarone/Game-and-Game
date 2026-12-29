@@ -85,6 +85,21 @@ export function populateAnimals(w: World) {
   }
 }
 
+/** For the maker's tools: a tame mount, brought to someone's side. */
+export function summonMount(w: World, p: Player) {
+  if (p.ride) return
+  let a = w.animals.find((q) => q.owner === p.id) ?? w.animals.find((q) => q.sp === 'moose' && !q.owner && q.age >= 0.7)
+  if (!a) w.animals.push((a = make(w, 'moose', p.x, p.z)))
+  Object.assign(a, { owner: p.id, trust: 1, angry: 0, foe: null, prey: null, speed: 0, st: 'idle', t: 3, hp: SPECIES[a.sp].hp })
+  for (let k = 0; k < 16; k++) {
+    const turn = p.dir + 0.7 + k * 0.8
+    const [x, z] = [p.x + Math.sin(turn) * 2.6, p.z + Math.cos(turn) * 2.6]
+    if (k < 15 && (!w.terrain.canStand(x, z) || w.floorAt(x, z))) continue
+    Object.assign(a, { x, z, tx: x, tz: z, dir: turn + Math.PI / 2 })
+    return
+  }
+}
+
 function set(a: Animal, st: AnimalState, t: number) {
   a.st = st
   a.t = t

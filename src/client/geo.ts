@@ -214,19 +214,24 @@ export class Geo {
   }
 
   /** A blade of hair or fur: diamond section, thick near the root and pointed at the tip. */
-  strand(pts: V3[], w: number, c0: THREE.Color, c1: THREE.Color, o: { flat?: number; n?: number; up?: V3; root?: number } = {}): this {
+  strand(pts: V3[], w: number, c0: THREE.Color, c1: THREE.Color, o: { flat?: number; n?: number; up?: V3; mid?: V3; root?: number } = {}): this {
     const n = o.n ?? pts.length
     const p = pts.length === n + 1 ? pts : curve(pts, n)
     const up = o.up ?? [0, 1, 0]
     const flat = o.flat ?? 0.45
     const root = o.root ?? 0.55
     const rows: V3[][] = []
+    let was: V3 | null = null
     for (let i = 0; i < p.length; i++) {
       const t = i / (p.length - 1)
       const dir = norm(sub(p[Math.min(p.length - 1, i + 1)], p[Math.max(0, i - 1)]))
-      let a = cross(up, dir)
-      if (Math.hypot(...a) < 0.1) a = cross([0, 0, 1], dir)
+      // The ridge points up, or away from the middle of what the lock lies on.
+      let a = cross(o.mid ? norm(sub(p[i], o.mid)) : up, dir)
+      if (Math.hypot(...a) < 0.1) a = was ?? cross([0, 0, 1], dir)
       a = norm(a)
+      // A lock that bends over must not turn inside out.
+      if (was && a[0] * was[0] + a[1] * was[1] + a[2] * was[2] < 0) a = [-a[0], -a[1], -a[2]]
+      was = a
       const b = norm(cross(dir, a))
       const r = w * (t < 0.35 ? root + (1 - root) * (t / 0.35) : 1 - ((t - 0.35) / 0.65) ** 1.35) + 0.0006
       rows.push([[1, 0], [0, flat], [-1, 0], [0, -flat]].map(([x, y]) => [p[i][0] + (a[0] * x + b[0] * y) * r, p[i][1] + (a[1] * x + b[1] * y) * r, p[i][2] + (a[2] * x + b[2] * y) * r] as V3))
@@ -313,7 +318,7 @@ export class Geo {
   }
 
   /** Smooth tube through rings lying in the xz plane by default, or facing along the path. */
-  loft(rings: Ring[], seg: number, paint: THREE.Color, opt: { along?: boolean; flat?: boolean; close?: boolean; twist?: number } = {}) {
+  loft(rings: Ring[], seg: number, paint: Paint, opt: { along?: boolean; flat?: boolean; close?: boolean; twist?: number } = {}) {
     const n = rings.length
     const P: THREE.Vector3[][] = []
     const up = new THREE.Vector3(0, 1, 0)

@@ -61,11 +61,15 @@ export interface Host {
   applySettings: () => void
   restart: () => void
   goto: (x: number, z: number) => void
+  /** Brings a mount of one's own to one's side. */
+  callMount: () => void
   yaw: () => number
   /** The structure whose box is open. */
   onBuildChange: () => void
 }
 
+/** How the crafting window is divided. */
+const SHELVES: [string, string[]][] = [['도구', ['도구']], ['무기', ['무기']], ['옷', ['옷']], ['갑옷', ['갑옷']], ['그 밖', ['요리', '염료', '제련']]]
 const SLOTS_LEFT: GearSlot[] = ['head', 'body', 'hand']
 const SLOTS_RIGHT: GearSlot[] = ['back', 'pack']
 const fmt = (v: number) => (Math.abs(v) < 10 ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString())
@@ -610,10 +614,16 @@ export class UI {
     const ok = near && this.enough(r, picks)
     const slot = item(out.id).slot
     const worn = slot ? me.gear[slot] : null
+    const able = (q: Recipe) => (!q.station || here.has(q.station)) && this.enough(q, this.choose(q))
+    const shelf = SHELVES.find(([, gs]) => gs.includes(r.group)) ?? SHELVES[0]
     this.shell('만들기',
-      h('div', { class: 'recipes', role: 'group', 'aria-label': '만들 것' }, RECIPES.map((q) => {
+      h('div', { class: 'tabs' }, SHELVES.map((s) => {
+        const all = RECIPES.filter((q) => s[1].includes(q.group))
+        return h('button', { 'aria-pressed': String(s === shelf), class: all.some(able) ? 'can' : '', onclick: () => { this.recipe = all.find(able) ?? all[0]; sound.tick(); this.sig = '' } }, s[0])
+      })),
+      h('div', { class: 'recipes', role: 'group', 'aria-label': '만들 것' }, RECIPES.filter((q) => shelf[1].includes(q.group)).map((q) => {
         const pk = this.choose(q)
-        const can = (!q.station || here.has(q.station)) && this.enough(q, pk)
+        const can = able(q)
         const o = this.outcome(q, pk)
         const name = q.id === 'dye' ? '염료' : q.id === 'leather' ? '가죽옷' : item(q.out).name
         return h('button', { 'aria-pressed': String(q === r), class: can ? '' : 'cannot', onclick: () => { this.recipe = q; sound.tick(); this.sig = '' } }, h('img', { src: icons.item(o), alt: '' }), name)
@@ -668,6 +678,15 @@ export class UI {
         setTimeout(() => { again.textContent = '처음부터 다시' }, 4000)
       }
     } }, '처음부터 다시')
+    // Dresses the player at once. What was worn goes into the bag.
+    const wear = (n: string, ...list: [ItemId, ...ItemId[]][]) => h('button', { class: 'chip', onclick: () => {
+      for (const [id, ...parts] of list) {
+        const slot = item(id).slot!
+        w.takeOff(me, slot)
+        me.gear[slot] = { id, n: 1, make: { parts, q: 2, by: me.name } }
+      }
+      sound.pop()
+    } }, n)
     this.shell('설정',
       range('소리', 'volume'), range('음악', 'music'),
       h('div', { class: 'field' }, h('span', null, '화질'), quality),
@@ -686,9 +705,15 @@ export class UI {
         h('p', { class: 'empty' }, '빠르게 둘러보기 위한 도구입니다. 완성판에는 들어가지 않습니다.'),
         h('div', { class: 'field' }, h('span', null, '시간'), h('div', { class: 'line' }, hour('새벽', 5.4), hour('아침', 8.5), hour('한낮', 13), hour('해질녘', 18.4), hour('밤', 22))),
         h('div', { class: 'field' }, h('span', null, '이동'), h('div', { class: 'line' }, place('해변', 5, 78), place('빈집', 34, 48), place('자작나무 숲', -58, 24), place('호수', -4, 9), place('참나무 숲', 44, 14), place('폭포', -8, -10), place('돌기둥', -50, -46), place('광산 언덕', 40, -52), h('button', { class: 'chip', onclick: () => this.host.goto(w.keeper.x + Math.sin(w.keeper.dir + 1.2) * 5, w.keeper.z + Math.cos(w.keeper.dir + 1.2) * 5) }, '섬지기'))),
+        h('div', { class: 'field' }, h('span', null, '차림'), h('div', { class: 'line' },
+          wear('가죽옷', ['leather', 'hideDeer', 'fiber'], ['cape', 'hideDeer', 'fiber']), wear('털가죽 갑옷', ['fur', 'hideWolf', 'bone', 'fiber'], ['skull', 'hideWolf', 'bone', 'fiber']), wear('판금 갑옷', ['plate', 'iron', 'hideDeer', 'fiber'], ['helm', 'iron', 'hideDeer', 'fiber']),
+          h('button', { class: 'chip', onclick: () => { for (const g of ['body', 'head', 'back'] as GearSlot[]) me.gear[g] = null; sound.pop() } }, '맨몸'))),
+        h('div', { class: 'field' }, h('span', null, '무기'), h('div', { class: 'line' },
+          wear('쇠 검', ['sword', 'iron', 'oak', 'fiber']), wear('수정 쌍검', ['twin', 'crystal', 'oak', 'fiber']), wear('쇠 큰망치', ['hammer', 'iron', 'oak', 'fiber']), wear('쇠 도끼', ['axe', 'iron', 'oak', 'fiber']))),
+        h('div', { class: 'field' }, h('span', null, '탈것'), h('div', { class: 'line' }, h('button', { class: 'chip', onclick: () => { this.host.callMount(); sound.pop() } }, '길들인 큰뿔 부르기'))),
         h('div', { class: 'field' }, h('span', null, '재료'), h('div', { class: 'line' },
           h('button', { class: 'chip', onclick: () => { for (const [id, n] of [['oak', 60], ['birch', 40], ['stone', 60], ['fiber', 60]] as [ItemId, number][]) w.give(me, { id, n }) } }, '집 지을 재료'),
-          h('button', { class: 'chip', onclick: () => { for (const [id, n] of [['obsidian', 6], ['copper', 6], ['hideDeer', 8], ['hideWolf', 8], ['fiber', 30], ['meat', 6]] as [ItemId, number][]) w.give(me, { id, n }) } }, '옷과 무기 재료'),
+          h('button', { class: 'chip', onclick: () => { for (const [id, n] of [['iron', 12], ['crystal', 8], ['bone', 8], ['hideDeer', 8], ['hideWolf', 8], ['oak', 12], ['fiber', 40], ['flowerRed', 6]] as [ItemId, number][]) w.give(me, { id, n }) } }, '옷과 무기 재료'),
           h('button', { class: 'chip', onclick: () => { me.hp = 100; me.food = 100 } }, '체력과 포만 채우기'))))),
       again)
   }

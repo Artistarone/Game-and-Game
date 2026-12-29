@@ -70,9 +70,9 @@ function boot(f: Figure, sh: Shape, w: Weights, s: Side, o: { top: number; main:
 
 // ------------------------------------------------------------------------ bodies
 
-export function gearBody(f: Figure, sh: Shape, w: Weights, o: Wear) {
+export function gearBody(f: Figure, sh: Shape, w: Weights, o: Wear, caped: boolean) {
   if (o.id === 'grass') grass(f, sh, w, o)
-  else if (o.id === 'leather') leather(f, sh, w, o)
+  else if (o.id === 'leather') leather(f, sh, w, o, caped)
   else if (o.id === 'plate') plate(f, sh, w, o)
   else if (o.id === 'fur') fur(f, sh, w, o)
 }
@@ -130,7 +130,7 @@ function grass(f: Figure, sh: Shape, w: Weights, o: Wear) {
 }
 
 /** Hide clothes of someone who works in them: tunic, belt, one hard shoulder, tall boots. */
-function leather(f: Figure, sh: Shape, w: Weights, o: Wear) {
+function leather(f: Figure, sh: Shape, w: Weights, o: Wear, caped: boolean) {
   const { J, b } = sh
   const cloth = mix(C(0x4d4152), o.trim, 0.25)
   const shirt = C(0xd8c7ae)
@@ -140,6 +140,7 @@ function leather(f: Figure, sh: Shape, w: Weights, o: Wear) {
   const top = J.neck[1] - 0.015
   const hipY = J.legL[1]
   // Trousers and boots.
+  f.part((x, y) => [I.hips, x > 0 ? I.legL : I.legR, 0.6 * smoothstep(hipY + 0.02, hipY - 0.08, y)], (g) => g.grid(sh.torsoRows(waist, hipY - 0.045, 0.013, 1), brushed(cloth, { from: 0.3, to: hipY, k: 0.18 }), { loop: true, cap: [false, true] }), 38)
   for (const s of SIDES) {
     f.part(w.leg(s), (g) => g.grid(sh.legRows(s, hipY + 0.04, 0.3, (y) => lerp(0.018, 0.012, clamp((y - 0.4) / 0.4))), brushed(cloth, { from: 0.3, to: hipY, k: 0.18 }), { loop: true }), 38)
     boot(f, sh, w, s, { top: J.shinL[1] - 0.06, main: strap, cuff: o.trim, sole: C(0x2e2430), cap: ramp(strap, 0.3) })
@@ -151,7 +152,7 @@ function leather(f: Figure, sh: Shape, w: Weights, o: Wear) {
   f.part(w.torso, (g) => {
     g.grid(sh.torsoRows(top, waist, (y) => lerp(0.024, 0.02, (y - waist) / (top - waist)), 0.55), brushed(o.main, { from: waist, to: top, k: 0.18 }), { loop: true })
     // Darker panels at the sides, sewn on with a pale seam.
-    for (const k of [1, -1]) g.plate((u, v) => sh.on(k * lerp(0.3, 0.78, u), lerp(top - 0.17, waist + 0.01, v), 0.022, 0.55), [0, lerp(waist, top, 0.4), 0], { nu: 3, nv: 3, main: brushed(strap, { from: waist, to: top, k: 0.2 }), rim: brushed(edge, { k: 0.2 }), ru: 0.07, rv: 0.05, lift: 0.003, thick: 0.006 })
+    for (const k of [1, -1]) g.plate((u, v) => sh.on(k * lerp(0.3, 0.86, u), lerp(top - 0.18, waist + 0.01, v), 0.029, 0.55), [0, lerp(waist, top, 0.4), 0], { nu: 4, nv: 5, main: brushed(strap, { from: waist, to: top, k: 0.2 }), rim: brushed(edge, { k: 0.2 }), ru: 0.07, rv: 0.05, lift: 0.003, thick: 0.006 })
     // The opening at the neck, shirt under it, laced.
     const v = (u: number, y: number, out: number) => sh.on(u, y, out, 0.55)
     g.face([v(-0.12, top - 0.004, 0.027), v(0.12, top - 0.004, 0.027), v(0.02, top - 0.17, 0.0275), v(-0.02, top - 0.17, 0.0275)], ramp(shirt, 0.62), [0, top, 0])
@@ -165,14 +166,15 @@ function leather(f: Figure, sh: Shape, w: Weights, o: Wear) {
       g.move(q[0], q[1], q[2], () => g.box(0.07 - i * 0.016, 0.008, 0.008, ramp(LEATHER, 0.36), 0.002, true), 0, 0, i % 2 ? 0.3 : -0.3)
     }
   }, 40)
-  f.part(legsW(0.68, waist, hipY - 0.16), (g) => {
+  f.part(legsW(0.92, waist + 0.01, hipY - 0.09), (g) => {
     // Four panels, split at the front, the back and the sides.
     const low = J.shinL[1] + lerp(0.2, 0.19, b)
     for (const [u0, u1] of [[0.03, 0.49], [0.51, 0.97], [1.03, 1.49], [1.51, 1.97]]) {
       g.plate((u, v) => {
         const y = lerp(waist + 0.01, low + 0.02 * Math.sin(u * Math.PI), v)
-        const p = sh.on(lerp(u0, u1, u), Math.max(y, hipY - 0.02), 0.022 + v * 0.052, 1)
-        return [p[0], y, p[2]]
+        const p = sh.on(lerp(u0, u1, u), Math.max(y, hipY - 0.02), 0.024 + Math.sqrt(v) * 0.062, 1)
+        // Wide enough at the sides for the thighs beneath it.
+        return [p[0] * (1 + 0.14 * Math.sqrt(v)), y, p[2] * (p[2] < 0 ? 1 - 0.13 * v : 1)]
       }, [0, 0.8, 0], { nu: 3, nv: 3, main: brushed(o.main, { from: low, to: waist, k: 0.2 }), rim: brushed(edge, { k: 0.2 }), ru: 0.09, rv: 0.12, sides: [true, true, false, true], lift: 0.004, thick: 0.012 })
     }
   }, 30)
@@ -222,7 +224,7 @@ function leather(f: Figure, sh: Shape, w: Weights, o: Wear) {
       })
       const red = C(0xab3a2b)
       g.grid([ring(top - 0.012, 1.24, 0.006), ring(top + 0.022, 1.3, 0.008), ring(top + 0.05, 1.08), ring(top + 0.056, 0.92), ring(top + 0.03, 0.84)], brushed(red, { k: 0.26 }), { loop: true })
-      g.plate((u, v) => [lerp(-0.012, 0.055, u) + v * 0.03, top + 0.012 - v * 0.17, sh.on(0.12, top - 0.02 - v * 0.14, 0.05 - v * 0.006, 0.6)[2] + 0.004], [0, top, -0.1], { nu: 2, nv: 3, main: brushed(red, { from: top - 0.16, to: top, k: 0.2 }), thick: 0.007 })
+      if (!caped) g.plate((u, v) => [lerp(-0.012, 0.055, u) + v * 0.03, top + 0.012 - v * 0.17, sh.on(0.12, top - 0.02 - v * 0.14, 0.046 - v * 0.014, 0.6)[2] + 0.004], [0, top, -0.1], { nu: 2, nv: 3, main: brushed(red, { from: top - 0.16, to: top, k: 0.2 }), thick: 0.007 })
     }
   }, 34)
   for (const s of SIDES) {
@@ -239,7 +241,7 @@ function leather(f: Figure, sh: Shape, w: Weights, o: Wear) {
     f.part(only(`hand${s}`), (g) => hand(g, sideOf(s), J.armL[0] * sideOf(s), J.handL[1], lerp(0.95, 1.14, b), (_x, y, _z, _nx, ny) => ramp(strap, (y < J.handL[1] - 0.075 ? 0.66 : 0.4) + ny * 0.2), ramp(strap, 0.5)))
   }
   // One hard shoulder, on the side that takes the blows.
-  shoulder(f, sh, 'L', { main: brushed(ramp(strap, 0.52), { k: 0.24 }), rim: brushed(edge, { k: 0.24 }), size: 0.84, lames: 2, shine: 0.12, shineRim: 0 })
+  shoulder(f, sh, 'L', { main: brushed(ramp(strap, 0.52), { k: 0.24 }), rim: brushed(edge, { k: 0.24 }), size: 0.94, lames: 2, shine: 0.12, shineRim: 0 })
 }
 
 /** A cupped shoulder guard of overlapping plates. */

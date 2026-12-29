@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import { lerp, mulberry, smoothstep } from '../sim/rng.ts'
 import type { World } from '../sim/world.ts'
 import { Batch } from './batch.ts'
-import { C, Geo, lum, mix, type V3 } from './geo.ts'
+import { C, Geo, brushed, lum, ramp, type V3 } from './geo.ts'
 import type { Light } from './houses.ts'
 import { canvasTexture, glowTexture, lambert, stylize, U } from './style.ts'
 
@@ -345,7 +345,7 @@ export class Fx {
     this.gulls = this.makeGulls()
     this.group.add(this.butterflies, this.gulls)
     const mat = stylize(lambert({ side: THREE.DoubleSide }), { fx: true, rim: 0.5, key: 'pile' })
-    this.piles = new Batch(sack(0xc9a06a).build(), mat, true, 40)
+    this.piles = new Batch(sack(0xb98a5a).build(), mat, true, 40)
     this.graves = new Batch(grave().build(), mat, true, 12)
     const beam = new THREE.CylinderGeometry(0.34, 0.46, 7, 16, 1, true).translate(0, 3.5, 0)
     this.beams = new THREE.InstancedMesh(beam, new THREE.ShaderMaterial({
@@ -588,15 +588,19 @@ export class Fx {
 export function sack(color: number): Geo {
   const g = new Geo()
   const c = C(color)
-  g.blob([0, 0.2, 0], [0.27, 0.22, 0.25], (_x, y) => mix(lum(c, 0.7), c, y * 3), { detail: 2, shape: (x, y, z) => (y > 0.7 ? 0.8 : 1) * (1 + 0.05 * Math.sin(x * 6 + z * 7)) })
-  g.loft([{ p: [0, 0.36, 0], r: 0.13 }, { p: [0, 0.42, 0], r: 0.055 }, { p: [0, 0.48, 0], r: 0.1 }, { p: [0, 0.54, 0], r: 0.13, c: lum(c, 1.1) }], 10, c)
-  g.loft([{ p: [0, 0.4, 0], r: 0.075 }, { p: [0, 0.44, 0], r: 0.075 }], 10, C(0xd9604a))
+  const rng = mulberry(8)
+  const n = 9
+  const ring = (r: number, y: number, wob = 0.08): V3[] => Array.from({ length: n }, (_, i) => [Math.sin((i / n) * Math.PI * 2) * r * (1 + (rng() - 0.5) * wob), y, Math.cos((i / n) * Math.PI * 2) * r * (1 + (rng() - 0.5) * wob)])
+  const mouth = ring(0.14, 0.55, 0.3)
+  g.grid([ring(0.2, 0), ring(0.29, 0.1), ring(0.27, 0.25), ring(0.15, 0.38), ring(0.064, 0.43), ring(0.064, 0.46), mouth], brushed(c, { from: 0, to: 0.5, k: 0.24 }), { loop: true, cap: [true, false] })
+  g.grid([mouth, ring(0.05, 0.48)], ramp(c, 0.18), { loop: true, mid: [0, 3, 0] })
+  g.grid([ring(0.07, 0.418, 0), ring(0.092, 0.428, 0), ring(0.092, 0.458, 0), ring(0.07, 0.468, 0)], brushed(C(0xb5322a), { k: 0.24 }), { loop: true })
   return g
 }
 function grave(): Geo {
   const g = new Geo()
   const rng = mulberry(5)
-  const stone = C(0x98a3a8)
+  const stone = C(0x8f8698)
   const put = (p: V3, r: number, sq: number) => {
     const pts: V3[] = []
     for (let i = 0; i < 14; i++) {
@@ -605,14 +609,14 @@ function grave(): Geo {
       const s = Math.sqrt(1 - y * y)
       pts.push([p[0] + Math.cos(a) * s * r, p[1] + y * r * sq, p[2] + Math.sin(a) * s * r])
     }
-    g.hull(pts, (_x, _y, _z, _nx, ny) => lum(stone, 0.85 + ny * 0.25))
+    g.hull(pts, (_x, _y, _z, nx, ny) => ramp(stone, 0.46 + ny * 0.3 + nx * 0.1))
   }
   put([0, 0.1, 0], 0.4, 0.4)
   put([0.03, 0.33, 0], 0.29, 0.42)
   put([-0.02, 0.52, 0.01], 0.2, 0.45)
   put([0.01, 0.67, 0], 0.12, 0.6)
   g.move(0.42, 0, 0.22, () => {
-    const s = sack(0xa8825a)
+    const s = sack(0x9a6e4c)
     for (let i = 0; i < s.pos.length; i += 9) {
       const tri: V3[] = [0, 3, 6].map((k) => [s.pos[i + k], s.pos[i + k + 1], s.pos[i + k + 2]] as V3)
       g.leaf(tri, [s.nor[i], s.nor[i + 1], s.nor[i + 2]], new THREE.Color(s.col[i], s.col[i + 1], s.col[i + 2]))

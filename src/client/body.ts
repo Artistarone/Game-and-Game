@@ -8,7 +8,7 @@ import { item } from '../sim/data.ts'
 import type { Look } from '../sim/world.ts'
 import { Figure, I, Shape, headAt, joints, onHead, only, skullRows, weightsOf, type Weights } from './figure.ts'
 import { gearBack, gearBody, gearHead, gearPack } from './gear.ts'
-import { C, Geo, brushed, lum, mix, ramp, type Paint, type V3 } from './geo.ts'
+import { C, Geo, brushed, curve, lum, mix, ramp, type Paint, type V3 } from './geo.ts'
 
 export { BONES, headAt, joints, type BoneName } from './figure.ts'
 
@@ -45,7 +45,7 @@ export interface Outfit {
 
 /** Which parts of the skin are out of sight under what is worn. */
 const HIDES: Partial<Record<ItemId, { torso?: boolean; legs?: boolean; arms?: boolean; hands?: boolean; feet?: boolean }>> = {
-  leather: { legs: true, feet: true },
+  leather: { legs: true, feet: true, hands: true },
   plate: { torso: true, legs: true, arms: true, hands: true, feet: true },
   fur: { feet: true },
 }
@@ -66,7 +66,7 @@ export function buildBody(o: Outfit): THREE.BufferGeometry {
   }
   if (o.look.beard) beard(f, o.look, o.head)
   if (!o.body || o.body.id === 'grass' || o.body.id === 'fur') rags(f, sh, w, o.body?.id ?? null)
-  if (o.body) gearBody(f, sh, w, o.body)
+  if (o.body) gearBody(f, sh, w, o.body, !!o.back)
   if (o.back) gearBack(f, sh, o.back, o.body?.id === 'plate')
   if (o.pack) gearPack(f, sh, o.pack)
   if (o.head) gearHead(f, b, o.head)
@@ -159,7 +159,8 @@ function head(f: Figure, b: number, skin: THREE.Color) {
   const deep = mix(skin, C(0x7a3340), 0.42)
   f.part(only('head'), (g) => {
     g.move(0, hy, 0, () => {
-      g.grid(rows, (x, y, z, _nx, ny, nz) => {
+      const dome = [[0.42, 0.0135], [0.74, 0.0085]].map(([q, up]) => rows[0].map(([x, y, z]) => [x * q, y + up * s, (z + 0.014) * q - 0.014] as V3))
+      g.grid([...dome, ...rows], (x, y, z, _nx, ny, nz) => {
         const u = y / s
         const ax = Math.abs(x) / s
         let c = ramp(skin, 0.52 + ny * 0.2 + nz * 0.07)
@@ -200,10 +201,10 @@ function hair(f: Figure, look: Look, hat: Wear | null) {
   const COLS = 24
   const thick = covered ? 0.004 : look.hair === 0 ? 0.007 : 0.011
   const shade = Array.from({ length: COLS * 5 }, () => 0.34 + rng() * 0.22)
-  const lock = (g: Geo, pts: V3[], w: number, tone: number, flat = 0.42, n = 6) => {
+  const lock = (g: Geo, pts: V3[], w: number, tone: number, flat = 0.42, n = 6, loose = false) => {
     // Ridge up and away from the skull, so that light and dark planes fall along the lock.
     const m = pts[Math.floor(pts.length / 2)]
-    g.strand(pts, w * s, ramp(c, 0.38 + tone * 0.4), ramp(c, 0.24 + tone * 0.34), { flat, n, up: [m[0] * 6, 0.25, (m[2] + 0.012) * 6], root: 0.6 })
+    g.strand(pts, w * s, ramp(c, 0.38 + tone * 0.4), ramp(c, 0.24 + tone * 0.34), { flat, n, ...(loose ? { up: [m[0] * 6, 0.25, (m[2] + 0.012) * 6] as V3 } : { mid: [0, hy, -0.012] as V3 }), root: 0.6 })
   }
   f.part(only('head'), (g) => {
     // The cap follows the skull and leaves the face free.
@@ -288,7 +289,7 @@ function hair(f: Figure, look: Look, hat: Wear | null) {
   if (look.hair === 1 && !hood) f.part((_x, y) => [I.head, I.chest, 0.75 * smoothstep(hy - 0.06, hy - 0.26, y)], (g) => {
     const K = at(0, 0.07, -0.13)
     for (const [dx, dz, L, w, t] of [[0, -0.012, 0.34, 0.03, 0.6], [-0.026, 0.004, 0.3, 0.025, 0.2], [0.026, 0.004, 0.31, 0.025, 0.85], [-0.012, 0.018, 0.26, 0.022, 0.1], [0.014, 0.018, 0.25, 0.022, 0.4]] as const) {
-      lock(g, [K, [K[0] + dx * 0.7, K[1] + 0.024, K[2] - 0.045 + dz], [K[0] + dx * 1.5, K[1] - 0.07, K[2] - 0.075 + dz], [K[0] + dx * 1.3, K[1] - L * 0.62, K[2] - 0.05 + dz * 0.6], [K[0] + dx * 0.5, K[1] - L, K[2] - 0.062]], w, t, 0.5, 7)
+      lock(g, [K, [K[0] + dx * 0.7, K[1] + 0.024, K[2] - 0.045 + dz], [K[0] + dx * 1.5, K[1] - 0.07, K[2] - 0.075 + dz], [K[0] + dx * 1.3, K[1] - L * 0.62, K[2] - 0.05 + dz * 0.6], [K[0] + dx * 0.5, K[1] - L, K[2] - 0.062]], w, t, 0.5, 7, true)
     }
   }, 24)
   if (look.hair === 2 && !hood) f.part((_x, y) => [I.head, I.chest, 0.8 * smoothstep(hy - 0.1, hy - 0.26, y)], (g) => {
@@ -304,7 +305,7 @@ function hair(f: Figure, look: Look, hat: Wear | null) {
       const n = a > Math.PI ? a - Math.PI * 2 : a
       const tip = chest - 0.04 - back * 0.13 + rng() * 0.03
       const rest = -lerp(0.07, 0.1, b)
-      lock(g, [on(n, 0.03, 0.016), on(n, -0.05, 0.022), [s1 * wide * 1.06, hy - 0.15 * s, c1 * 0.09 - 0.03], [s1 * wide * 1.2, chest + 0.035, c1 * 0.075 + rest * back * 0.9 - 0.012], [s1 * wide * 0.95, tip, c1 * 0.05 + rest * back * 1.25 + (1 - back) * 0.07]], 0.037 + rng() * 0.004, rng(), 0.34, 7)
+      lock(g, [on(n, 0.03, 0.016), on(n, -0.05, 0.022), [s1 * wide * 1.06, hy - 0.15 * s, c1 * 0.09 - 0.03], [s1 * wide * 1.2, chest + 0.035, c1 * 0.075 + rest * back * 0.9 - 0.012], [s1 * wide * 0.95, tip, c1 * 0.05 + rest * back * 1.25 + (1 - back) * 0.07]], 0.037 + rng() * 0.004, rng(), 0.34, 7, true)
     }
   }, 24)
 }
@@ -407,15 +408,12 @@ function rags(f: Figure, sh: Shape, w: Weights, under: ItemId | null) {
   }
   // A cord with a shell on it, and a strip round one forearm.
   if (under !== 'fur') f.part(w.torso, (g) => {
-    const n = 16
     const low = lerp(0.115, 0.135, b)
-    const loop = Array.from({ length: n + 1 }, (_, i) => {
-      const t = (i / n) * 2 - 1
-      const front = Math.max(0, Math.cos(t * Math.PI))
-      const x = Math.sin(t * Math.PI) * lerp(0.082, 0.112, b) * (1 - front * 0.12)
-      const y = J.neck[1] + 0.006 - front * low * (0.55 + 0.45 * front)
-      return front > 0.05 ? sh.face(x, y, 0.005) : [x, J.neck[1] + 0.018, Math.cos(t * Math.PI) * lerp(0.075, 0.095, b) - 0.008] as V3
-    })
+    const y = J.neck[1]
+    const wide = lerp(0.07, 0.092, b)
+    // From the shell up over the shoulders and round behind the neck.
+    const half = [sh.face(0.012, y - low, 0.006), sh.face(wide * 0.52, y - low * 0.56, 0.006), sh.face(wide * 0.96, y - low * 0.12, 0.007), sh.on(0.36, y + 0.012, 0.007), sh.on(0.52, y + 0.026, 0.007), sh.on(0.7, y + 0.022, 0.007), sh.on(0.86, y + 0.014, 0.006), sh.on(1, y + 0.01, 0.006, 1)]
+    const loop = curve([...half.slice().reverse(), ...half.slice(0, -1).map(([x, yy, z]) => [-x, yy, z] as V3), half[half.length - 1]], 40)
     g.loft(loop.map((p) => ({ p, r: 0.0042 })), 4, C(0x5d3f2c), { along: true, flat: true, close: false })
     const q = sh.face(0, J.neck[1] - low - 0.012, 0.01)
     g.hull([[q[0] - 0.013, q[1] + 0.012, q[2]], [q[0] + 0.013, q[1] + 0.012, q[2]], [q[0], q[1] + 0.014, q[2] + 0.009], [q[0] - 0.009, q[1] - 0.012, q[2]], [q[0] + 0.009, q[1] - 0.012, q[2]], [q[0], q[1] - 0.026, q[2] + 0.002], [q[0], q[1], q[2] + 0.012]], (_x, _y, _z, nx, ny) => ramp(C(0xe9dcc6), 0.55 + ny * 0.25 + nx * 0.16))

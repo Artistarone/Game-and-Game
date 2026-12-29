@@ -6,15 +6,26 @@ import type { Look } from '../sim/world.ts'
 import { Geo } from './geo.ts'
 import { pieceGeo } from './houses.ts'
 import { PersonView, type Doing } from './person.ts'
-import { iconGeo, iconTurn } from './tools.ts'
+import { lambert, stylize } from './style.ts'
+import { iconGeo, iconTurn } from './things.ts'
 
 const SIZE = 132
+/** Pictures keep their own light: no clouds pass over them. */
+const STILL = { uCloudy: { value: 0 }, uRim: { value: new THREE.Color(0.5, 0.44, 0.62) }, uTime: { value: 0 }, uHole: { value: new THREE.Vector4(-999, -999, 1, 0) } }
+/** Warm from the upper left, violet from behind. */
+function light(scene: THREE.Scene, sun: number) {
+  const a = new THREE.DirectionalLight(0xffeccb, sun)
+  a.position.set(-2.4, 4.5, 3.6)
+  const b = new THREE.DirectionalLight(0xb9a6ff, 1.1)
+  b.position.set(3, 1.5, -3)
+  scene.add(a, b, new THREE.HemisphereLight(0xe9dcff, 0x9c7468, 2.1))
+}
 
 export class Icons {
   private readonly gl: THREE.WebGLRenderer
   private readonly scene = new THREE.Scene()
   private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 20)
-  private readonly mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })
+  private readonly mat = stylize(lambert({ side: THREE.DoubleSide }), { rim: 0.3, gloss: true, uniforms: STILL, key: 'icon' })
   private readonly done = new Map<string, string>()
   private readonly holder = new THREE.Group()
 
@@ -24,11 +35,8 @@ export class Icons {
     this.gl.setPixelRatio(1)
     this.gl.setSize(SIZE, SIZE, false)
     this.gl.toneMapping = THREE.CustomToneMapping
-    const sun = new THREE.DirectionalLight(0xfff4e0, 3.1)
-    sun.position.set(-2.4, 4.5, 3.2)
-    const back = new THREE.DirectionalLight(0xbfe4ff, 1.1)
-    back.position.set(3, 1.5, -3)
-    this.scene.add(sun, back, new THREE.HemisphereLight(0xe8f4ff, 0xb9ab8e, 2.1), this.holder)
+    light(this.scene, 3.1)
+    this.scene.add(this.holder)
     this.cam.position.set(0, 0, 8)
   }
 
@@ -69,7 +77,11 @@ export class Icons {
   }
   kind(id: ItemId): string {
     // Things that are always made of something are shown in a plain version.
-    const plain: Partial<Record<ItemId, ItemId[]>> = { axe: ['stone', 'oak', 'fiber'], pick: ['stone', 'oak', 'fiber'], spear: ['stone', 'oak', 'fiber'], torch: ['oak', 'fiber'], skewer: ['meat', 'mushroom'] }
+    const plain: Partial<Record<ItemId, ItemId[]>> = {
+      axe: ['stone', 'oak', 'fiber'], pick: ['stone', 'oak', 'fiber'], spear: ['stone', 'oak', 'fiber'], sword: ['iron', 'oak', 'fiber'], twin: ['crystal', 'oak', 'fiber'], hammer: ['stone', 'oak', 'fiber'],
+      torch: ['oak', 'fiber'], skewer: ['meat', 'mushroom'], leather: ['hideDeer', 'fiber'], hood: ['hideDeer', 'fiber'], pack: ['hideDeer', 'fiber'], cape: ['hideWolf', 'fiber'], fur: ['hideWolf', 'bone', 'fiber'], skull: ['hideWolf', 'bone', 'fiber'],
+      plate: ['iron', 'hideDeer', 'fiber'], helm: ['iron', 'hideDeer', 'fiber'], grass: ['fiber'], hat: ['fiber'],
+    }
     return this.item({ id, make: plain[id] && { parts: plain[id]!, q: 1, by: '' } })
   }
   piece(p: PieceId, m: ItemId): string {
@@ -88,11 +100,7 @@ export class Portrait {
   constructor(canvas: HTMLCanvasElement, look: Look) {
     this.gl = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true })
     this.gl.toneMapping = THREE.CustomToneMapping
-    const sun = new THREE.DirectionalLight(0xfff2dc, 3)
-    sun.position.set(-2, 4, 4)
-    const back = new THREE.DirectionalLight(0xbfe4ff, 1.3)
-    back.position.set(3, 2, -3)
-    this.scene.add(sun, back, new THREE.HemisphereLight(0xe8f4ff, 0xb9ab8e, 2))
+    light(this.scene, 3)
     this.man = new PersonView(look)
     this.scene.add(this.man.group)
     this.cam.position.set(0, 1.25, 5.1)

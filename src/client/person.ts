@@ -673,7 +673,7 @@ class Cape {
     this.map = new THREE.CanvasTexture(this.cloth)
     this.map.colorSpace = THREE.SRGBColorSpace
     this.map.anisotropy = 4
-    this.mesh = new THREE.Mesh(g, stylize(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, map: this.map, alphaTest: 0.5 }), { rim: 0.5, key: 'cape' }))
+    this.mesh = new THREE.Mesh(g, stylize(new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, map: this.map, alphaTest: 0.5 }), { rim: 0.22, back: 0.42, key: 'cape' }))
     this.mesh.castShadow = true
     this.mesh.receiveShadow = true
     this.mesh.frustumCulled = false
@@ -708,7 +708,7 @@ class Cape {
         const q = DOWN[r]
         this.pos.setXYZ(i, x, y, z - fold * 0.02 * q)
         const wave = Math.sin(t * (2.4 + speed * 1.2) - q * 4.2 + u * 1.6) * (0.03 + 0.12 * clamp(speed / 5.4)) * q
-        const bend = this.lift * (0.35 + 0.75 * q) + wave + 0.07
+        const bend = this.lift * (0.35 + 0.75 * q) + wave + 0.105
         const step = this.long * ((DOWN[r + 1] ?? 1) - q)
         if (r === 0) {
           z = -this.out + Math.abs(u) ** 2 * 0.045

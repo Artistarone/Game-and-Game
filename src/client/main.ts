@@ -1,6 +1,7 @@
 // Ties the world, its picture, its sound and the player's hands together.
 
 import * as THREE from 'three'
+import { summonMount } from '../sim/animals.ts'
 import { clamp, lerp, smoothstep } from '../sim/rng.ts'
 import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type NodeKind } from '../sim/data.ts'
 import { LAKE, SPAWN } from '../sim/terrain.ts'
@@ -36,10 +37,11 @@ async function progress(p: number, text?: string) {
   await breathe()
 }
 
-const WOODY: Partial<Record<NodeKind, number>> = { oak: 0xb0835a, birch: 0xf0e6cf, pine: 0xc98a5c, palm: 0xc9ad7c }
-const LEAFY: Partial<Record<NodeKind, number>> = { oak: 0x6fae46, birch: 0xb5cf52, pine: 0x4f8f68, palm: 0x7fbf58, bush: 0x77b04b, fiber: 0xc6cc78 }
-const SAND = C(0xf0dfb4)
-const EARTH = C(0xcfae84)
+const WOODY: Partial<Record<NodeKind, number>> = { oak: 0xbd8656, birch: 0xeed9b4, pine: 0xd09056, palm: 0xd6a46c }
+const LEAFY: Partial<Record<NodeKind, number>> = { oak: 0x8c9240, birch: 0xc6a83e, pine: 0x5f6e44, palm: 0xb8a448, bush: 0x8f9a40, fiber: 0xc4b45c }
+const STONY: Partial<Record<NodeKind, number>> = { obsidianRock: 0x4e3d6c, copperRock: 0xd9814a, ironRock: 0x8f8bae, crystalRock: 0x7fe0ff }
+const SAND = C(0xf0b88a)
+const EARTH = C(0xb98d68)
 
 class Game {
   readonly w: World
@@ -222,6 +224,7 @@ class Game {
         this.leave({})
       },
       goto: (x, z) => this.jump(x, z),
+      callMount: () => this.me && summonMount(this.w, this.me),
       yaw: () => this.stage.yaw,
       onBuildChange: () => {
         this.ghost.hide()
@@ -485,7 +488,8 @@ class Game {
         best = target
       }
     }
-    for (const a of w.animals) see({ t: 'animal', id: a.id }, a.x, a.z, SPECIES[a.sp].dmg ? 2 : 0)
+    // What threatens comes first, then one's own mount, then one that would take a treat.
+    for (const a of w.animals) see({ t: 'animal', id: a.id }, a.x, a.z, a.owner === me.id ? 1.6 : a.sp === 'wolf' || a.angry > 0 ? 2 : w.treat(me, a) ? 1 : 0)
     for (const p of w.piles.values()) see({ t: 'pile', id: p.id }, p.x, p.z, 1)
     for (const s of w.propsNear(me.x, me.z, 4)) if (['chest', 'bed', 'campfire', 'bench', 'furnace'].includes(s.piece)) see({ t: 'struct', id: s.id }, s.x, s.z, 0.4)
     for (const n of w.nodesNear(me.x, me.z, 5.5)) if (!n.gone) see({ t: 'node', id: n.id }, n.x, n.z, NODES[n.kind].solid)
@@ -644,7 +648,7 @@ class Game {
           fx.leaves(e.x, y + 3, e.z, 3, C(LEAFY[e.kind]!), 1.1)
         } else if (NODES[e.kind].tool === 'pick') {
           sound.mine(e.x, e.z)
-          fx.chips(ex, y + 0.6, ez, 7, e.kind === 'obsidianRock' ? C(0x5a4a72) : e.kind === 'copperRock' ? C(0xd98a5c) : C(0xb4bab6), dir)
+          fx.chips(ex, y + 0.6, ez, 7, C(STONY[e.kind] ?? 0xa59d9f), dir)
           fx.impact(ex, y + 0.65, ez, 0xfff0c8)
         } else {
           sound.rustle(e.x, e.z)
@@ -667,8 +671,8 @@ class Game {
           }, 1020)
         } else if (NODES[e.kind].tool === 'pick') {
           sound.crumble(e.x, e.z)
-          fx.dust(e.x, e.z, 9, C(0xcfd3cc), 0.8, 1.6)
-          fx.chips(e.x, y + 0.5, e.z, 12, C(0xa9afab), 0, 3)
+          fx.dust(e.x, e.z, 9, C(0xc9bcc2), 0.8, 1.6)
+          fx.chips(e.x, y + 0.5, e.z, 12, C(STONY[e.kind] ?? 0x9b9296), 0, 3)
         } else if (e.kind === 'crate') {
           sound.crumble(e.x, e.z)
           fx.chips(e.x, y + 0.4, e.z, 12, C(0xb98a58))
@@ -839,7 +843,7 @@ class Game {
     if (s === 'water') this.fx.splash(x, this.w.tide(), z, n, 0.8)
     else if (s === 'sand') this.fx.dust(x, z, n, SAND, 0.42, 0.9)
     else if (s === 'dirt') this.fx.dust(x, z, n, EARTH, 0.42, 0.9)
-    else if (s === 'grass' && n > 3) this.fx.leaves(x, this.w.groundY(x, z) + 0.2, z, n, C(0xa9cf5c), 0.3)
+    else if (s === 'grass' && n > 3) this.fx.leaves(x, this.w.groundY(x, z) + 0.2, z, n, C(0xaaa850), 0.3)
   }
 
   // ---------------------------------------------------------------------- a frame

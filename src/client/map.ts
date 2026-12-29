@@ -6,7 +6,7 @@ import { SEEN, type Player, type World } from '../sim/world.ts'
 
 const N = 512
 const COLORS: Record<string, [number, number, number]> = {
-  sea: [92, 184, 190], water: [98, 176, 196], beach: [238, 220, 168], meadow: [158, 200, 98], birch: [186, 208, 106], oak: [94, 158, 82], pine: [84, 138, 104], rock: [172, 168, 152], ruins: [190, 196, 164],
+  sea: [96, 98, 156], water: [98, 100, 162], beach: [232, 172, 116], meadow: [174, 174, 88], birch: [196, 180, 92], oak: [132, 142, 66], pine: [104, 118, 82], rock: [170, 146, 130], ruins: [180, 164, 126],
 }
 
 export class MapPainter {
@@ -32,9 +32,9 @@ export class MapPainter {
       let [r, g, l] = COLORS[b]
       if (b === 'sea' || b === 'water' || h < 0) {
         const d = clamp(-h / 3)
-        ;[r, g, l] = [lerp(128, 38, d), lerp(210, 122, d), lerp(204, 140, d)]
+        ;[r, g, l] = [lerp(158, 62, d), lerp(146, 62, d), lerp(192, 112, d)]
         // Contour lines at sea, as on old charts.
-        if (h < -0.4 && Math.abs(((h * 1.6) % 1) + 0.5) < 0.09) [r, g, l] = [r + 22, g + 22, l + 20]
+        if (h < -0.4 && Math.abs(((h * 1.6) % 1) + 0.5) < 0.09) [r, g, l] = [r + 24, g + 20, l + 28]
       } else {
         // Light from the north-west.
         const s = clamp((t.h(x - 1.2, z - 1.2) - t.h(x + 1.2, z + 1.2)) * -0.32, -0.34, 0.34)
@@ -42,8 +42,8 @@ export class MapPainter {
         const up = 1 + smoothstep(2.5, 9, h) * 0.07
         ;[r, g, l] = [r * k * up, g * k * up, l * k * up]
         const p = t.trailAt(x, z)
-        if (p > 0.4) [r, g, l] = [lerp(r, 214, 0.75), lerp(g, 178, 0.75), lerp(l, 118, 0.75)]
-        if (t.slope(x, z) > 1.1) [r, g, l] = [r * 0.72, g * 0.7, l * 0.68]
+        if (p > 0.4) [r, g, l] = [lerp(r, 214, 0.75), lerp(g, 164, 0.75), lerp(l, 106, 0.75)]
+        if (t.slope(x, z) > 1.1) [r, g, l] = [r * 0.62 + 16, g * 0.55 + 14, l * 0.6 + 26]
       }
       const o = (j * N + i) * 4
       img.data[o] = r
@@ -56,7 +56,7 @@ export class MapPainter {
     for (const n of w.nodes.values()) if (['oak', 'birch', 'pine', 'palm'].includes(n.kind)) {
       const x = ((n.x + HALF) / SIZE) * N
       const y = ((n.z + HALF) / SIZE) * N
-      c.fillStyle = n.kind === 'birch' ? 'rgba(142,176,62,.85)' : n.kind === 'pine' ? 'rgba(52,104,84,.85)' : n.kind === 'palm' ? 'rgba(98,160,74,.9)' : 'rgba(56,122,58,.85)'
+      c.fillStyle = n.kind === 'birch' ? 'rgba(166,146,44,.85)' : n.kind === 'pine' ? 'rgba(66,84,62,.88)' : n.kind === 'palm' ? 'rgba(146,136,54,.92)' : 'rgba(86,98,38,.85)'
       c.beginPath()
       c.arc(x, y, 1.9, 0, 7)
       c.fill()
@@ -74,9 +74,9 @@ export class MapPainter {
     const img = f.createImageData(SEEN, SEEN)
     for (let i = 0; i < p.seen.length; i++) img.data[i * 4 + 3] = p.seen[i] ? 0 : 255
     for (let i = 0; i < p.seen.length; i++) {
-      img.data[i * 4] = 190
-      img.data[i * 4 + 1] = 214
-      img.data[i * 4 + 2] = 208
+      img.data[i * 4] = 226
+      img.data[i * 4 + 1] = 205
+      img.data[i * 4 + 2] = 166
     }
     f.putImageData(img, 0, 0)
     const c = this.whole.getContext('2d')!
@@ -84,7 +84,7 @@ export class MapPainter {
     for (const s of this.w.structs.values()) {
       const q = N / SIZE
       if (s.piece === 'floor') {
-        c.fillStyle = this.w.roofs.has(`${s.tx},${s.tz}`) ? '#b4552f' : '#c99a62'
+        c.fillStyle = this.w.roofs.has(`${s.tx},${s.tz}`) ? '#8e4a34' : '#c08a56'
         c.fillRect((s.tx * 2 + HALF) * q, (s.tz * 2 + HALF) * q, 2 * q, 2 * q)
       }
     }
@@ -97,13 +97,14 @@ export class MapPainter {
 
   private marks(p: Player) {
     const list: { x: number; z: number; color: string; name: string }[] = []
-    if (p.home) list.push({ x: p.home.x, z: p.home.z, color: '#1f8472', name: '잠자리' })
-    for (const q of this.w.piles.values()) if (q.kind === 'grave' && q.owner === p.id) list.push({ x: q.x, z: q.z, color: '#3f9be8', name: '두고 온 가방' })
+    if (p.home) list.push({ x: p.home.x, z: p.home.z, color: '#2f9a94', name: '잠자리' })
+    for (const a of this.w.animals) if (a.owner === p.id && a !== p.ride) list.push({ x: a.x, z: a.z, color: '#7a4a35', name: '길들인 큰뿔' })
+    for (const q of this.w.piles.values()) if (q.kind === 'grave' && q.owner === p.id) list.push({ x: q.x, z: q.z, color: '#4aa3f0', name: '두고 온 가방' })
     return list
   }
   legend(p: Player) {
     const seen = new Map(this.marks(p).map((m) => [m.name, m.color]))
-    return [['나', '#df4f31'], ...seen] as [string, string][]
+    return [['나', '#d4472c'], ...seen] as [string, string][]
   }
 
   private dot(c: CanvasRenderingContext2D, x: number, y: number, r: number, color: string) {
@@ -125,7 +126,7 @@ export class MapPainter {
     c.lineTo(0, s * 0.4)
     c.lineTo(-s * 0.72, s * 0.8)
     c.closePath()
-    c.fillStyle = '#df4f31'
+    c.fillStyle = '#d4472c'
     c.strokeStyle = '#fff'
     c.lineWidth = s * 0.3
     c.lineJoin = 'round'
@@ -157,7 +158,7 @@ export class MapPainter {
     const span = 74
     const k = s / span
     c.save()
-    c.fillStyle = '#bed6d0'
+    c.fillStyle = '#e2cda6'
     c.fillRect(0, 0, s, s)
     c.translate(s / 2, s / 2)
     c.rotate(yaw)
@@ -182,13 +183,13 @@ export class MapPainter {
     // The day runs along the rim: sunrise left, noon on top, sunset right.
     const R = s / 2 - 5 * r
     c.lineWidth = 6 * r
-    c.strokeStyle = 'rgba(12,48,52,.5)'
+    c.strokeStyle = 'rgba(48,28,40,.62)'
     c.beginPath()
     c.arc(s / 2, s / 2, R, 0, 7)
     c.stroke()
     const day = hour >= 5.2 && hour < 20
     const t = day ? (hour - 5.2) / 14.8 : ((hour - 20 + 24) % 24) / 9.2
     const a = Math.PI * (1 + t)
-    this.dot(c, s / 2 + Math.cos(a) * R, s / 2 + Math.sin(a) * R, 4.4 * r, day ? '#ffc645' : '#cfe2ff')
+    this.dot(c, s / 2 + Math.cos(a) * R, s / 2 + Math.sin(a) * R, 4.4 * r, day ? '#ffc04a' : '#dcd6ff')
   }
 }

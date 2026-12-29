@@ -16,7 +16,7 @@ export function joints(b: number): Record<BoneName, V3> {
   const sy = m(1.412, 1.476)
   const lx = m(0.092, 0.107)
   const J: Partial<Record<BoneName, V3>> = {
-    hips: [0, m(0.96, 0.98), 0], spine: [0, m(1.07, 1.1), 0], chest: [0, m(1.21, 1.26), 0], neck: [0, m(1.47, 1.545), -0.008], head: [0, m(1.535, 1.612), 0.004],
+    hips: [0, m(0.96, 0.98), 0], spine: [0, m(1.07, 1.1), 0], chest: [0, m(1.21, 1.26), 0], neck: [0, m(1.47, 1.545), -0.008], head: [0, m(1.523, 1.602), 0.004],
   }
   for (const [s, k] of [['L', 1], ['R', -1]] as const) {
     J[`arm${s}`] = [sx * k, sy, 0]
@@ -29,7 +29,7 @@ export function joints(b: number): Record<BoneName, V3> {
   return J as Record<BoneName, V3>
 }
 /** Middle of the head, and its size. */
-export const headAt = (b: number) => ({ y: lerp(1.664, 1.768, b), s: lerp(0.965, 1.03, b) })
+export const headAt = (b: number) => ({ y: lerp(1.65, 1.756, b), s: lerp(0.965, 1.03, b) })
 /** Where something held passes through the fist, from the wrist. */
 export const grip = (b: number): V3 => [lerp(0.017, 0.022, b), -lerp(0.078, 0.092, b), 0.004]
 
@@ -55,9 +55,19 @@ export interface Weights {
 }
 export function weightsOf(b: number): Weights {
   const J = joints(b)
+  const pit = armpit(b)
   return {
     torso: chain(['neck', 'chest', 'spine', 'hips'], [J.neck[1] + 0.005, J.chest[1] - 0.015, J.spine[1] - 0.03], 0.055),
-    arm: (s) => chain([`arm${s}`, `fore${s}`, `hand${s}`], [J.foreL[1], J.handL[1] + 0.008], 0.045),
+    arm: (s) => {
+      const low = chain([`arm${s}`, `fore${s}`, `hand${s}`], [J.foreL[1], J.handL[1] + 0.008], 0.045)
+      const from = I[`arm${s}`]
+      return (x, y, z) => {
+        if (y < pit.y - 0.03) return low(x, y, z)
+        // Over the shoulder the skin belongs to the trunk more and more.
+        const turn = Math.atan2(y - pit.y, Math.max(1e-4, Math.abs(x) - pit.x))
+        return [from, I.chest, smoothstep(0.1, 1.45, turn)]
+      }
+    },
     leg: (s) => chain(['hips', `leg${s}`, `shin${s}`, `foot${s}`], [J.legL[1] - 0.02, J.shinL[1], 0.105], 0.05),
   }
 }
@@ -88,23 +98,26 @@ export class Figure {
 // Outline of the body, from the top down: height, half width, front, back, how deep the middle lies in front and behind.
 type TRow = [number, number, number, number, number, number]
 const SLIM: TRow[] = [
-  [1.605, 0.048, 0.046, 0.056, 1, 1], [1.525, 0.05, 0.049, 0.06, 1, 1], [1.485, 0.062, 0.056, 0.07, 1, 1], [1.452, 0.106, 0.07, 0.088, 1, 0.97], [1.405, 0.158, 0.098, 0.104, 1, 0.92],
-  [1.345, 0.171, 0.13, 0.108, 0.98, 0.9], [1.285, 0.163, 0.133, 0.102, 0.98, 0.9], [1.255, 0.157, 0.12, 0.1, 0.98, 0.9], [1.2, 0.145, 0.106, 0.094, 0.97, 0.9], [1.13, 0.129, 0.094, 0.088, 0.96, 0.9],
+  [1.595, 0.051, 0.048, 0.058, 1, 1], [1.52, 0.053, 0.05, 0.061, 1, 1], [1.487, 0.066, 0.056, 0.072, 1, 1], [1.462, 0.092, 0.066, 0.084, 1, 0.98], [1.438, 0.124, 0.08, 0.094, 1, 0.95], [1.4, 0.156, 0.1, 0.104, 1, 0.92],
+  [1.345, 0.169, 0.13, 0.108, 0.98, 0.9], [1.285, 0.163, 0.133, 0.102, 0.98, 0.9], [1.255, 0.157, 0.12, 0.1, 0.98, 0.9], [1.2, 0.145, 0.106, 0.094, 0.97, 0.9], [1.13, 0.129, 0.094, 0.088, 0.96, 0.9],
   [1.06, 0.133, 0.092, 0.092, 0.97, 0.92], [0.99, 0.166, 0.106, 0.12, 0.99, 0.94], [0.93, 0.158, 0.1, 0.124, 1, 0.92], [0.872, 0.094, 0.072, 0.082, 1, 1],
 ]
 const BROAD: TRow[] = [
-  [1.685, 0.07, 0.061, 0.074, 1, 1], [1.602, 0.073, 0.066, 0.08, 1, 1], [1.562, 0.098, 0.074, 0.094, 1, 1], [1.527, 0.166, 0.098, 0.122, 1, 0.95], [1.475, 0.224, 0.138, 0.14, 0.97, 0.9],
-  [1.41, 0.238, 0.168, 0.146, 0.93, 0.88], [1.342, 0.224, 0.166, 0.136, 0.93, 0.88], [1.314, 0.216, 0.142, 0.131, 0.95, 0.88], [1.25, 0.198, 0.133, 0.118, 0.94, 0.88], [1.17, 0.175, 0.12, 0.109, 0.94, 0.88],
+  [1.68, 0.07, 0.061, 0.074, 1, 1], [1.6, 0.073, 0.066, 0.08, 1, 1], [1.572, 0.095, 0.074, 0.094, 1, 1], [1.548, 0.138, 0.086, 0.114, 1, 0.97], [1.522, 0.18, 0.106, 0.128, 1, 0.94], [1.472, 0.222, 0.14, 0.14, 0.97, 0.9],
+  [1.41, 0.234, 0.168, 0.146, 0.93, 0.88], [1.342, 0.224, 0.166, 0.136, 0.93, 0.88], [1.314, 0.216, 0.142, 0.131, 0.95, 0.88], [1.25, 0.198, 0.133, 0.118, 0.94, 0.88], [1.17, 0.175, 0.12, 0.109, 0.94, 0.88],
   [1.085, 0.167, 0.112, 0.108, 0.95, 0.9], [1.01, 0.178, 0.118, 0.13, 0.98, 0.93], [0.945, 0.17, 0.112, 0.136, 1, 0.9], [0.885, 0.105, 0.08, 0.092, 1, 1],
 ]
-/** Height, half width, half depth, and how far the middle is pushed out and forward. */
+/**
+ * Height, half width, half depth, and how far the middle is pushed out and forward.
+ * The first four rows of an arm go round the shoulder: they turn about the armpit until the last one stands upright in the trunk.
+ */
 type LRow = [number, number, number, number, number]
 const ARM_S: LRow[] = [
-  [1.458, 0.02, 0.028, -0.018, 0], [1.442, 0.042, 0.05, -0.004, 0], [1.4, 0.054, 0.061, 0.004, 0], [1.345, 0.05, 0.057, 0.004, 0], [1.29, 0.042, 0.051, 0, 0.002], [1.225, 0.04, 0.05, 0, 0.004],
+  [1.42, 0.049, 0.05, 0, -0.004], [1.39, 0.0515, 0.058, 0, -0.002], [1.36, 0.0535, 0.061, 0, 0], [1.33, 0.051, 0.058, 0.004, 0], [1.285, 0.0425, 0.052, 0, 0.002], [1.225, 0.04, 0.05, 0, 0.004],
   [1.165, 0.035, 0.042, 0, 0], [1.125, 0.035, 0.04, 0, -0.004], [1.075, 0.04, 0.043, 0.003, 0], [1.02, 0.038, 0.041, 0.002, 0], [0.945, 0.029, 0.032, 0, 0], [0.882, 0.024, 0.029, 0, 0],
 ]
 const ARM_B: LRow[] = [
-  [1.538, 0.034, 0.046, -0.028, 0], [1.518, 0.066, 0.08, -0.008, 0], [1.462, 0.086, 0.098, 0.01, 0], [1.395, 0.082, 0.093, 0.009, 0], [1.335, 0.067, 0.084, 0, 0.002], [1.265, 0.063, 0.085, 0, 0.005],
+  [1.53, 0.0655, 0.078, 0, -0.006], [1.487, 0.071, 0.092, 0, -0.003], [1.443, 0.081, 0.099, 0, 0], [1.4, 0.083, 0.095, 0.009, 0], [1.335, 0.067, 0.085, 0, 0.002], [1.265, 0.063, 0.085, 0, 0.005],
   [1.205, 0.053, 0.066, 0, 0], [1.165, 0.053, 0.06, 0, -0.005], [1.108, 0.066, 0.069, 0.006, 0], [1.048, 0.063, 0.066, 0.004, 0], [0.97, 0.046, 0.049, 0, 0], [0.908, 0.037, 0.043, 0, 0],
 ]
 const LEG_S: LRow[] = [
@@ -116,6 +129,12 @@ const LEG_B: LRow[] = [
   [0.498, 0.067, 0.074, 0, 0.009], [0.44, 0.061, 0.067, 0, 0], [0.36, 0.07, 0.081, 0.003, -0.012], [0.265, 0.061, 0.07, 0.002, -0.012], [0.17, 0.045, 0.052, 0, -0.007], [0.085, 0.044, 0.051, 0, -0.004],
 ]
 export const blend = <T extends number[]>(a: T[], c: T[], b: number): T[] => a.map((r, i) => r.map((v, k) => lerp(v, c[i][k], b)) as T)
+const PIT = 3
+/** Where the arm meets the side of the chest. */
+export function armpit(b: number) {
+  const m = (i: number) => lerp(ARM_S[PIT][i], ARM_B[PIT][i], b)
+  return { x: joints(b).armL[0] + m(3) - m(1), y: m(0), top: lerp(ARM_S[0][0], ARM_B[0][0], b) }
+}
 function rowAt<T extends number[]>(t: T[], y: number): T {
   let i = 0
   while (i < t.length - 2 && t[i + 1][0] > y) i++
@@ -136,12 +155,14 @@ export class Shape {
   readonly armT: LRow[]
   readonly legT: LRow[]
   readonly J: Record<BoneName, V3>
+  private readonly pit: { x: number; y: number; top: number }
   constructor(b: number) {
     this.b = b
     this.torso = blend(SLIM, BROAD, b)
     this.armT = blend(ARM_S, ARM_B, b)
     this.legT = blend(LEG_S, LEG_B, b)
     this.J = joints(b)
+    this.pit = armpit(b)
   }
   /** Twelve corners around the trunk, starting in front and going to the left hand. */
   around(y: number, grow = 0, soft = 0): V3[] {
@@ -181,7 +202,16 @@ export class Shape {
     return ([[0, Z], [X * q, Z * q], [X, 0], [X * q, -Z * q], [0, -Z], [-X * q, -Z * q], [-X, 0], [-X * q, Z * q]] as [number, number][]).map(([a, c]) => [(x + ox + a) * k, y, oz + c])
   }
   arm(s: Side, y: number, grow = 0) {
-    return this.limb(this.armT, s, this.J.armL[0], y, grow)
+    return y > this.pit.y ? this.limb(this.armT, s, 0, y, grow).map((p) => this.over(s, y, p)) : this.limb(this.armT, s, this.J.armL[0], y, grow)
+  }
+  /** Above the armpit the arm bends over into the trunk: `p` is measured across a ring, and turned to where that ring stands. */
+  private over(s: Side, y: number, p: V3): V3 {
+    const k = s === 'L' ? 1 : -1
+    const [, rx, , ox] = rowAt(this.armT, y)
+    const { x, y: low, top } = this.pit
+    const turn = clamp((y - low) / (top - low)) * Math.PI * 0.5
+    const u = p[0] * k - ox + rx
+    return [(x + u * Math.cos(turn)) * k, low + u * Math.sin(turn), p[2]]
   }
   leg(s: Side, y: number, grow = 0) {
     return this.limb(this.legT, s, this.J.legL[0], y, grow)
@@ -202,7 +232,7 @@ export class Shape {
     return [(x + ox + Math.sin(a) * (rx + out)) * k, y, oz + Math.cos(a) * (rz + out)]
   }
   armAt(s: Side, a: number, y: number, out = 0): V3 {
-    return this.limbAt(this.armT, s, this.J.armL[0], a, y, out)
+    return y > this.pit.y ? this.over(s, y, this.limbAt(this.armT, s, 0, a, y, out)) : this.limbAt(this.armT, s, this.J.armL[0], a, y, out)
   }
   legAt(s: Side, a: number, y: number, out = 0): V3 {
     return this.limbAt(this.legT, s, this.J.legL[0], a, y, out)
