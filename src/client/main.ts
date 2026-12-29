@@ -18,7 +18,7 @@ import { buildHit, groundHit, structHit, targetHit, type Found } from './pick.ts
 import { Pins } from './pins.ts'
 import { Sound } from './sound.ts'
 import { Stage, type Quality } from './stage.ts'
-import { dropSave, readSave, readSettings, writeSave, writeSettings } from './store.ts'
+import { claim, dropSave, holds, leaveNext, movedOn, readSave, readSettings, takeNext, writeSave, writeSettings, type Next } from './store.ts'
 import { markFloors, U } from './style.ts'
 import { showTitle } from './title.ts'
 import { UI, h, type Host, type Settings } from './ui.ts'
@@ -83,11 +83,17 @@ class Game {
   private slow = { t: 0, n: 0, wait: 4 }
   private saveOk = true
   private lastSkillLog = 0
-  private restarting = false
+  /** On the way to a new page: nothing more is kept from here. */
+  private leaving = false
+  /** The island went on in another window. */
+  private taken = false
+  private readonly from: Next
 
-  constructor(w: World, settings: Settings) {
+  constructor(w: World, settings: Settings, from: Next) {
     this.w = w
     this.settings = settings
+    this.from = from
+    this.look = from.look ?? this.look
     this.stage = new Stage(canvas, settings.quality)
     this.me = w.players[0] ?? null
   }
@@ -125,8 +131,36 @@ class Game {
     await progress(1)
     document.getElementById('boot')!.classList.add('off')
     setTimeout(() => document.getElementById('boot')?.remove(), 1000)
-    this.title()
+    const f = this.from
+    if (f.anew) this.begin(this.w.addPlayer('me', f.name ?? '', { ...this.look }), true)
+    else if (f.on && this.me) this.goOn(this.me)
+    else this.title()
     requestAnimationFrame((t) => this.loop(t))
+  }
+
+  /** Back in the game without the title, seen from where it was seen before. */
+  private goOn(p: Player) {
+    const { yaw, dist } = this.from
+    const newer = yaw !== undefined && dist !== undefined
+    this.begin(p, false, newer ? ['새로워진 섬', '하던 곳에서 이어집니다'] : undefined)
+    if (!newer) return
+    this.stage.yawTo = yaw
+    this.stage.distTo = dist
+    this.zoomIn = 0
+    this.snap = true
+  }
+
+  /** What a newer version of this page needs to go on from here. */
+  hand(): Next {
+    this.save()
+    const name = document.querySelector<HTMLInputElement>('#title input')?.value
+    return { on: this.playing && !this.taken, look: this.look, name, yaw: this.stage.yawTo, dist: this.stage.distTo, island: this.playing && !this.saveOk ? this.w.save() : undefined }
+  }
+
+  private leave(n: Next) {
+    this.leaving = true
+    leaveNext(n)
+    location.reload()
   }
 
   private makeMan(look: Look) {
@@ -147,6 +181,7 @@ class Game {
     showTitle({
       saved: p ? { name: p.name, title: titleOf(p.skills), day: this.w.day + 1 } : null,
       look: this.look,
+      name: this.from.name,
       onLook: (l) => {
         this.look = l
         this.fresh = true
@@ -157,26 +192,20 @@ class Game {
         if (this.me) {
           // A new person on a new island.
           dropSave()
-          this.restarting = true
-          try {
-            sessionStorage.setItem('gameandgame.new', JSON.stringify({ name, look: this.look }))
-          } catch {
-            // Without storage there was no old island either.
-          }
-          location.reload()
-          return
+          return this.leave({ anew: true, name, look: this.look })
         }
         this.begin(this.w.addPlayer('me', name, { ...this.look }), true)
       },
       onContinue: () => {
         this.sound.start()
+        if (movedOn()) return this.leave({ on: true })
         this.begin(this.me!, false)
       },
     })
   }
   private fresh = false
 
-  begin(p: Player, fresh: boolean) {
+  begin(p: Player, fresh: boolean, news: [string, string] = [`${this.w.day + 1}일째`, '섬으로 돌아왔습니다']) {
     this.me = p
     if (this.fresh || fresh) this.makeMan(p.look)
     this.playing = true
@@ -189,9 +218,8 @@ class Game {
       w: this.w, me: p, icons: this.icons, sound: this.sound, settings: this.settings,
       applySettings: () => this.applySettings(),
       restart: () => {
-        this.restarting = true
         dropSave()
-        location.reload()
+        this.leave({})
       },
       goto: (x, z) => this.jump(x, z),
       yaw: () => this.stage.yaw,
@@ -214,9 +242,10 @@ class Game {
       this.w.events = []
       this.sound.wake()
       setTimeout(() => this.ui?.news('낯선 해변', '파도 소리에 눈을 떴습니다'), 2600)
-    } else this.ui.news(`${this.w.day + 1}일째`, '섬으로 돌아왔습니다')
+    } else this.ui.news(...news)
     this.applySettings()
     this.nodes.dirty = true
+    claim()
     this.save()
   }
   private words: { text: string; until: number } | null = null
@@ -245,10 +274,21 @@ class Game {
   private quality: Quality = 'mid'
 
   private save() {
-    if (!this.playing || this.restarting) return
+    if (!this.playing || this.leaving || this.gone()) return
     const ok = writeSave(this.w)
     if (!ok && this.saveOk) this.ui?.hint('이 브라우저에는 저장할 수 없습니다. 창을 닫으면 섬이 사라집니다.', 6)
     this.saveOk = ok
+  }
+
+  /** Stops here if this island is being played in another window. */
+  private gone(): boolean {
+    if (this.taken || !this.playing || holds()) return this.taken
+    this.taken = true
+    this.sound.suspend(true)
+    document.getElementById('app')!.append(h('div', { id: 'taken' },
+      h('b', null, '다른 창에서 이 섬을 이어 가고 있습니다'),
+      h('button', { class: 'go', onclick: () => this.leave({ on: true }) }, '이 창에서 이어 가기')))
+    return true
   }
 
   // --------------------------------------------------------------------- hands
@@ -285,9 +325,10 @@ class Game {
     })
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.save()
-      this.sound.suspend(document.hidden)
       this.last = 0
+      this.sound.suspend(document.hidden || this.gone())
     })
+    addEventListener('storage', () => this.gone())
     addEventListener('pagehide', () => this.save())
   }
 
@@ -450,7 +491,7 @@ class Game {
 
   private key(e: KeyboardEvent) {
     const ui = this.ui
-    if (!this.playing || !ui || !this.me) return
+    if (!this.playing || this.taken || !ui || !this.me) return
     if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return
     if (e.ctrlKey || e.metaKey || e.altKey) return
     const code = e.code
@@ -787,7 +828,7 @@ class Game {
 
   private loop(t: number) {
     requestAnimationFrame((q) => this.loop(q))
-    if (document.hidden) return
+    if (document.hidden || this.taken) return
     this.frame(t, false)
   }
   private frame(t: number, first: boolean) {
@@ -937,9 +978,9 @@ class Game {
   }
 }
 
-async function start() {
+async function start(from: Next) {
   await progress(0.04)
-  const saved = readSave()
+  const saved = from.anew ? null : from.island ?? readSave()
   let settings: Settings = { volume: 0.8, music: 0.7, quality: coarse ? 'low' : 'mid', auto: true, names: true }
   settings = { ...settings, ...readSettings() }
   let w: World
@@ -949,23 +990,24 @@ async function start() {
     // An island saved by an older version that can no longer be read.
     w = new World(7)
   }
-  const g = new Game(w, settings)
+  const g = new Game(w, settings, from)
+  hot?.snapshot?.(() => g.hand())
   await g.build()
-  // Someone who chose to start over is already on their way.
-  try {
-    const next = sessionStorage.getItem('gameandgame.new')
-    if (next) {
-      sessionStorage.removeItem('gameandgame.new')
-      const { name, look } = JSON.parse(next) as { name: string; look: Look }
-      document.getElementById('title')?.remove()
-      g.begin(g.w.addPlayer('me', name, look), true)
-    }
-  } catch {
-    // The title screen is there anyway.
-  }
   Object.assign(window, { game: g, ready: true })
 }
-start().catch((e: unknown) => {
-  console.error(e)
-  bootText.textContent = '이 기기에서는 3D 화면을 열 수 없습니다. 브라우저의 하드웨어 가속을 켜고 다시 열어 주세요.'
-})
+
+/** Where this page is shown, a newer version can take over from the open one without losing the player's place. */
+const hot = (window as { claude?: { hot?: { ready?(f: (d?: Next | null) => void): void; snapshot?(f: () => Next): void } } }).claude?.hot
+let started = false
+function boot(d?: Next | null) {
+  if (started) return
+  started = true
+  start({ ...d, ...takeNext() }).catch((e: unknown) => {
+    console.error(e)
+    bootText.textContent = '이 기기에서는 3D 화면을 열 수 없습니다. 브라우저의 하드웨어 가속을 켜고 다시 열어 주세요.'
+  })
+}
+if (hot?.ready) {
+  hot.ready(boot)
+  setTimeout(boot, 2500)
+} else boot()

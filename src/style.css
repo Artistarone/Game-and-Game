@@ -18,7 +18,7 @@
 }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; overflow: hidden; background: #10343a; }
-body { font: 400 14px/1.5 var(--sans); color: var(--ink); -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; overscroll-behavior: none; }
+body { font: 400 14px/1.5 var(--sans); color: var(--ink); -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; overscroll-behavior: none; word-break: keep-all; overflow-wrap: break-word; }
 button, input { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; }
 button:disabled { cursor: default; }
@@ -33,7 +33,9 @@ canvas:focus-visible { outline: none; }
 
 /* Loading */
 #boot { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; text-align: center; color: #eef7f3; background: radial-gradient(120% 90% at 50% 110%, #2f8f92 0%, #17555e 45%, #0e323b 100%); transition: opacity 0.9s; z-index: 20; }
+#boot > * { transition: opacity 0.18s; }
 #boot.off { opacity: 0; pointer-events: none; }
+#boot.off > * { opacity: 0; }
 .mark { font: 700 clamp(40px, 9vw, 84px)/1 var(--serif); letter-spacing: -0.03em; }
 .mark i { font-style: normal; color: #ff8a6b; padding: 0 0.03em; }
 #boot .bar { width: 220px; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
@@ -245,6 +247,8 @@ details > div { display: grid; gap: 12px; }
 #veil.on { opacity: 1; }
 #veil.sleep { background: #071322; }
 #veil b { font: 700 32px/1.3 var(--serif); }
+#taken { position: absolute; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 18px; padding: 20px; text-align: center; color: #fff; background: rgba(6, 26, 34, 0.86); }
+#taken b { font: 700 26px/1.4 var(--serif); text-wrap: balance; }
 #flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; box-shadow: inset 0 0 130px 30px rgba(214, 50, 26, 0.72); }
 #say { position: absolute; left: 50%; bottom: 128px; transform: translateX(-50%); width: min(420px, 90vw); z-index: 9; }
 #say input { width: 100%; padding: 11px 16px; border-radius: 12px; border: 0; background: var(--glass); box-shadow: var(--shadow); user-select: text; -webkit-user-select: text; }

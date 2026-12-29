@@ -145,6 +145,8 @@ export class World implements Ground {
   edges = new Map<string, Struct>()
   roofs = new Map<string, Struct>()
   readonly baseCount: number
+  /** Differs as soon as the island is strewn differently, since kept numbers then mean other trees. */
+  private readonly lay: number
   private readonly gone = new Set<number>()
   private readonly nodeCells = new Map<number, Node[]>()
   private readonly solid = new Uint8Array(SIZE * SIZE)
@@ -163,6 +165,9 @@ export class World implements Ground {
     for (const n of populate(this.terrain)) this.addNode(n)
     for (const s of this.stones) this.blockDisc(s.x, s.z, s.r, 1)
     this.baseCount = this.nodes.size
+    let lay = this.baseCount
+    for (const n of this.nodes.values()) lay = (Math.imul(lay, 31) + n.kind.length + Math.round(n.x * 8) * 7 + Math.round(n.z * 8) * 13) | 0
+    this.lay = lay
     populateAnimals(this)
     this.keeper = makeKeeper()
     this.oldHut()
@@ -1369,7 +1374,7 @@ export class World implements Ground {
       else if (n.gone || n.bare) changed.push([id, n.gone ? n.back : 0, n.bare])
     }
     return {
-      v: 1, seed: this.terrain.seed, days: this.days, nextId: this.nextId, changed, lost,
+      v: 1, seed: this.terrain.seed, lay: this.lay, days: this.days, nextId: this.nextId, changed, lost,
       extra: [...this.nodes.values()].filter((n) => n.id > this.baseCount),
       structs: [...this.structs.values()].map((s) => ({ ...s, born: -99 })), piles: [...this.piles.values()],
       animals: this.animals.map((a) => ({ ...a, foe: null, prey: null, st: 'idle' as const, t: 1 })),
@@ -1377,34 +1382,42 @@ export class World implements Ground {
       players: this.players.map((p) => ({ ...p, act: { k: 'idle' }, goal: null, path: null, input: { x: 0, z: 0 }, dead: 0, hp: p.dead ? 70 : p.hp, hurtAt: -99, seen: [...p.seen].join('') })),
     }
   }
+  /** Things this version of the game no longer has are left behind, so that a kept island always opens. */
   static load(d: ReturnType<World['save']>): World {
     const w = new World(d.seed)
+    const known = <T extends { id: ItemId; make?: Stack['make'] }>(q: T | null): q is T => !!q && q.id in ITEMS && (q.make?.parts ?? []).every((m) => m in ITEMS)
+    const bag = (b: Bag, size = b.length): Bag => Array.from({ length: size }, (_, i) => (known(b[i] ?? null) ? b[i] : null))
     for (const s of [...w.structs.values()]) w.remove(s, null)
     w.days = d.days
-    for (const id of d.lost) {
-      const n = w.nodes.get(id)
-      if (n) w.dropNode(n)
-    }
-    for (const [id, back, bare] of d.changed) {
-      const n = w.nodes.get(id)
-      if (!n) continue
-      n.bare = bare
-      if (back) {
-        w.block(n, -1)
-        n.gone = true
-        n.back = back
-        w.gone.add(id)
+    if (d.lay === w.lay) {
+      for (const id of d.lost) {
+        const n = w.nodes.get(id)
+        if (n) w.dropNode(n)
+      }
+      for (const [id, back, bare] of d.changed) {
+        const n = w.nodes.get(id)
+        if (!n) continue
+        n.bare = bare
+        if (back) {
+          w.block(n, -1)
+          n.gone = true
+          n.back = back
+          w.gone.add(id)
+        }
       }
     }
-    for (const n of d.extra) w.addNode({ ...n })
-    for (const s of d.structs) w.addStruct({ ...s })
-    for (const p of d.piles) w.piles.set(p.id, p)
-    w.animals = d.animals.map((a) => ({ ...a }))
+    for (const n of d.extra) if (n.kind in NODES) w.addNode({ ...n })
+    for (const s of d.structs) if (s.piece in PIECES && s.mat in ITEMS) w.addStruct({ ...s, paid: s.paid.filter(known), ...(s.box ? { box: bag(s.box) } : {}) })
+    for (const p of d.piles) w.piles.set(p.id, { ...p, items: p.items.filter(known) })
+    w.animals = d.animals.filter((a) => a.sp in SPECIES).map((a) => ({ ...a }))
     Object.assign(w.keeper, d.keeper)
     w.nextId = d.nextId
-    for (const p of d.players) {
+    for (const p of d.players as unknown as Player[]) {
       const seen = Uint8Array.from(p.seen as unknown as string, (c) => Number(c))
-      w.players.push({ ...(p as unknown as Player), seen })
+      const gear = { ...p.gear }
+      for (const k of Object.keys(gear) as GearSlot[]) if (!known(gear[k])) gear[k] = null
+      const skills = Object.fromEntries(SKILL_IDS.map((k) => [k, p.skills[k] ?? 0])) as Player['skills']
+      w.players.push({ ...p, skills, gear, bag: bag(p.bag, Math.max(p.bag.length, BAG_SLOTS)), seen })
     }
     w.events = []
     w.tideWas = w.tide()

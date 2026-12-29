@@ -186,3 +186,30 @@ test('saving and loading gives back the same world', () => {
   assert.equal(tileOf(-0.5), -1)
   assert.ok(Object.keys(NODES).length > 10)
 })
+
+test('an island kept by another version of the game still opens', () => {
+  const { w, p } = start()
+  calm(w)
+  p.bag[0] = { id: 'pine', n: 30 }
+  p.bag[1] = { id: 'stone', n: 2 }
+  const tree = near(w, p, 'oak', 60)
+  w.dropNode(tree)
+  const d = JSON.parse(JSON.stringify(w.save()))
+  d.lay++
+  const me = d.players[0]
+  me.bag[1] = { id: 'moonstone', n: 4 }
+  me.bag[2] = { id: 'axe', n: 1, make: { parts: ['moonstone', 'branch'], q: 1, by: '' } }
+  me.bag.length = 8
+  me.gear.head = { id: 'crown', n: 1 }
+  delete me.skills.cook
+  d.structs.push({ id: 200001, piece: 'fountain', mat: 'stone', x: 1, y: 0, z: 1, r: 0, tx: 0, tz: 0, paid: [], born: 0 })
+  d.animals.push({ ...d.animals[0], id: 200002, sp: 'unicorn' })
+  d.piles.push({ id: 200003, kind: 'pile', x: p.x, z: p.z, items: [{ id: 'moonstone', n: 1 }, { id: 'stone', n: 1 }], owner: '', until: 99 })
+  const v = World.load(d)
+  const q = v.players[0]
+  assert.deepEqual([q.bag.length, q.bag[0], q.bag[1], q.bag[2], q.gear.head, q.skills.cook], [w.players[0].bag.length, { id: 'pine', n: 30 }, null, null, null, 0])
+  assert.ok(v.nodes.has(tree.id), 'numbers from another lay of the land are not used')
+  assert.ok(!v.structs.has(200001) && !v.animals.some((a) => (a.sp as string) === 'unicorn'))
+  assert.deepEqual(v.piles.get(200003)!.items, [{ id: 'stone', n: 1 }])
+  run(v, 5)
+})

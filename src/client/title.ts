@@ -7,6 +7,7 @@ import { h } from './ui.ts'
 export interface TitleHost {
   saved: { name: string; title: string; day: number } | null
   look: Look
+  name?: string
   onLook: (l: Look) => void
   onStart: (name: string) => void
   onContinue: () => void
@@ -39,7 +40,7 @@ export function showTitle(host: TitleHost): () => void {
       return
     }
     const l = host.look
-    const name = h('input', { maxLength: 10, placeholder: '이름', 'aria-label': '이름', value: box.querySelector('input')?.value ?? '', autocomplete: 'off', spellcheck: false })
+    const name = h('input', { maxLength: 10, placeholder: '이름', 'aria-label': '이름', value: box.querySelector('input')?.value ?? host.name ?? '', autocomplete: 'off', spellcheck: false })
     const set = (k: keyof Look, v: number) => {
       l[k] = v
       host.onLook(l)
