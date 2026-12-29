@@ -32,7 +32,8 @@ export type Nod = [peer: string, state: 1 | 2 | 3 | 4, done: number, hop: number
 export type Piece = [peer: string, i: number, n: number, ...text: string[]]
 
 export interface HostCard {
-  g?: 'host'
+  /** The one whose window it goes on in, or who has just closed it. */
+  g?: 'host' | 'bye'
   v?: string
   /** Seconds the world has been running, and its days. */
   t?: [number, number]
@@ -65,9 +66,12 @@ export interface GuestCard {
   o?: ['s' | 'b', number] | ['p', string] | 0
 }
 export interface LobbyCard {
-  g?: 'open'
+  /** An island is open here, somebody is on the way to the one for all, or wants to go on here with what they have open elsewhere. */
+  g?: 'open' | 'way' | 'heir'
   v?: string
-  /** Which world, whose, how many people play in it, and which day it is there. */
+  /** By what the one who looks after the island for all is known. */
+  s?: string
+  /** Which world, whose, how many people play in it, and which day it is there. On the way: whether they may wake it. */
   i?: string
   n?: string
   c?: number
@@ -268,14 +272,14 @@ export function tellBoat(b: Boat, f: Fields) {
 
 // ------------------------------------------------------------- what stands and lies about
 
-export const struct = (s: Struct): Fields => ({ p: s.piece, m: s.mat, x: s.x, y: round(s.y, 1000), z: s.z, r: s.r, i: s.tx, j: s.tz, ...(s.own ? { w: s.own } : {}), ...(s.crop ? { c: [s.crop.id, round(s.crop.from, 10000), round(s.crop.ripe, 10000)] } : {}), ...(s.text ? { t: s.text } : {}), ...(s.box ? { b: s.box.length } : {}) })
+export const struct = (s: Struct): Fields => ({ p: s.piece, m: s.mat, x: s.x, y: round(s.y, 1000), z: s.z, r: s.r, i: s.tx, j: s.tz, ...(s.own ? { w: s.own } : {}), ...(s.crop ? { c: [s.crop.id, round(s.crop.from, 10000), round(s.crop.ripe, 10000)] } : {}), ...(s.text ? { t: s.text } : {}), ...(s.box ? { b: s.box.length } : {}), ...(s.by ? { B: s.by } : {}), ...(s.lock ? { L: [s.lock.by, flat(s.lock.with)] } : {}) })
 export function newStruct(id: number, v: unknown, had: Struct | undefined, now: number): Struct | null {
   const f = (v ?? {}) as Record<string, unknown>
   if (typeof f.p !== 'string' || !Object.hasOwn(PIECES, f.p) || !known(f.m)) return null
   const c = Array.isArray(f.c) && known(f.c[0]) ? { id: f.c[0], from: num(f.c[1]), ripe: num(f.c[2]) } : undefined
   return {
     id, piece: f.p as Struct['piece'], mat: f.m, x: num(f.x), y: num(f.y), z: num(f.z), r: num(f.r), tx: num(f.i), tz: num(f.j), paid: [], born: had?.born ?? now,
-    ...(typeof f.w === 'string' ? { own: f.w } : {}), ...(c ? { crop: c } : {}), ...(typeof f.t === 'string' ? { text: word(f.t, 400) } : {}), ...(f.b ? { box: had?.box ?? (Array(Math.min(64, num(f.b))).fill(null) as Bag) } : {}),
+    ...(typeof f.w === 'string' ? { own: f.w } : {}), ...(typeof f.B === 'string' ? { by: word(f.B, 48) } : {}), ...(Array.isArray(f.L) && typeof f.L[0] === 'string' ? { lock: { by: word(f.L[0], 48), with: stack(f.L[1]) ?? { id: 'lock', n: 1 } } } : {}), ...(c ? { crop: c } : {}), ...(typeof f.t === 'string' ? { text: word(f.t, 400) } : {}), ...(f.b ? { box: had?.box ?? (Array(Math.min(64, num(f.b))).fill(null) as Bag) } : {}),
   }
 }
 export const isNodeKind = (k: unknown) => typeof k === 'string' && Object.hasOwn(NODES, k)

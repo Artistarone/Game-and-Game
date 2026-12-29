@@ -133,6 +133,8 @@ export const ITEMS = {
   dyeJade: { name: '비취 염료', kind: 'use', color: 0x2fa58c, dye: 0x2fa58c, desc: '바다가 가져다준 빛깔. 섬에서는 구할 수 없습니다.' },
   firepot: { name: '불항아리', kind: 'use', color: 0xe8743a, desc: '보는 쪽으로 던집니다. 터진 자리는 물 위에서도 탑니다. 배에서는 멀리 쏘아 보냅니다.' },
   chart: { name: '보물 지도', kind: 'use', color: 0xe8cf9a, desc: '누군가 표시를 해 두었습니다. 펼치면 그 자리가 지도에 새겨집니다.' },
+  lock: { name: '자물쇠', kind: 'use', color: 0x8f8ba4, desc: '상자를 열고 채웁니다. 단단한 쇠일수록 오래 버팁니다.' },
+  wire: { name: '곁쇠', kind: 'use', color: 0x9fa5a3, desc: '남의 자물쇠를 따는 가는 쇠. 서두르면 부러집니다.' },
   bandage: { name: '풀 붕대', kind: 'use', color: 0xdfe3b8, heal: 40, desc: '감고 있으면 상처가 서서히 아뭅니다.' },
   axe: { name: '도끼', kind: 'gear', color: 0x9fa5a3, slot: 'hand', desc: '나무를 벱니다.' },
   pick: { name: '곡괭이', kind: 'gear', color: 0x9fa5a3, slot: 'hand', desc: '바위를 캡니다.' },
@@ -209,6 +211,8 @@ export const RECIPES: Recipe[] = [
   { id: 'torch', out: 'torch', group: '도구', skill: 'craft', time: 1, slots: [{ label: '자루', tag: 'handle', n: 1 }, { label: '심지', tag: 'bind', n: 3 }] },
   { id: 'rod', out: 'rod', group: '도구', skill: 'craft', time: 1.6, slots: [{ label: '대', tag: 'handle', n: 2 }, { label: '줄', tag: 'bind', n: 5 }] },
   { id: 'firepot', out: 'firepot', n: 3, group: '도구', skill: 'craft', time: 1.6, slots: [{ label: '유황', id: 'sulfur', n: 2 }, { label: '심지', tag: 'bind', n: 2 }, { label: '그릇', tag: 'head', n: 1 }] },
+  { id: 'lock', out: 'lock', group: '도구', skill: 'craft', station: 'bench', time: 2, slots: [{ label: '몸통', tag: 'metal', n: 2 }, { label: '걸쇠', tag: 'metal', n: 1 }] },
+  { id: 'wire', out: 'wire', n: 3, group: '도구', skill: 'craft', time: 1.4, slots: [{ label: '가는 쇠', tag: 'metal', n: 1 }] },
   { id: 'bandage', out: 'bandage', group: '도구', skill: 'craft', time: 1, slots: [{ label: '천', tag: 'bind', n: 4 }] },
   { id: 'grass', out: 'grass', group: '옷', skill: 'craft', time: 1.8, slots: [{ label: '엮을 풀', tag: 'bind', n: 8 }] },
   { id: 'hat', out: 'hat', group: '옷', skill: 'craft', time: 1.6, slots: [{ label: '엮을 풀', tag: 'bind', n: 6 }] },
@@ -249,7 +253,7 @@ export function nameOf(s: Pick<Stack, 'id' | 'make'>): string {
     return a === b ? `${a} 꼬치` : `${a} ${b} 꼬치`
   }
   if (s.id === 'stew') return `${[...new Set(p.map((q) => item(q).adj))].slice(0, 2).join(' ')} 스튜`
-  const adj = ['axe', 'pick', 'spear', 'sword', 'twin', 'hammer', 'bow', 'staff', 'leather', 'fur', 'plate', 'helm', 'hood', 'cape', 'pack'].includes(s.id) ? item(p[0]).adj + ' ' : ''
+  const adj = ['axe', 'pick', 'spear', 'sword', 'twin', 'hammer', 'bow', 'staff', 'leather', 'fur', 'plate', 'helm', 'hood', 'cape', 'pack', 'lock'].includes(s.id) ? item(p[0]).adj + ' ' : ''
   const q = QUALITY[s.make.q]
   return `${q ? q + ' ' : ''}${adj}${base.name}`
 }
@@ -271,9 +275,11 @@ export interface Stats {
   warm?: number
   /** Keeps the sun off. */
   shade?: number
+  /** How long a lock holds out. */
+  hold?: number
 }
 export const STAT_NAMES: Partial<Record<keyof Stats, string>> = {
-  chop: '벌목', mine: '채광', dmg: '위력', reach: '길이', speed: '빠르기', armor: '방어', life: '체력', warm: '보온', shade: '그늘', slots: '칸', fill: '포만', heal: '회복',
+  chop: '벌목', mine: '채광', dmg: '위력', reach: '길이', speed: '빠르기', armor: '방어', life: '체력', warm: '보온', shade: '그늘', slots: '칸', fill: '포만', heal: '회복', hold: '버팀',
 }
 export function statsOf(s: Pick<Stack, 'id' | 'make'>): Stats {
   const d = item(s.id)
@@ -303,6 +309,7 @@ export function statsOf(s: Pick<Stack, 'id' | 'make'>): Stats {
     case 'hood': return { armor: 3 * a.hard! * q, warm: 9 * (a.warm ?? 0.8), shade: 10 }
     case 'cape': return { armor: 2 * a.hard! * q, warm: 12 * (a.warm ?? 0.8), shade: 14 }
     case 'pack': return { slots: 8 }
+    case 'lock': return { hold: (a.hard! * 0.75 + b.hard! * 0.35) * q }
     case 'skewer': {
       const m = 1.9 * q
       return { fill: (a.fill! + b.fill!) * m, heal: (a.heal! + b.heal! + 6) * m }

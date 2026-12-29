@@ -13,7 +13,7 @@ const WORTH: Partial<Record<ItemId, number>> = {
   hideRabbit: 3, hideDeer: 6, hideBoar: 9, hideWolf: 11, hideBear: 26, hideMoose: 18, berry: 1, mushroom: 1.5, coconut: 2.5, meat: 3, barley: 1.3, pumpkin: 5,
   carp: 4, sweetfish: 6, bream: 8, squid: 7, moonfish: 45, bread: 7, flowerRed: 1.5, flowerBlue: 1.5, flowerYellow: 1.5, dyeRed: 7, dyeBlue: 7, dyeYellow: 7, dyeWhite: 28, dyeInk: 28, dyeJade: 34, bandage: 5, pearl: 60,
   sandstone: 1.2, sulfur: 4, goldOre: 13, gold: 32, sting: 20, wormTooth: 95, spruce: 2, ice: 1.6, frostOre: 12, frostIron: 30, ivory: 24, frostHeart: 110, sharkTooth: 12, coral: 14, ambergris: 160,
-  hideScorp: 15, feather: 7, hideFrost: 16, hideSeal: 12, hideMammoth: 24, hideShark: 14, tuna: 12, swordfish: 26, crab: 6, cactus: 2, date: 3, snowberry: 3, firepot: 9, chart: 70,
+  hideScorp: 15, feather: 7, hideFrost: 16, hideSeal: 12, hideMammoth: 24, hideShark: 14, tuna: 12, swordfish: 26, crab: 6, cactus: 2, date: 3, snowberry: 3, firepot: 9, chart: 70, wire: 5,
 }
 const CARE = [0.7, 1, 1.7, 3.4]
 export function worth(s: Pick<Stack, 'id' | 'make'>): number {

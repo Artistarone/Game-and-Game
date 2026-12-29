@@ -3,15 +3,22 @@
 import { mate, type Asked } from '../sim/company.ts'
 import { titleOf } from '../sim/data.ts'
 import { PLACES, placeAt, seaAt } from '../sim/places.ts'
+import { idle } from '../net/keep.ts'
+import type { Kept } from '../net/shelf.ts'
 import { clamp } from '../sim/rng.ts'
-import { josa, type Player, type World } from '../sim/world.ts'
+import { DAY_SECONDS, josa, type Player, type World } from '../sim/world.ts'
 import type { Isle } from './door.ts'
 import { h, type Host, type Kid } from './ui.ts'
 
 /** What this window knows of the others, and what it can do about them. */
 export interface Circle {
-  /** Whose island this is, if one is only a guest here. */
+  /** Whose island this is, if it is not one's own. */
   isle: string | null
+  /** Whether it is the one that belongs to nobody. */
+  all: boolean
+  /** The island for all, seen from elsewhere. `null`: one is there, or there is none. */
+  commons(): { open: Isle | null; may: boolean | null } | null
+  toAll(): void
   /** Whether others can come here just now. `null`: there is no way to meet anybody. */
   open(): boolean | null
   /** Lets others in from now on, or nobody any more. */
@@ -39,13 +46,39 @@ function where(w: World, p: Player): string {
   return seaAt(w, p.x, p.z) ?? (at ? PLACES[at].name : '')
 }
 /** What one is told who cannot get to an island, or not back to it. */
-export const shutOut = (name: string, why: 'barred' | 'full' | null) => why === 'barred' ? `${and(name)} 지금은 맞이하지 않습니다.` : why === 'full' ? `${name}의 섬은 사람으로 가득합니다. 누가 떠나면 다시 건너갈 수 있습니다.` : `${name}의 섬에 닿지 못했습니다. 그 섬이 열려 있을 때 다시 건너갈 수 있습니다.`
+export const shutOut = (name: string | null, why: 'barred' | 'full' | null) => name === null ? '모두의 섬에 닿지 못했습니다. 잠시 뒤에 다시 들어가 보세요.' : why === 'barred' ? `${and(name)} 지금은 맞이하지 않습니다.` : why === 'full' ? `${name}의 섬은 사람으로 가득합니다. 누가 떠나면 다시 건너갈 수 있습니다.` : `${name}의 섬에 닿지 못했습니다. 그 섬이 열려 있을 때 다시 건너갈 수 있습니다.`
+/** What one can be told of the island for all before one is there. */
+export interface Away {
+  /** What lay on the shelf when it was last looked at. */
+  kept: Kept | null
+  /** Whether one may wake it oneself. */
+  may: boolean | null
+  /** By what one is known there. */
+  me: string
+  /** Set while somebody is there. */
+  open: Isle | null
+  /** Who is just waking it. */
+  waker: string | null
+}
+const ago = (ms: number) => ms < 90_000 ? '방금' : ms < 3_600_000 ? `${Math.round(ms / 60_000)}분 전에` : ms < 86_400_000 ? `${Math.round(ms / 3_600_000)}시간 전에` : `${Math.round(ms / 86_400_000)}일 전에`
+export function awayText(a: Away): string {
+  if (a.open) return `지금 ${isleText(a.open)}`
+  if (a.waker !== null) return `${and(a.waker)} 섬을 깨우고 있습니다`
+  const k = a.kept
+  if (a.may === false) return `지금은 아무도 없습니다. 섬을 깨울 수 있는 사람이 들어오면 함께 갈 수 있습니다.`
+  if (!k) return '아직 아무도 발을 디디지 않았습니다'
+  const gone = Math.max(0, Date.now() - k.at)
+  const day = Math.floor(k.day + idle(gone / 1000) / DAY_SECONDS) + 1
+  const who = k.last.length > 2 ? `${k.last[0]} 등 ${k.last.length}명` : k.last.join(', ')
+  return `${day}일째. ${who ? `${and(who)} ${ago(gone)} 떠났습니다` : '비어 있습니다'}`
+}
 export const isleText = (i: Isle) => `${i.people}명이 있습니다. ${i.day}일째`
 
 /** Everything the window shows, in short. */
 export function circleSign(host: Host): string {
   const { w, circle: c } = host
-  return `${c.open()}${company(w).map((p) => p.id + p.name + rank(p) + where(w, p)).join()}|${c.isles().map((i) => i.id + i.name + i.people + i.day).join()}`
+  const a = c.commons()
+  return `${c.open()}${a ? `${a.open?.people}${a.open?.day}${a.may}` : ''}${company(w).map((p) => p.id + p.name + rank(p) + where(w, p)).join()}|${c.isles().map((i) => i.id + i.name + i.people + i.day).join()}`
 }
 
 /** Something that cannot be taken back asks once more. The window may be drawn again in between. */
@@ -70,6 +103,7 @@ export function drawCircle(host: Host, again: () => void): Kid[] {
   const all = company(w).sort((a, b) => Number(b === me) - Number(a === me))
   const isles = c.isles()
   const own = c.isle === null
+  const all_ = c.commons()
   const row = (p: Player) => h('div', { class: 'with' }, h('img', { src: icons.face(p), alt: '' }), h('b', null, p.name, p === me ? h('i', null, '나') : p.deeds.bounty >= WANTED ? h('i', { class: 'bad' }, '수배') : null), h('span', null, [rank(p), where(w, p)].filter(Boolean).join(', ')),
     own && p !== me ? twice(p.id, '내보내기', '정말 내보내기', () => c.bar(p.id), again) : null)
   const go = (i: Isle) => {
@@ -84,23 +118,26 @@ export function drawCircle(host: Host, again: () => void): Kid[] {
       c.welcome(v)
       again()
     } }, n))) : null,
-    h('p', { class: 'empty' }, own ? (c.open() ? '같은 링크를 연 사람은 누구나 이 섬으로 건너올 수 있습니다. 이 창을 닫으면 섬도 함께 잠들고, 손님이 가진 것은 다음에 올 때까지 여기 남습니다.' : '지금은 아무도 건너올 수 없습니다.') : `${c.isle}의 섬에 와 있습니다. 여기서 얻은 것과 익힌 것은 다시 올 때까지 이 섬에 남습니다.`),
-    own && c.open() ? h('div', { class: 'line host' }, (share ??= document.createElement('claude-share'))) : null,
+    h('p', { class: 'empty' }, c.all ? '모두의 섬에 있습니다. 주인은 없습니다. 모두가 떠나도 날은 흐르고, 당신의 집과 상자와 솜씨는 이 섬에 남습니다.' : own ? (c.open() ? '이 게임에 초대받은 사람은 누구나 이 섬으로 건너올 수 있습니다. 이 창을 닫으면 섬도 함께 잠들고, 손님이 가진 것은 다음에 올 때까지 여기 남습니다.' : '지금은 아무도 건너올 수 없습니다.') : `${c.isle}의 섬에 와 있습니다. 여기서 얻은 것과 익힌 것은 다시 올 때까지 이 섬에 남습니다.`),
+    (own && c.open()) || c.all ? h('div', { class: 'line host' }, (share ??= document.createElement('claude-share'))) : null,
     h('h3', null, `함께 있는 사람 ${all.length}`),
     h('div', { class: 'folk' }, all.map(row)),
+    all_ && (all_.open || all_.may !== false) ? h('div', { class: 'folk' }, h('div', { class: 'with' }, isleMark(true), h('b', null, '모두의 섬'), h('span', null, all_.open ? isleText(all_.open) : '주인 없이도 날이 흐르는 섬'),
+      own && all.length > 1 ? twice('all', '건너가기', '손님을 두고 가기', () => { sound.tick(); c.toAll() }, again) : h('button', { class: 'chip', onclick: () => { sound.tick(); c.toAll() } }, '건너가기'))) : null,
     h('h3', null, '열려 있는 다른 섬'),
     isles.length ? h('div', { class: 'folk' }, isles.map(isle)) : h('p', { class: 'empty' }, '지금은 없습니다. 누가 섬을 열면 바로 여기에 보입니다.'),
     own ? null : h('button', { class: 'soft', onclick: () => c.goHome() }, '내 섬으로 돌아가기'),
   ]
 }
 /** An island as small as a coin. */
-export function isleMark(): SVGSVGElement {
+export function isleMark(all = false): SVGSVGElement {
   const NS = 'http://www.w3.org/2000/svg'
   const s = document.createElementNS(NS, 'svg')
   s.setAttribute('viewBox', '0 0 42 42')
   s.setAttribute('aria-hidden', 'true')
   s.setAttribute('class', 'isle')
-  for (const [d, c] of [['M0 0h42v42H0z', '#8f86c0'], ['M0 25h42v17H0z', '#4c5a98'], ['M5 29c3-6 9-8 16-8s14 3 17 8c-6 4-27 4-33 0z', '#f0c08c'], ['M10 26c2-7 6-13 11-14s9 7 11 14c-6 2-16 2-22 0z', '#a8a34e'], ['M20 13c4 2 8 7 10 13-3 1-6 1-9 1z', '#7f7a3a'], ['M0 34c5-2 9 2 14 0s9 2 14 0 9 2 14 0', '']]) {
+  // The one that belongs to nobody lies in the light of the morning.
+  for (const [d, c] of [['M0 0h42v42H0z', all ? '#f2b27c' : '#8f86c0'], ...(all ? [['M21 4a9 9 0 1 1-.01 0z', '#fff0c4']] : []), ['M0 25h42v17H0z', all ? '#4f8f9c' : '#4c5a98'], ['M5 29c3-6 9-8 16-8s14 3 17 8c-6 4-27 4-33 0z', '#f0c08c'], ['M10 26c2-7 6-13 11-14s9 7 11 14c-6 2-16 2-22 0z', '#a8a34e'], ['M20 13c4 2 8 7 10 13-3 1-6 1-9 1z', '#7f7a3a'], ['M0 34c5-2 9 2 14 0s9 2 14 0 9 2 14 0', '']]) {
     const p = document.createElementNS(NS, 'path')
     p.setAttribute('d', d)
     if (c) p.setAttribute('fill', c)

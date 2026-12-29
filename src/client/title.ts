@@ -3,7 +3,7 @@
 import type { Look } from '../sim/world.ts'
 import { BEARDS, BUILDS, HAIRS, HAIR_STYLES, SKINS } from './body.ts'
 import type { Isle } from './door.ts'
-import { isleMark, isleText } from './others.ts'
+import { awayText, isleMark, isleText, type Away } from './others.ts'
 import { h } from './ui.ts'
 
 export interface TitleHost {
@@ -19,6 +19,9 @@ export interface TitleHost {
   isles: () => Isle[]
   /** Goes over to one of them, as the one who is kept here or as the one just made. */
   onVisit: (to: Isle, name: string | null) => void
+  /** The island for all. `null`: there is none, or nothing is known of it yet. */
+  all: () => Away | null
+  onAll: (name: string | null) => void
 }
 const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`
 
@@ -45,7 +48,24 @@ export function showTitle(host: TitleHost): () => void {
       host.onVisit(i, making ? (box.querySelector('input')?.value.trim() || NAMELESS) : null)
     } }, '함께 살기')))))
   }
-  const beat = setInterval(look, 700)
+  // The island that is there for all, whether anybody is on it or not.
+  const shared = h('div', { class: 'card all', hidden: true, role: 'group', 'aria-label': '모두의 섬' })
+  let told = ''
+  const tell = () => {
+    const a = host.all()
+    const text = a ? awayText(a) : ''
+    const back = !!a?.kept?.folk.some(([id]) => id === a.me)
+    const now = `${text}${back}${a?.may}`
+    if (now === told) return
+    told = now
+    shared.hidden = !a
+    if (a) shared.replaceChildren(h('div', { class: 'with' }, isleMark(true), h('b', null, '모두의 섬'), h('span', null, text), h('button', { class: 'chip', disabled: !a.open && a.waker === null && a.may === false, onclick: () => host.onAll(making ? (box.querySelector('input')?.value.trim() || NAMELESS) : null) }, back ? '돌아가기' : '들어가기')),
+      h('p', null, '주인이 없는 섬입니다. 모두가 떠나도 날이 흐르고, 지은 것은 남습니다.'))
+  }
+  const beat = setInterval(() => {
+    look()
+    tell()
+  }, 700)
   const note = host.note ? h('p', { class: 'note', role: 'status' }, host.note) : null
 
   const go = () => {
@@ -61,7 +81,7 @@ export function showTitle(host: TitleHost): () => void {
         h('div', { class: 'card maker' }, h('p', null, h('b', null, s.name), `, ${s.title}. ${s.day}일째`),
           h('button', { class: 'go', onclick: () => { go(); host.onContinue() } }, '이어서 살기'),
           h('button', { class: 'soft', onclick: () => { making = true; host.onLook(host.look); draw() } }, '새 사람으로 처음부터')),
-        open, keys)
+        shared, open, keys)
       box.querySelector<HTMLButtonElement>('.go')!.focus()
       return
     }
@@ -90,10 +110,11 @@ export function showTitle(host: TitleHost): () => void {
         h('div', { class: 'row' }, h('span', null, '머리색'), swatch('hairColor', HAIRS, '머리색')),
         h('div', { class: 'row' }, h('span', null, '수염'), chips('beard', BEARDS, '수염')),
         h('button', { class: 'go', onclick: start }, '눈을 뜬다')),
-      open, keys)
+      shared, open, keys)
   }
   draw()
   look()
+  tell()
   return () => {
     clearInterval(beat)
     root.remove()

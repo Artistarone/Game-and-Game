@@ -374,7 +374,12 @@ function shop(w: World, p: Player): boolean {
   m.shopped = w.day
   m.wait = range(w.rng, 2, 4)
   p.dir = Math.atan2(s.x - p.x, s.z - p.z)
-  // Whoever set it up is not here to bargain with, so a fair price it is.
+  if (!customer(w, p, s)) speak(w, p, 'idle', 0.4)
+  return true
+}
+/** Picks what they like best off somebody's stall and leaves the shells for it. Whoever set it up need not be there. */
+export function customer(w: World, p: Player, s: Struct): { n: number; coins: number } | null {
+  if (!s.box) return null
   const purse = w.count(p, 'coin')
   let best = -1
   let bv = 0
@@ -384,20 +389,20 @@ function shop(w: World, p: Player): boolean {
     if (v > bv) [best, bv] = [i, v]
   })
   const q = s.box[best]
-  if (!q) return speak(w, p, 'idle', 0.4), true
+  if (!q) return null
   const n = q.make ? 1 : Math.min(q.n, Math.floor(purse / worth(q)), likes(p, q.id) || wants(p, q.id) ? 10 : 4)
   const coins = Math.max(1, Math.round(worth(q) * n))
   const till = s.box.find((c) => c?.id === 'coin')
   if (till) till.n += coins
   else if (n >= q.n) s.box[best] = { id: 'coin', n: coins }
   else if (s.box.includes(null)) s.box[s.box.indexOf(null)] = { id: 'coin', n: coins }
-  else return true
+  else return null
   w.take(p, 'coin', coins)
   stow(p, { ...q, n })
   q.n -= n
   if (q.n <= 0 && s.box[best] === q) s.box[best] = null
   w.emit({ t: 'sold', id: s.id, stack: { ...q, n }, n: coins, who: p.id })
-  return true
+  return { n, coins }
 }
 
 // -------------------------------------------------------------------------- work

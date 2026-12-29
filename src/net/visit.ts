@@ -6,6 +6,7 @@ import { tickFight } from '../sim/fight.ts'
 import { clamp, lerp, turn } from '../sim/rng.ts'
 import { HULLS, place } from '../sim/sea.ts'
 import { SKILL_IDS } from '../sim/data.ts'
+import { pinUp } from '../sim/talk.ts'
 import { World, type Bag, type Boat, type Ev, type Look, type Player } from '../sim/world.ts'
 import type { Card, Link } from './link.ts'
 import { Reader } from './lines.ts'
@@ -35,6 +36,9 @@ const KIND: Partial<Record<OrderId, Kind>> = { move: 'bag', takeOff: 'bag', stee
 const kindOf = (k: string): Kind | null => (k === 'a' || k === 'G' || k === 'T' || k === 'r' || k === 'z' ? 'do' : k === 'g' || k === 'B' || /^b\d/.test(k) ? 'bag' : null)
 /** What walking puts an end to. */
 const CUT = ['work', 'craft', 'eat', 'toil', 'fish', 'mime', 'sit']
+
+/** Seconds after which a window that is not even there any more is taken to be closed. */
+const AWAY = 4
 
 export type State = 'knock' | 'fetch' | 'wait' | 'in' | 'gone'
 
@@ -100,11 +104,12 @@ export class Visit {
   breathe(dt: number) {
     this.clock += dt
     const c = this.link.peers().find((p) => p.id === this.host)?.card as HostCard | undefined
-    if (c && c.g === 'host' && c !== this.card) {
+    if (c?.g === 'bye') this.state = 'gone'
+    else if (c && c.g === 'host' && c !== this.card) {
       this.card = c as Card
       this.heard = this.clock
       this.listen(c)
-    } else if (this.clock - this.heard > LOST) this.state = 'gone'
+    } else if (this.clock - this.heard > (!c && this.link.connected() ? AWAY : LOST)) this.state = 'gone'
     this.due -= dt
     this.beat += dt
     if (this.due <= 0) this.show()
@@ -510,10 +515,10 @@ export class Visit {
     if (e.t === 'zone') w.zones.push(newZone(e.z))
     else if (e.t === 'mark') w.marks.push({ ...e.m })
     else if (e.t === 'unmark') w.marks = w.marks.filter((m) => m.by !== e.by)
-    else if (e.t === 'news') {
-      w.tales.push({ day: w.days, text: word(e.text, 200) })
-      if (w.tales.length > 60) w.tales.shift()
-    } else if (e.t === 'animalGone') this.lose(`a${e.id}`)
+    else if (e.t === 'news') w.tell(word(e.text, 200), { ...(e.to ? { of: word(e.to, 48) } : {}), ...(e.key ? { key: word(e.key) } : {}) })
+    else if (e.t === 'pin') pinUp(w, { by: word(e.pin?.by, 48), name: word(e.pin?.name, 12), day: num(e.pin?.day), text: word(e.pin?.text, 60) })
+    else if (e.t === 'came') w.names[word(e.who, 48)] = word(e.name, 12)
+    else if (e.t === 'animalGone') this.lose(`a${e.id}`)
     else if (e.t === 'personGone') this.lose(`p${e.id}`)
     else if (e.t === 'hurt' && typeof e.who === 'number') {
       const a = w.animals.find((q) => q.id === e.who)
@@ -624,6 +629,7 @@ export class Visit {
       else if (k === 'X') me.asked = asked(v)
       else if (k === 'x') me.swap = swap(v)
       else if (k === 'R') me.wronged = wrong(v)
+      else if (k === 'L') me.pried = Array.isArray(v) ? { id: num(v[0]), until: num(v[1]) } : null
       else if (k === 'S') me.safe = v ? Math.max(0, num(v) - at) : 0
       else if (k === 'D') {
         if (me.aboard !== null || !this.steered) me.dir = num(v)

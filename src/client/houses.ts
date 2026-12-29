@@ -11,6 +11,7 @@ import { Batch } from './batch.ts'
 import { C, Geo, curve, mix, norm, ramp, type Paint, type V3 } from './geo.ts'
 import { boulder, stonePaint } from './flora.ts'
 import { crop, soil, stageOf } from './goods.ts'
+import { padlock } from './wares.ts'
 import { iconGeo } from './things.ts'
 import { crest } from './gear.ts'
 import { boatGeo } from './hulls.ts'
@@ -1079,6 +1080,16 @@ export class HouseView {
           Q2.setFromAxisAngle(side, -o * 1.25)
           P.set(s.x - Math.sin(a) * 0.28, s.y + 0.42 + lift, s.z - Math.cos(a) * 0.28)
           this.batch(`lid${s.mat}`, () => lidGeo(s.mat), this.wood).add(M.compose(P, Q.multiply(Q2), S.setScalar(grow)), tint, -9, glow, 0)
+          if (s.lock && o < 0.25) {
+            const metal = s.lock.with.make?.parts[0] ?? 'iron'
+            Q.setFromAxisAngle(up, a)
+            P.set(s.x + Math.sin(a) * 0.325, s.y + 0.4 + lift, s.z + Math.cos(a) * 0.325)
+            this.batch(`lock${metal}`, () => {
+              const g = new Geo()
+              padlock(g, metal)
+              return g
+            }, this.wood).add(M.compose(P, Q, S.setScalar(grow * 0.44)), WHITE, -9, glow, 0)
+          }
         }
       }
     }

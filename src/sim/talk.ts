@@ -9,7 +9,7 @@ import { JOBS, personOf } from './people.ts'
 import { LANDS } from './places.ts'
 import { boatOf, launch } from './sea.ts'
 import { HUT, RUINS } from './terrain.ts'
-import { aimAt, josa, type Player, type World } from './world.ts'
+import { aimAt, josa, type Pin, type Player, type World } from './world.ts'
 
 export type Topic = 'tale' | 'news' | 'trade' | 'ask' | 'promise' | 'give' | 'with' | 'part' | 'duel' | 'pocket' | 'fight' | 'wake' | 'pay' | 'jail' | 'resist' | 'pact' | 'raid' | 'toll' | 'dice' | 'high' | 'cheat' | 'pit' | 'ship' | 'beast' | 'heal' | 'strip'
 export interface Choice {
@@ -428,9 +428,27 @@ export function board(w: World, p: Player): string {
     out.push(`${q.name}(${JOBS[q.mind!.job]}): ${errand(a)}, 조개돈 ${a.pay}`)
   }
   if (!asks.length) out.push('오늘은 부탁이 없습니다.')
-  const news = w.tales.slice(-5).reverse()
+  const news = w.heard(p).slice(-5).reverse()
   if (news.length) out.push('', ...news.map((t) => `${Math.floor(t.day) + 1}일째. ${t.text}`))
   return out.join('\n')
+}
+/** Room on the board, and how much of it one person may take. */
+const PINS = 10
+const EACH = 3
+/** Pins a few words to the notice board, for those who come by later. */
+export function post(w: World, p: Player, text: string): string | null {
+  const t = text.replace(/\s+/g, ' ').trim()
+  if (!t) return null
+  const pin = { by: p.id, name: p.name, day: w.days, text: t }
+  pinUp(w, pin)
+  w.emit({ t: 'pin', pin })
+  return null
+}
+export function pinUp(w: World, pin: Pin) {
+  w.pins.push(pin)
+  const own = w.pins.filter((q) => q.by === pin.by)
+  if (own.length > EACH) w.pins.splice(w.pins.indexOf(own[0]), 1)
+  if (w.pins.length > PINS) w.pins.shift()
 }
 
 // --------------------------------------------------------------------- spoken words

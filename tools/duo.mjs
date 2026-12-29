@@ -1,6 +1,8 @@
 // Opens the built game in two windows that can meet, and runs a script of steps against both.
 // node tools/duo.mjs <steps.mjs> <out-dir> [WxH] [touch]
 // ROOM=1 lets them meet in a stand-in for the place the game is shown in, as two people with a browser each.
+// What they keep there for each other lies in a stand-in, too. MAY=u-host lets only that person write it.
+// Somebody whose window has closed is seen for another second, with GHOST=1 for ever.
 // Otherwise they are two windows of one browser.
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
@@ -32,12 +34,61 @@ const soon = (name) => {
     if (rooms.has(name)) tellAll(name)
   }, LAG)
 }
+// ------------------------------------------------- and for what is kept there
+const papers = new Map()
+const leases = new Map()
+const may = (by) => !process.env.MAY || process.env.MAY.split(',').includes(by)
+async function keepFor(ctx, by) {
+  await ctx.exposeBinding('__db', async (_from, op, path, a) => {
+    await sleep(LAG * 1.5)
+    if (papers.down) return { code: 'unavailable' }
+    if (op === 'get') return papers.get(path) ?? null
+    if (!may(by)) return { code: 'invalid_argument' }
+    if (op === 'set') {
+      const s = JSON.stringify(a)
+      if (Buffer.byteLength(s) > 256 * 1024) return { code: 'invalid_argument' }
+      papers.set(path, s)
+      return {}
+    }
+    const l = leases.get(path)
+    if (l && l.who !== a.holder && l.until > Date.now()) return { acquired: false }
+    leases.set(path, { who: a.holder, until: Date.now() + Math.max(1000, a.ttlMs) })
+    return { acquired: true }
+  })
+  await ctx.addInitScript(([by, may]) => {
+    const ask = async (...a) => {
+      const r = await window.__db(...a)
+      if (r?.code) throw Object.assign(new Error(r.code), { code: r.code })
+      return r
+    }
+    const doc = (path) => ({
+      get: async () => {
+        const s = await ask('get', path)
+        if (s?.code) throw s
+        return { exists: s !== null, data: () => (s === null ? undefined : JSON.parse(s)), metadata: { fromCache: false } }
+      },
+      set: async (d) => void (await ask('set', path, d)),
+      acquire: (o) => ask('take', path, o),
+    })
+    const more = { db: { doc }, user: { id: async () => by, can: async () => may } }
+    const { use } = window.claude
+    window.claude = { use: async (what) => more[what] ?? use(what) }
+  }, [by, may(by)])
+}
 async function stand(ctx, by) {
   await ctx.exposeBinding('__room', ({ page }, op, name, peer, patch) => {
     const r = rooms.get(name) ?? rooms.set(name, new Map()).get(name)
     if (op === 'leave') r.delete(peer)
     else {
-      const q = r.get(peer) ?? r.set(peer, { peer, by, page, presence: {} }).get(peer)
+      let q = r.get(peer)
+      if (!q) {
+        r.set(peer, (q = { peer, by, page, presence: {} }))
+        page.once('close', () => setTimeout(() => {
+          if (process.env.GHOST) return
+          r.delete(peer)
+          soon(name)
+        }, 1000))
+      }
       sent += JSON.stringify(patch ?? {}).length
       q.presence = { ...q.presence, ...patch }
       for (const k in q.presence) if (q.presence[k] === null) delete q.presence[k]
@@ -72,7 +123,10 @@ async function browser(by) {
   const ctx = await b.newContext({ viewport: { width, height }, hasTouch: !!touch, isMobile: !!touch, deviceScaleFactor: Number(process.env.SCALE ?? 1) })
   ctx.setDefaultTimeout(Number(process.env.WAIT ?? 6000))
   await ctx.route('http://game.test/**', (r) => r.fulfill({ path: 'dist/index.html', contentType: 'text/html; charset=utf-8' }))
-  if (process.env.ROOM) await stand(ctx, by)
+  if (process.env.ROOM) {
+    await stand(ctx, by)
+    await keepFor(ctx, by)
+  }
   return ctx
 }
 const first = await browser('u-host')
@@ -138,7 +192,7 @@ const both = async (sec, dt = 0.05) => {
 }
 const { default: go } = await import(resolve(steps))
 try {
-  await go({ host, guest, both, sleep, first, second, say: (...a) => console.log(' ', ...a) })
+  await go({ host, guest, both, sleep, first, second, papers, leases, say: (...a) => console.log(' ', ...a) })
 } catch (e) {
   console.log('FAILED', String(e.stack ?? e).slice(0, 1500))
   await host.shot('failed-host').catch(() => {})

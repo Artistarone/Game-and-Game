@@ -22,6 +22,14 @@ export function readSave(): Saved | null {
     return null
   }
 }
+/** Keeps a copy of an island that cannot be read, before a new one takes its place. */
+export function setAside() {
+  try {
+    if (seen) localStorage.setItem(`${KEY}.aside`, seen)
+  } catch {
+    // No room for two.
+  }
+}
 export function writeSave(w: World): boolean {
   try {
     const s = JSON.stringify(w.save())
@@ -71,7 +79,8 @@ export function movedOn(): boolean {
 // ------------------------------------------------------------------- for the others
 
 const SOUL = 'gameandgame.soul'
-const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => (n % 36).toString(36)).join('')
+/** A word nobody else has. */
+export const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => (n % 36).toString(36)).join('')
 let word = ''
 /** What this browser is known by to others who play. It says nothing about who that is. */
 export function soul(): string {
@@ -91,6 +100,13 @@ export function soul(): string {
 export interface Next {
   /** Go over to the island of somebody else. */
   visit?: { id: string; name: string }
+  /** Go to the island for all, whoever has it in hand now. */
+  all?: boolean
+  /** What this window knew of that island when it still had it in hand, and by what name it held it. */
+  mine?: { island: Saved; turn: number }
+  holder?: string
+  /** How often in a row that has come to nothing. */
+  tries?: number
   /** Something to be read on the first screen. */
   note?: string
   /** Go straight on with the island. */
@@ -118,6 +134,23 @@ export function takeNext(): Next {
     return s ? JSON.parse(s) as Next : {}
   } catch {
     return {}
+  }
+}
+const SELF = 'gameandgame.self'
+/** Who one was on the island for all the last time. */
+export function readSelf(): { name: string; look: Look } | null {
+  try {
+    const d = JSON.parse(localStorage.getItem(SELF) ?? 'null') as { name?: unknown; look?: Look } | null
+    return d && typeof d.name === 'string' && d.look && typeof d.look.skin === 'number' ? { name: d.name, look: d.look } : null
+  } catch {
+    return null
+  }
+}
+export function writeSelf(name: string, look: Look) {
+  try {
+    localStorage.setItem(SELF, JSON.stringify({ name, look }))
+  } catch {
+    // One says it again the next time.
   }
 }
 export function readSettings(): Partial<Settings> {

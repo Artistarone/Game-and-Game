@@ -13,10 +13,11 @@ import { carryOut, type Act } from '../sim/orders.ts'
 import { JOBS } from '../sim/people.ts'
 import { boatOf, deckOf, hullName, HULLS, leaveBoat, nearSide, type Boat } from '../sim/sea.ts'
 import { trusts, WHALE } from '../sim/whale.ts'
-import { board } from '../sim/talk.ts'
+import { mine as built, nameFor, shut, whose } from '../sim/locks.ts'
 import { LAKE, SPAWN } from '../sim/terrain.ts'
-import { World, aimAt, josa, type Ev, type Look, type Player } from '../sim/world.ts'
+import { World, aimAt, josa, type Ev, type Look, type Player, type Tale } from '../sim/world.ts'
 import type { Visit } from '../net/visit.ts'
+import { ALL, ISLE, type Keep, type Woken } from '../net/keep.ts'
 import { Lines, type Angler } from './angle.ts'
 import { Bang } from './bang.ts'
 import { BeastView } from './beasts.ts'
@@ -24,7 +25,7 @@ import { BoatView } from './boats.ts'
 import { Crowd, onChair } from './crowd.ts'
 import { strokeOf } from './daily.ts'
 import { uFeet } from './decor.ts'
-import { Door, pause, pulse, type Isle } from './door.ts'
+import { Door, pause, pulse, type Isle, type Way } from './door.ts'
 import { Fx, SHAPE } from './fx.ts'
 import { C } from './geo.ts'
 import { Ghost, HouseView } from './houses.ts'
@@ -38,7 +39,7 @@ import { Pins } from './pins.ts'
 import { Scenery } from './scenery.ts'
 import { Sound, type Surface } from './sound.ts'
 import { Stage, type Quality } from './stage.ts'
-import { claim, dropSave, holds, leaveNext, movedOn, readSave, readSettings, soul, takeNext, writeSave, writeSettings, type Next } from './store.ts'
+import { claim, dropSave, holds, leaveNext, movedOn, readSave, fresh, readSelf, readSettings, setAside, soul, takeNext, writeSave, writeSelf, writeSettings, type Next } from './store.ts'
 import { U } from './style.ts'
 import { showTitle } from './title.ts'
 import { CALM, Weather } from './weather.ts'
@@ -66,6 +67,8 @@ const EARTH = C(0xb98d68)
 const RED = C(0xf09a6c)
 const SNOW = C(0xf0ecff)
 /** What one does with things that are neither cut nor struck. */
+/** Seconds for which the island for all goes on in a window that nobody looks at, while nobody else is there. */
+const DOZE = 300
 const TAKES: Partial<Record<NodeKind, string>> = { bottle: '읽기', crate: '열기', barrel: '열기', frozenCrate: '깨서 열기', flotsam: '건지기', sunken: '끌어 올리기', cross: '파 보기', coral: '따기' }
 /** How far above the feet a name hangs over somebody in the saddle. */
 const SADDLE: Partial<Record<Species, number>> = { moose: 3.75, runner: 3.5, mammoth: 5.1 }
@@ -143,6 +146,15 @@ class Game {
   private readonly door: Door
   /** Set while one is on somebody else's island. What happens there is decided over there. */
   private readonly visit: Visit | null
+  /** Set while this window looks after the island for all. */
+  private readonly keep: Keep | null
+  private readonly woken: Woken | null
+  /** On the island for all, in whatever part. */
+  private readonly all: boolean
+  /** Who one was on the island for all the last time. */
+  private readonly self: ReturnType<typeof readSelf>
+  /** Seconds for which nobody has looked at this window. */
+  private away = 0
   /** Moment of the last beat while nobody looks at this window. */
   private dozed = 0
   /** Asks something of the world, here or wherever it goes on. */
@@ -154,15 +166,19 @@ class Game {
   /** What can still be made ready while the game is already running, a little in every frame. */
   private readonly chores: Generator<unknown>[] = []
 
-  constructor(w: World, settings: Settings, from: Next, door: Door, visit: Visit | null = null) {
+  constructor(w: World, settings: Settings, from: Next, door: Door, visit: Visit | null = null, woken: Woken | null = null) {
     this.w = w
     this.settings = settings
     this.from = from
     this.door = door
     this.visit = visit
-    this.look = from.look ?? this.look
+    this.woken = woken
+    this.keep = woken?.keep ?? null
+    this.all = !!from.all
+    this.self = from.all || from.visit ? null : readSelf()
+    this.look = from.look ?? this.self?.look ?? this.look
     this.stage = new Stage(canvas, settings.quality)
-    this.me = visit?.me ?? w.players.find((p) => !p.mind) ?? null
+    this.me = visit?.me ?? woken?.me ?? w.players.find((p) => !p.mind) ?? null
   }
 
   async build() {
@@ -222,18 +238,43 @@ class Game {
     else st.gl.compile(st.scene, st.camera)
     await progress(0.98)
     this.frame(performance.now(), true)
-    if (this.visit && !(await this.arrive(this.visit))) return this.leave({ note: shutOut(this.from.visit!.name, this.visit.why) })
+    if (this.visit && !(await this.arrive(this.visit))) {
+      // Whoever had it in hand has just left it. So one tries again, but not for ever.
+      if (this.all && (this.from.tries ?? 0) < 4) return this.leave({ ...this.from, tries: (this.from.tries ?? 0) + 1 })
+      return this.leave({ note: shutOut(this.all ? null : this.from.visit!.name, this.visit.why) })
+    }
     await progress(1)
     document.getElementById('boot')!.classList.add('off')
     setTimeout(() => document.getElementById('boot')?.remove(), 1000)
     const f = this.from
-    if (this.visit) this.begin(this.visit.me, this.visit.fresh, [`${f.visit!.name}의 섬`, `${this.w.day + 1}일째. ${this.visit.fresh ? '여기서는 맨몸으로 시작합니다' : '가진 것도 솜씨도 지난번 그대로입니다'}`])
+    if (this.all) this.settle()
+    else if (this.visit) this.begin(this.visit.me, this.visit.fresh, [`${f.visit!.name}의 섬`, `${this.w.day + 1}일째. ${this.visit.fresh ? '여기서는 맨몸으로 시작합니다' : '가진 것도 솜씨도 지난번 그대로입니다'}`])
     else if (f.anew) this.begin(this.w.addPlayer('me', f.name ?? '', { ...this.look }), true)
     else if (f.on && this.me) this.goOn(this.me)
     else this.title()
     requestAnimationFrame((t) => this.loop(t))
   }
 
+  /** On the island for all, as the one who has woken it or as one of those who came after. */
+  private settle() {
+    const { visit, woken, from, w } = this
+    const me = visit?.me ?? woken!.me
+    const fresh = visit?.fresh ?? woken!.fresh
+    writeSelf(me.name, me.look)
+    // What the others and the island have been up to.
+    const since = fresh ? undefined : me.left
+    me.left = undefined
+    const days = since === undefined ? 0 : w.days - since
+    const news = since === undefined ? [] : w.heard(me, since - 0.001)
+    this.begin(me, fresh && !from.on, [ISLE, from.on && days < 1 ? '섬은 이어집니다' : `${w.day + 1}일째. ${fresh ? '누구의 것도 아닌 섬입니다' : days >= 1 ? `당신이 없는 동안 ${Math.floor(days)}일이 지났습니다` : '돌아왔습니다'}`])
+    if (from.on && from.yaw !== undefined && from.dist !== undefined) {
+      this.stage.yawTo = from.yaw
+      this.stage.distTo = from.dist
+      this.zoomIn = 0
+      this.snap = true
+    }
+    if (days >= 1 && news.length) this.ui!.letter('당신이 없는 동안', story(news))
+  }
   /** Everything is drawn: now one can be let in over there. */
   private async arrive(v: Visit): Promise<boolean> {
     v.enter()
@@ -255,6 +296,7 @@ class Game {
   /** What a newer version of this page needs to go on from here. */
   hand(): Next {
     const { yawTo: yaw, distTo: dist } = this.stage
+    if (this.all) return { all: true, on: this.playing, name: this.me?.name, look: this.me?.look, yaw, dist, ...(this.keep ? { mine: this.keep.mine(), holder: this.from.holder } : {}) }
     // Back to where one is a guest, as the one who went there.
     if (this.visit) return { visit: this.from.visit, name: this.from.name, look: this.from.look, yaw, dist }
     this.save()
@@ -263,6 +305,7 @@ class Game {
   }
 
   private leave(n: Next) {
+    if (this.leaving) return
     this.leaving = true
     this.visit?.leave()
     leaveNext(n)
@@ -270,9 +313,70 @@ class Game {
   }
   /** Goes over to somebody else's island. One's own is kept as it is until one is back. */
   private travel(to: Isle, name: string, look: Look) {
+    void this.partWith({ visit: { id: to.id, name: to.name }, name, look })
+  }
+  /** Leaves this island. The one for all is put back for whoever comes next. */
+  private async partWith(n: Next) {
+    const { keep } = this
+    if (!keep) this.save()
     this.door.shut()
-    this.save()
-    this.leave({ visit: { id: to.id, name: to.name }, name, look })
+    if (keep && !keep.lost) {
+      this.curtain('섬을 두고 갑니다', '다음 사람이 이어서 살 수 있게 갈무리하고 있습니다.')
+      await Promise.race([keep.leave(), pause(6000)])
+    }
+    this.leave(n)
+  }
+  /** Does something as soon as somebody looks at this window. In a hidden one nothing would be drawn. */
+  private whenSeen(f: () => void) {
+    if (!document.hidden) return f()
+    const look = () => {
+      if (document.hidden) return
+      document.removeEventListener('visibilitychange', look)
+      f()
+    }
+    document.addEventListener('visibilitychange', look)
+  }
+  /** Looks after the key of the island for all, from the moment one has it. */
+  tend() {
+    const { keep } = this
+    if (!keep || this.leaving || this.taken) return
+    keep.tick()
+    if (keep.trouble === 'room' && this.saveOk) this.ui?.hint('섬을 저장할 자리가 남아 있지 않습니다', 6)
+    this.saveOk = keep.trouble !== 'room'
+    if (!keep.lost) return
+    if (!this.playing) return this.leave({ ...this.from, tries: (this.from.tries ?? 0) + 1 })
+    this.door.shut()
+    if (keep.lost === 'cut') {
+      const { name, look } = this.me!
+      return this.curtain('모두의 섬과 이어진 줄이 끊어졌습니다', '섬은 마지막으로 갈무리된 때의 모습으로 남아 있습니다.', h('div', { class: 'line' }, h('button', { class: 'go', onclick: () => this.leave({ all: true, on: true, name, look }) }, '다시 들어가기'), h('button', { class: 'soft', onclick: () => this.leave({ on: true }) }, '내 섬으로 돌아가기')))
+    }
+    this.curtain('섬이 이어지고 있습니다')
+    this.whenSeen(() => this.leave(this.hand()))
+  }
+  /** Nobody has looked at this window for long, and nobody else is here: the island is put back until somebody does. */
+  private doze() {
+    void this.keep!.leave()
+    this.door.shut()
+    this.curtain('섬이 이어지고 있습니다')
+    this.whenSeen(() => this.leave(this.hand()))
+  }
+  /** One goes on in another window oneself. */
+  private giveWay() {
+    if (this.taken || this.leaving) return
+    void this.keep!.leave()
+    this.door.shut()
+    this.curtain('다른 창에서 이 섬을 이어 가고 있습니다', '', h('button', { class: 'go', onclick: () => this.leave(this.hand()) }, '이 창에서 이어 가기'))
+  }
+  /** Goes over to the island for all. */
+  private toAll(name: string, look: Look) {
+    void this.partWith({ all: true, name, look })
+  }
+  /** Something that stops the game here, until one goes on. */
+  private curtain(title: string, text = '', ...more: HTMLElement[]) {
+    this.taken = true
+    this.sound.suspend(true)
+    document.getElementById('taken')?.remove()
+    document.getElementById('app')!.append(h('div', { id: 'taken' }, h('b', null, title), text ? h('p', null, text) : null, ...more))
   }
 
   private makeMan(look: Look) {
@@ -293,7 +397,7 @@ class Game {
     showTitle({
       saved: p ? { name: p.name, title: titleOf(p.skills), day: this.w.day + 1 } : null,
       look: this.look,
-      name: this.from.name,
+      name: this.from.name ?? this.self?.name,
       onLook: (l) => {
         this.look = l
         if (!this.fresh) this.snap = true
@@ -316,6 +420,15 @@ class Game {
       },
       note: this.from.note,
       isles: () => this.door.isles(),
+      all: () => {
+        const { door } = this
+        const { commons: c } = door
+        const open = door.all()
+        const waker = door.waker()
+        door.watch()
+        return c || open || waker !== null ? { kept: c?.kept ?? null, may: c ? c.may : false, me: c?.me ?? '', open, waker } : null
+      },
+      onAll: (name) => (name === null ? this.toAll(p!.name, p!.look) : this.toAll(name, this.look)),
       onVisit: (to, name) => (name === null ? this.travel(to, p!.name, p!.look) : this.travel(to, name, this.look)),
     })
   }
@@ -332,7 +445,10 @@ class Game {
     this.zoomIn = 1
     const { door, visit, from } = this
     const circle: Circle = {
-      isle: visit ? from.visit!.name : null,
+      isle: this.all ? ISLE : visit ? from.visit!.name : null,
+      all: this.all,
+      commons: () => (this.all ? null : door.all() || door.commons ? { open: door.all(), may: door.commons?.may ?? false } : null),
+      toAll: () => this.toAll(visit ? (from.name ?? p.name) : p.name, visit ? (from.look ?? p.look) : p.look),
       open: () => (visit ? true : door.public ? this.settings.guests : null),
       welcome: (on) => {
         this.settings.guests = on
@@ -340,10 +456,10 @@ class Game {
         if (on) door.open(this.w, p, soul())
         else door.shut()
       },
-      isles: () => door.isles().filter((i) => i.id !== from.visit?.id),
+      isles: () => door.isles().filter((i) => this.all || i.id !== from.visit?.id),
       travel: (to) => this.travel(to, visit ? (from.name ?? p.name) : p.name, visit ? (from.look ?? p.look) : p.look),
       bar: (id) => door.hearth?.bar(id),
-      goHome: () => this.leave({ on: true }),
+      goHome: () => void this.partWith({ on: true }),
     }
     const host: Host = {
       w: this.w, me: p, act: this.act, circle, icons: this.icons, sound: this.sound, settings: this.settings,
@@ -384,6 +500,10 @@ class Game {
       this.snap = true
       return
     }
+    if (this.keep) {
+      door.onHeir = () => this.giveWay()
+      return door.open(this.w, p, ALL)
+    }
     claim()
     this.save()
     if (this.settings.guests) door.open(this.w, p, soul())
@@ -423,6 +543,7 @@ class Game {
   private quality: Quality = 'mid'
 
   private save() {
+    if (this.keep) return void this.keep.save()
     if (!this.playing || this.leaving || this.visit || this.gone()) return
     const ok = writeSave(this.w)
     if (!ok && this.saveOk) this.ui?.hint('이 브라우저에는 저장할 수 없습니다. 창을 닫으면 섬이 사라집니다.', 6)
@@ -431,7 +552,7 @@ class Game {
 
   /** Stops here if this island is being played in another window. */
   private gone(): boolean {
-    if (this.taken || !this.playing || this.visit || holds()) return this.taken
+    if (this.taken || !this.playing || this.visit || this.keep || holds()) return this.taken
     this.taken = true
     this.door.shut()
     this.sound.suspend(true)
@@ -485,6 +606,11 @@ class Game {
     })
     addEventListener('storage', () => this.gone())
     addEventListener('pagehide', () => {
+      if (this.leaving) return
+      if (this.keep) {
+        leaveNext(this.hand())
+        return this.keep.part()
+      }
       if (!this.visit) this.save()
       else if (!this.leaving) leaveNext(this.hand())
     })
@@ -928,7 +1054,10 @@ class Game {
       return s.crop ? [`${item(s.crop.id).name} 밭`, g < 1 ? `${Math.floor(g * 100)}% 자람` : s.own ? '남의 밭에서 거두기' : '거두기'] : ['빈 밭', '심기']
     }
     const does: Record<string, string> = { chest: '열기', bed: s.own ? '' : '눕기', tent: s.own ? '' : '눕기', campfire: '굽기', bench: '만들기', furnace: '녹이기', stall: '보기', sign: s.own ? '읽기' : '쓰기', chair: '앉기' }
-    return [`${s.own === 'village' ? '마을 ' : s.own === 'raider' ? '약탈자 ' : ''}${PIECES[s.piece].name}`, does[s.piece] ?? '']
+    // Whose it is matters where one could take something out, or lie down.
+    const other = !s.own && !built(me!, s) && ['chest', 'stall', 'bed', 'tent', 'sign'].includes(s.piece)
+    if (s.lock && shut(w, me!, s)) return [`${nameFor(w, s.lock.by)}의 ${PIECES[s.piece].name}`, w.count(me!, 'wire') ? '곁쇠로 따기' : '잠겨 있음']
+    return [`${s.own === 'village' ? '마을 ' : s.own === 'raider' ? '약탈자 ' : other ? `${nameFor(w, s.by ?? 'me')}의 ` : ''}${PIECES[s.piece].name}`, s.piece === 'sign' && other ? '읽기' : s.piece === 'chest' && whose(s, me!) && !s.own ? '뒤지기' : does[s.piece] ?? '']
   }
 
   // --------------------------------------------------------------- what happened
@@ -1148,8 +1277,12 @@ class Game {
         if (!s) break
         if (s.box) ui.openBox(s)
         else if (s.piece === 'sign' && s.own) {
+          if (s.own === 'village') return ui.openBoard(s)
           sound.read()
-          ui.letter(s.own === 'village' ? '마을 알림판' : '팻말', s.own === 'village' ? board(w, me) : (s.text ?? '아무것도 적혀 있지 않습니다'))
+          ui.letter('팻말', s.text ?? '아무것도 적혀 있지 않습니다')
+        } else if (s.piece === 'sign' && !built(me, s)) {
+          sound.read()
+          ui.letter('팻말', s.text ?? '아무것도 적혀 있지 않습니다')
         } else if (s.piece === 'sign' || s.piece === 'plot') ui.openSpot(s)
         else ui.openCraft(s.piece === 'campfire' ? '요리' : s.piece === 'furnace' ? '제련' : '옷')
         break
@@ -1310,8 +1443,24 @@ class Game {
         break
       case 'news':
         // What one did oneself one knows already.
-        if (!e.text.includes(me.name)) ui.log(e.text, { skill: true })
+        if (e.to ? e.to === me.id : !e.text.includes(me.name)) ui.log(e.text, { skill: true, ...(e.to ? { key: e.key } : {}) })
         break
+      case 'pin':
+        if (e.pin.by !== me.id) ui.log(`${and(e.pin.name)} 마을 알림판에 쪽지를 꽂았습니다`, { skill: true })
+        break
+      case 'lock': {
+        const s = w.structs.get(e.id)
+        houses.changed()
+        if (!mine && !this.near(e.x, e.z)) break
+        sound.lock(e.k, mine ? undefined : e.x, mine ? undefined : e.z)
+        if (!mine) break
+        if (e.k === 'on') ui.hint(`자물쇠를 채웠습니다. 이제 당신만 열 수 있습니다`, 3.5)
+        else if (e.k === 'slip') ui.hint('걸쇠가 미끄러졌습니다', 1.4)
+        else if (e.k === 'snap') ui.hint(w.count(me, 'wire') ? '곁쇠가 부러졌습니다' : '마지막 곁쇠가 부러졌습니다', 2)
+        else if (e.k === 'open') ui.hint('자물쇠가 열렸습니다. 곧 다시 잠깁니다', 3)
+        if (e.k === 'open' && s) fx.dust(s.x, s.z, 3, EARTH, 0.3, 0.5)
+        break
+      }
       case 'tide':
         ui.log(e.phase === 'in' ? '바닷물이 차오릅니다' : '물이 빠졌습니다. 해변에 무언가 남았습니다', { skill: true })
         break
@@ -1619,7 +1768,10 @@ class Game {
     const now = performance.now()
     const dt = clamp((now - this.dozed) / 1000, 0, 1.5)
     this.dozed = now
-    if (!visit && !door.hearth?.guests.size) {
+    if (this.keep) {
+      this.away = door.hearth?.guests.size ? 0 : this.away + dt
+      if (this.away > DOZE) return this.doze()
+    } else if (!visit && !door.hearth?.guests.size) {
       // Only listens for a knock.
       door.tick(dt)
       door.hearth?.hear(dt)
@@ -1634,6 +1786,7 @@ class Game {
   /** Back at the window: everything is looked at anew. */
   private awake() {
     if (!this.playing) return
+    this.away = 0
     this.nodes.dirty = true
     this.houses.changed()
     this.scenery.floors()
@@ -1643,6 +1796,10 @@ class Game {
   /** The island one was visiting cannot be reached any more. */
   private lost() {
     if (this.leaving || this.taken) return
+    if (this.all) {
+      this.curtain('섬이 손에서 손으로 넘어가고 있습니다', '여기 있던 누군가가 이어받으면 하던 곳에서 이어집니다.')
+      return this.whenSeen(() => this.leave(this.hand()))
+    }
     this.taken = true
     this.sound.suspend(true)
     const { id, name } = this.from.visit!
@@ -1941,32 +2098,65 @@ class Game {
   }
 }
 
+/** What has happened since one was last here, in not too many lines. What concerns oneself is never left out. */
+function story(news: Tale[]): string {
+  const own = news.filter((t) => t.of)
+  const rest = news.filter((t) => !t.of).slice(-Math.max(4, 11 - own.length))
+  return [...own.slice(-8), ...rest].sort((a, b) => a.day - b.day).map((t) => `${Math.floor(t.day) + 1}일째. ${t.text}`).join('\n')
+}
+
 async function start(from: Next) {
   await progress(0.04)
-  const saved = from.anew || from.visit ? null : from.island ?? readSave()
   let settings: Settings = { volume: 0.8, music: 0.7, quality: coarse ? 'low' : 'mid', auto: true, names: true, hands: 'mouse', guests: true }
   settings = { ...settings, ...readSettings() }
-  const door = new Door()
+  const door = new Door(soul())
+  if (from.all) {
+    const holder = (from.holder ??= fresh())
+    const way = await toAll(door, from, holder)
+    if (way.k !== 'no') return show(new Game(way.k === 'keep' ? way.woken.w : way.visit.w, settings, from, door, way.k === 'visit' ? way.visit : null, way.k === 'keep' ? way.woken : null))
+    from = { note: way.why || undefined }
+  }
   if (from.visit) {
     const v = await cross(door, from)
     if (v) return show(new Game(v.w, settings, from, door, v))
     const { name } = from.visit
     from = { note: shutOut(name, door.why) }
   }
+  // One's own is still there, too, if the way to another one has come to nothing.
+  const saved = from.anew ? null : from.island ?? readSave()
   let w: World
   try {
     w = saved ? World.load(saved) : new World(7)
-  } catch {
-    // An island saved by an older version that can no longer be read.
+  } catch (e) {
+    // It cannot be read, but maybe a later version can.
+    console.debug('island', e)
+    setAside()
     w = new World(7)
   }
   await show(new Game(w, settings, from, door))
 }
 async function show(g: Game) {
   hot?.snapshot?.(() => g.hand())
+  pulse(1000, () => g.tend())
   await g.build()
   // For tools/play.mjs, which looks at the game from outside.
   Object.assign(window, { game: g, begin, ready: true })
+}
+/** To the island for all, which somebody else may have in hand or nobody. */
+async function toAll(door: Door, from: Next, holder: string): Promise<Way> {
+  let enough = false
+  const stop = h('button', { class: 'soft', onclick: () => {
+    enough = true
+  } }, '그만두기')
+  document.getElementById('boot')!.append(stop)
+  // An island nobody looks at would be in the hands of somebody who cannot go on with it.
+  while (document.hidden) await pause(200)
+  const { name, look } = from.name !== undefined && from.look ? { name: from.name, look: from.look } : readSelf() ?? { name: '이름 없는 이', look: { skin: 1, hair: 0, hairColor: 1, build: 0 } }
+  const way = await door.toAll({ name, look }, from.mine ?? null, holder, (text, part) => void progress(0.03 + part * 0.07, text), () => enough)
+  stop.remove()
+  // What was known of it has been handed on by now.
+  delete from.mine
+  return way
 }
 /** Over the water to somebody else's island. */
 async function cross(door: Door, from: Next): Promise<Visit | null> {

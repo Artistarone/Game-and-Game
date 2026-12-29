@@ -6,6 +6,7 @@ import { clamp, segDist, turn } from './rng.ts'
 import { aura, bound, isPerson, maxHp, off, put, type Body } from './fight.ts'
 import { LINES, type Mood } from './people.ts'
 import { dearest, stow, worth } from './trade.ts'
+import { robbed } from './locks.ts'
 import { josa, type Pile, type Player, type Struct, type World } from './world.ts'
 
 /** What clings to a name. */
@@ -25,8 +26,10 @@ export interface Deeds {
   caught: number
   /** Day until which the red sail lets one pass. */
   sea: number
+  /** Whether one has ever put a roof over one's head. */
+  house: number
 }
-export const DEEDS = (): Deeds => ({ bounty: 0, blood: 0, karma: 0, fame: 0, raid: 0, truce: 0, caught: 0, sea: 0 })
+export const DEEDS = (): Deeds => ({ bounty: 0, blood: 0, karma: 0, fame: 0, raid: 0, truce: 0, caught: 0, sea: 0, house: 0 })
 
 /** What an islander thinks of a player, -100 to 100. */
 export const feel = (q: Player, p: Player): number => q.mind?.feel[p.id] ?? 0
@@ -256,8 +259,14 @@ export function loot(w: World, p: Player, s: Struct, i: number) {
   const st = box[i]
   if (!st) return
   const v = worth(st) * st.n
+  if (s.own) {
+    w.shift(p, i, box, 'out')
+    return taken(w, p, s, v)
+  }
+  const had = { ...st }
   w.shift(p, i, box, 'out')
-  if (s.own) taken(w, p, s, v)
+  const n = had.n - (box[i] === st ? st.n : 0)
+  if (n > 0) robbed(w, p, s, { ...had, n })
 }
 export function taken(w: World, p: Player, s: { own?: string }, v: number) {
   if (s.own === 'raider') {
@@ -276,7 +285,7 @@ export function taken(w: World, p: Player, s: { own?: string }, v: number) {
   }
 }
 /** Whether anyone looked up at the wrong moment. */
-function noticed(w: World, p: Player, v: number) {
+export function noticed(w: World, p: Player, v: number) {
   const eyes = watchers(w, p).filter((q) => q.band === 'settler')
   if (eyes.some(() => w.rng() < 0.85 - p.skills.sneak / 170)) crime(w, p, 'theft', null, v * 0.6)
   else stir(p, { karma: -1, raid: 1 })

@@ -9,7 +9,8 @@ import { mate } from '../sim/company.ts'
 import { accord, feel, moodOf, repute, watchers } from '../sim/law.ts'
 import type { Act, Place } from '../sim/orders.ts'
 import { JOBS, personOf } from '../sim/people.ts'
-import { errand, type Mime } from '../sim/talk.ts'
+import { board, errand, type Mime } from '../sim/talk.ts'
+import { mine, nameFor, shut, whose } from '../sim/locks.ts'
 import { tagged, worth } from '../sim/trade.ts'
 import { hullName, type Boat } from '../sim/sea.ts'
 import { PLACES, seaAt } from '../sim/places.ts'
@@ -71,7 +72,7 @@ export const KEYS: Record<Hands, Record<Slot, string>> = {
 const caps = (m: Hands) => Object.fromEntries(SLOTS.map((s) => [s, KEYS[m][s].slice(3)])) as Record<Slot, string>
 
 const GROUPS = ['집', '살림', '마당', '바다'] as const
-export type Win = 'bag' | 'craft' | 'me' | 'set' | 'plot' | 'sign' | 'folk'
+export type Win = 'bag' | 'craft' | 'me' | 'set' | 'plot' | 'sign' | 'folk' | 'board'
 export interface Settings {
   volume: number
   music: number
@@ -307,8 +308,8 @@ export class UI {
     if (this.box?.boat && me.aboard !== this.box.id) this.close()
     else if (at) {
       const s = this.host.w.structs.get(at.id)
-      if (!s || Math.hypot(s.x - me.x, s.z - me.z) > 3.4) this.close()
-      else if (at.own && (this.eyesDue -= dt) < 0) {
+      if (!s || Math.hypot(s.x - me.x, s.z - me.z) > 3.4 || (this.box && shut(w, me, s))) this.close()
+      else if ((at.own || this.box?.own) && (this.eyesDue -= dt) < 0) {
         this.eyesDue = 0.2
         this.eyes = watchers(w, me)
       }
@@ -354,7 +355,9 @@ export class UI {
     if (this.win === 'me') for (const k of SKILL_IDS) s += me.skills[k]
     if (this.box) for (const q of this.box.bag) s += q ? q.id + q.n : '-'
     if (this.box?.own) s += this.eyes.map((q) => q.id).join() + this.honest
-    if (this.win === 'me' && this.tab === 'name') s += JSON.stringify(me.deeds) + w.tales.length
+    if (this.box?.s) s += this.box.s.lock?.by ?? '-'
+    if (this.win === 'me' && this.tab === 'name') s += JSON.stringify(me.deeds) + w.tales.length + (w.tales.at(-1)?.text ?? '')
+    if (this.win === 'board') s += w.pins.length + (w.pins.at(-1)?.text ?? '')
     if (this.win === 'folk') s += this.others
     return s
   }
@@ -515,9 +518,10 @@ export class UI {
   }
   openBox(s: Struct) {
     this.openWin('bag')
-    this.box = { id: s.id, bag: s.box!, own: s.own, s }
+    const own = whose(s, this.host.me)
+    this.box = { id: s.id, bag: s.box!, own, s }
     this.honest = true
-    this.eyes = s.own ? watchers(this.host.w, this.host.me) : []
+    this.eyes = own ? watchers(this.host.w, this.host.me) : []
     this.host.sound.open()
   }
   /** What lies below deck. */
@@ -531,6 +535,12 @@ export class UI {
   openSpot(s: Struct) {
     this.openWin(s.piece === 'sign' ? 'sign' : 'plot')
     this.spot = s
+  }
+  /** The notice board of the village. */
+  openBoard(s: Struct) {
+    this.openWin('board')
+    this.spot = s
+    this.host.sound.read()
   }
   /** Turns to somebody. Everything else is put away. */
   private face() {
@@ -588,6 +598,7 @@ export class UI {
     else if (this.win === 'plot') this.drawPlot()
     else if (this.win === 'folk') this.shell('사람들', ...drawCircle(this.host, () => { this.others = circleSign(this.host); this.sig = '' }))
     else if (this.win === 'sign' && !this.panel) this.drawSign()
+    else if (this.win === 'board') this.drawBoard()
     else if (this.win === 'set' && !this.panel) this.drawSet()
   }
 
@@ -802,17 +813,50 @@ export class UI {
   }
 
   private drawBox(b: Box) {
-    const { me, sound } = this.host
+    const { me, w, act, sound } = this.host
     const stall = b.s?.piece === 'stall'
-    const whose = b.own === 'village' ? '마을' : b.own === 'raider' ? '약탈자' : b.own ? (personOf(b.own)?.name ?? '남') : ''
+    const { s: at } = b
+    const by = at && !b.own && !mine(me, at) ? nameFor(w, at.by ?? 'me') : ''
+    const name = b.own === 'village' ? '마을' : b.own === 'raider' ? '약탈자' : b.own ? (personOf(b.own)?.name ?? nameFor(w, b.own)) : by
     const eyes = this.eyes.filter((q) => (b.own === 'raider' ? q.band === 'raider' : q.band === 'settler'))
     const note = b.own
       ? h('p', { class: `eyes ${this.pays ? '' : eyes.length ? 'bad' : 'good'}` }, this.pays ? '값은 이 안에 두고 갑니다.' : `꺼내면 훔치는 것이 됩니다. ${eyes.length ? `보는 눈: ${eyes.map((q) => q.name).join(', ')}` : '보는 눈이 없습니다'}`)
-      : h('p', { class: 'empty' }, stall ? '지나는 섬사람이 마음에 드는 것을 사 갑니다. 셈은 조개돈으로 여기 두고 갑니다.' : '누르면 반대쪽으로 옮겨집니다.')
-    this.shell(b.boat ? `${hullName(b.boat)}의 짐칸` : `${whose ? `${whose}의 ` : ''}${PIECES[b.s!.piece].name}`,
+      : h('p', { class: 'empty' }, stall ? '지나는 섬사람이 마음에 드는 것을 사 갑니다. 셈은 조개돈으로 여기 두고 갑니다.' : at?.lock ? `${nameOf(at.lock.with)}가 채워져 있어 당신만 열 수 있습니다.` : by ? '열려 있는 상자입니다. 누르면 반대쪽으로 옮겨집니다.' : '누르면 반대쪽으로 옮겨집니다.')
+    // A lock of one's own, on or off.
+    const turn = (what: 'fasten' | 'loosen') => () => act(what, [b.id], (why) => {
+      if (why) {
+        this.hint(why)
+        sound.no()
+      }
+      this.sig = ''
+    })
+    const lock = at?.lock?.by === me.id ? h('button', { class: 'chip', onclick: turn('loosen') }, '자물쇠 풀기') : at && !at.lock && at.piece === 'chest' && !at.own && mine(me, at) && w.count(me, 'lock') ? h('button', { class: 'chip', onclick: turn('fasten') }, '자물쇠 채우기') : null
+    this.shell(b.boat ? `${hullName(b.boat)}의 짐칸` : `${name ? `${name}의 ` : ''}${PIECES[b.s!.piece].name}`,
       stall && b.own ? h('div', { class: 'tabs' }, ([[true, '셈하고 가져가기'], [false, '그냥 가져가기']] as [boolean, string][]).map(([v, n]) => h('button', { 'aria-pressed': String(this.honest === v), onclick: () => { this.honest = v; sound.tick(); this.sig = '' } }, n))) : null,
       h('div', { class: 'grid' }, b.bag.map((s, i) => this.slot(s, 'box', i, undefined, stall && s && s.id !== 'coin' ? (this.pays ? tagged(s, 1) : b.own ? undefined : Math.max(1, Math.round(worth(s)))) : undefined))),
-      note, h('div', { class: 'grid' }, me.bag.map((s, i) => this.slot(s, 'bag', i))))
+      note, lock ? h('div', { class: 'line' }, lock) : null, h('div', { class: 'grid' }, me.bag.map((s, i) => this.slot(s, 'bag', i))))
+  }
+  /** What the village has to say, and slips of paper that anybody can pin beside it. */
+  private drawBoard() {
+    const { me, w, act, sound } = this.host
+    const slips = w.pins.length ? [...w.pins].reverse().map((q) => h('li', { class: q.by === me.id ? 'own' : '' }, h('q', null, q.text), h('small', null, `${q.name}, ${Math.floor(q.day) + 1}일째`))) : [h('li', { class: 'none' }, '아직 아무도 쪽지를 꽂지 않았습니다.')]
+    const had = this.panel?.querySelector('.pins')
+    // Somebody may be writing just now.
+    if (had) return had.replaceChildren(...slips)
+    const input = h('input', { maxLength: 60, placeholder: '다음에 올 사람에게 남길 말', 'aria-label': '쪽지에 적을 말' })
+    const done = () => {
+      if (!input.value.trim()) return
+      act('post', [input.value])
+      sound.read()
+      input.value = ''
+    }
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation()
+      if (e.isComposing) return
+      if (e.key === 'Enter') done()
+      else if (e.key === 'Escape') this.hide()
+    })
+    this.shell('마을 알림판', h('p', { class: 'notice' }, board(w, me)), h('h3', null, '꽂힌 쪽지'), h('ul', { class: 'pins' }, slips), h('div', { class: 'maker sign' }, input), h('button', { class: 'go', onclick: done }, '꽂아 두기'))
   }
 
   /** What can go into the ground, and how long it takes. */
@@ -948,7 +992,7 @@ export class UI {
     const bar = (name: string, words: string, v: number, from: number) => h('div', { class: 'deed' }, h('b', null, name), h('span', null, words), h('div', { class: `track ${from < 0 ? 'both' : ''}` }, h('i', { style: `left:${((v - from) / (100 - from)) * 100}%` })))
     const mine = [...w.players, ...w.yonder].filter((q) => q.mind?.ask?.by === me.id)
     const known = [...w.players, ...w.yonder].filter((q) => q.mind && q.mind.met[me.id] !== undefined)
-    const news = w.tales.slice(-8).reverse()
+    const news = w.heard(me).slice(-9).reverse()
     return [
       h('p', { class: 'empty' }, `섬사람들은 ${me.name}${/[가-힣]$/.test(me.name) && (me.name.charCodeAt(me.name.length - 1) - 0xac00) % 28 ? '을' : '를'} `, h('b', null, repute(me)), '으로 부릅니다.'),
       left ? h('p', { class: 'wanted' }, h('b', null, `수배 중, 조개돈 ${left}`), left >= 100 ? '경비가 말없이 무기를 뽑습니다. 멀리 떠나 있으면 날마다 조금씩 잊힙니다.' : '경비에게 내거나, 하룻밤 갇히거나, 잊힐 때까지 피해 다닐 수 있습니다.') : null,

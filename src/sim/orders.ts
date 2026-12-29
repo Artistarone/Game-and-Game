@@ -6,8 +6,9 @@ import { ITEMS, PIECES, RECIPES, item, type GearSlot, type ItemId, type PieceId 
 import { SLOTS, type Slot } from './fight.ts'
 import { castLine, pull } from './field.ts'
 import { loot, pinch } from './law.ts'
+import { fasten, loosen, mine, shut, whose } from './locks.ts'
 import { boatOf, haulOut, leaveBoat, mend } from './sea.ts'
-import { choices, choose, greet, halted, hear, mime, type Answer, type Mime, type Topic } from './talk.ts'
+import { choices, choose, greet, halted, hear, mime, post, type Answer, type Mime, type Topic } from './talk.ts'
 import { buy, deal, type Lot } from './trade.ts'
 import type { Bag, Player, Struct, Target, World } from './world.ts'
 
@@ -21,7 +22,8 @@ const word = (max: number): Check<string> => (v): v is string => typeof v === 's
 const one = <T>(list: readonly T[]): Check<T> => (v): v is T => list.includes(v as T)
 const many = <T>(c: Check<T>, max: number): Check<T[]> => (v): v is T[] => Array.isArray(v) && v.length <= max && v.every(c)
 const yes: Check<boolean> = (v): v is boolean => typeof v === 'boolean'
-const id = word(24)
+/** Those who play from elsewhere have long names nobody ever sees. */
+const id = word(64)
 const thing = one(Object.keys(ITEMS) as ItemId[])
 const gear = one<GearSlot>(['hand', 'body', 'head', 'back', 'pack'])
 const lots: Check<Lot[]> = many((v): v is Lot => Array.isArray(v) && v.length === 2 && small(v[0]) && small(v[1]) && v[1] > 0, 40)
@@ -50,7 +52,7 @@ export function boxAt(w: World, p: Player, [k, n]: Place): { box: Bag; s?: Struc
     return b?.id === n ? { box: b.hold } : null
   }
   const s = w.structs.get(n)
-  return s?.box && Math.hypot(s.x - p.x, s.z - p.z) < 5 ? { box: s.box, s } : null
+  return s?.box && !shut(w, p, s) && Math.hypot(s.x - p.x, s.z - p.z) < 5 ? { box: s.box, s } : null
 }
 /** Somebody of the island within reach of a voice. */
 function near(w: World, p: Player, who: string, reach = 5): Player | null {
@@ -86,7 +88,7 @@ export const ORDERS = {
   }),
   write: order([int, word(40)], (w, p, n, text) => {
     const s = w.structs.get(n)
-    if (!s || s.piece !== 'sign' || s.own || Math.hypot(s.x - p.x, s.z - p.z) > 5) return
+    if (!s || s.piece !== 'sign' || s.own || !mine(p, s) || Math.hypot(s.x - p.x, s.z - p.z) > 5) return
     s.text = text.trim() || undefined
     w.changes?.structs.add(s.id)
   }),
@@ -101,23 +103,34 @@ export const ORDERS = {
   /** A whole stack to the other side, or to a certain place there. */
   carry: order([place, way, small, (v): v is number | null => v === null || small(v)], (w, p, at, to, i, k) => {
     const b = boxAt(w, p, at)
-    if (!b || (b.s?.own && to === 'out')) return
+    if (!b || (b.s && whose(b.s, p) && to === 'out')) return
     if (k === null) w.shift(p, i, b.box, to)
     else if (i < (to === 'in' ? p.bag : b.box).length && k < (to === 'in' ? b.box : p.bag).length) w.move(p, i, k, b.box, to)
   }),
   tidy: order([place, small, small], (w, p, at, i, k) => {
     const b = boxAt(w, p, at)
-    if (!b || b.s?.own || i >= b.box.length || k >= b.box.length) return
+    if (!b || (b.s && whose(b.s, p)) || i >= b.box.length || k >= b.box.length) return
     ;[b.box[i], b.box[k]] = [b.box[k], b.box[i]]
   }),
   buy: order([int, small], (w, p, n, i) => {
     const b = boxAt(w, p, ['s', n])
-    return b?.s?.own ? buy(w, p, b.box, i) : null
+    return b?.s && whose(b.s, p) ? buy(w, p, b.box, i) : null
   }),
   loot: order([int, small], (w, p, n, i) => {
     const b = boxAt(w, p, ['s', n])
     if (b?.s) loot(w, p, b.s, i)
   }),
+  // What is one's own, and stays that way.
+  fasten: order([int], (w, p, n) => {
+    const s = w.structs.get(n)
+    return s && Math.hypot(s.x - p.x, s.z - p.z) < 5 ? fasten(w, p, s) : null
+  }),
+  loosen: order([int], (w, p, n) => {
+    const s = w.structs.get(n)
+    return s && Math.hypot(s.x - p.x, s.z - p.z) < 5 ? loosen(w, p, s) : null
+  }),
+  /** Pins a slip of paper to the notice board. */
+  post: order([word(60)], (w, p, text) => ([...w.propsNear(p.x, p.z, 6)].some((s) => s.piece === 'sign' && s.own === 'village') ? post(w, p, text) : null)),
   // Words and gestures.
   speak: order([word(80)], (w, p, text) => {
     const t = text.trim()

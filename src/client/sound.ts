@@ -967,6 +967,32 @@ export class Sound {
       this.hiss(to, { f: 5200, q: 2, d: 0.02, v: 0.16, at })
     }
   }
+  /** A lock: shut, opened, rattled at, slipped, given way, and a wire that breaks in it. */
+  lock(k: 'on' | 'off' | 'shut' | 'slip' | 'snap' | 'open', x?: number, z?: number) {
+    const to = this.dest(x, z, 0.6)
+    if (!to) return
+    const click = (at: number, f: number, v = 0.3) => {
+      this.tone(to, { f, f2: f * 0.8, d: 0.035, v, type: 'square', at })
+      this.hiss(to, { f: f * 2.2, q: 3, d: 0.03, v: v * 0.8, at })
+    }
+    if (k === 'on' || k === 'off') {
+      click(0, k === 'on' ? 900 : 1500, 0.2)
+      click(0.1, k === 'on' ? 1500 : 1000, 0.3)
+      this.tone(to, { f: 230, f2: 170, d: 0.09, v: 0.25, type: 'triangle', at: 0.1 })
+    } else if (k === 'shut') for (let i = 0; i < 4; i++) click(i * 0.07 + Math.random() * 0.02, 520 + (i % 2) * 160, 0.2)
+    else if (k === 'slip') {
+      this.hiss(to, { f: 2600, f2: 1500, q: 4, d: 0.12, v: 0.16 })
+      click(0.11, 760, 0.16)
+    } else if (k === 'snap') {
+      this.tone(to, { f: 3400, f2: 2500, d: 0.16, v: 0.16, type: 'triangle' })
+      click(0, 2200, 0.3)
+    } else {
+      click(0, 1200, 0.22)
+      click(0.09, 1700, 0.26)
+      click(0.19, 2300, 0.3)
+      this.tone(to, { f: 660, f2: 880, d: 0.16, v: 0.12, type: 'triangle', at: 0.2 })
+    }
+  }
   /** Something slipped out without a word. */
   pilfer() {
     const to = this.dest(undefined, undefined, 0.5)

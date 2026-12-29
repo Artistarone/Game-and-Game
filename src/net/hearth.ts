@@ -10,6 +10,8 @@ import { newLed } from '../sim/world.ts'
 import type { Card, Link } from './link.ts'
 import { Lines } from './lines.ts'
 import { round, size, slim, squeeze } from './pack.ts'
+import { shut } from '../sim/locks.ts'
+import { washedUp } from '../sim/company.ts'
 import {
   BEAT, Ends, FAR, flat, flatAct, flatAsked, flatAuras, flatRide, flatSwap, flatWrong, GEAR, LOST, look, motion, NEAR, num, RATE, animal, boat, person, shot, struct, word, zone,
   type Fields, type GuestCard, type HostCard, type Line, type Nod, type Piece,
@@ -80,7 +82,7 @@ interface Guest {
 /** Happenings that matter only to whoever they happen to. */
 const PRIVATE = new Set<Ev['t']>(['gain', 'skill', 'title', 'say', 'made', 'died', 'woke', 'place', 'read', 'open', 'ate', 'dyed', 'talk', 'pocket', 'feel', 'crime', 'fled', 'truce', 'deal', 'task', 'done', 'join', 'cross', 'dice', 'meet'])
 /** Happenings everybody hears of. */
-const PUBLIC = new Set<Ev['t']>(['dawn', 'tide', 'march', 'bell', 'news', 'came', 'boss', 'personGone', 'animalGone', 'unmark'])
+const PUBLIC = new Set<Ev['t']>(['dawn', 'tide', 'march', 'bell', 'news', 'pin', 'came', 'boss', 'personGone', 'animalGone', 'unmark'])
 /** Metres at which something is still seen or heard. */
 const EAR = 75
 
@@ -151,6 +153,8 @@ export class Hearth {
     const soul = (by ?? word(c.s, 24)).replace(/[^\w-]/g, '').slice(0, 40)
     if (!soul || c.v !== this.build) return null
     const id = `v-${soul}`
+    // The one who looks after this island cannot be their own guest.
+    if (id === this.me.id) return null
     // The same person in a newer window.
     for (const g of [...this.guests.values()]) if (g.id === id) this.depart(g)
     const no = this.barred.has(id) ? 3 : this.guests.size >= MOST ? 4 : 0
@@ -167,13 +171,14 @@ export class Hearth {
     const fresh = !p
     if (!p) {
       p = w.newPerson(id, word(c.n, 12).trim() || '나그네', look(c.lk))
+      w.names[id] = p.name
       const [x, z] = shoreOf(w, this.me.x, this.me.z)
       Object.assign(p, { x: x + (w.rng() - 0.5) * 3, z: z + (w.rng() - 0.5) * 2 })
       p.y = w.groundY(p.x, p.z)
       w.away.push(p)
     } else {
       // The same person, by whatever name and with whatever hair they come this time.
-      p.name = word(c.n, 12).trim() || p.name
+      p.name = w.names[id] = word(c.n, 12).trim() || p.name
       if (Array.isArray(c.lk)) p.look = look(c.lk)
     }
     w.changes ??= { nodes: new Set(), structs: new Set() }
@@ -236,9 +241,11 @@ export class Hearth {
     p.y = w.groundY(p.x, p.z)
     p.led = newLed(p)
     p.safe = 5
+    p.left = undefined
     p.act = { k: 'wake', t: 0, len: g.fresh ? 3.6 : 1.4 }
     w.players.push(p)
     w.emit({ t: 'came', who: p.id, name: p.name, on: true })
+    if (g.fresh) washedUp(w, p)
   }
   /** Somebody has gone home. They are kept as they were. */
   depart(g: Guest) {
@@ -250,7 +257,7 @@ export class Hearth {
     w.dismount(p, false)
     if (w.terrain.deep(p.x, p.z) && !w.floorAt(p.x, p.z)) [p.x, p.z] = shoreOf(w, p.x, p.z)
     w.halt(p)
-    Object.assign(p, { act: { k: 'idle' }, led: undefined, swim: false, talking: null, input: { x: 0, z: 0 } })
+    Object.assign(p, { act: { k: 'idle' }, led: undefined, swim: false, talking: null, input: { x: 0, z: 0 }, left: w.days })
     w.players = w.players.filter((q) => q !== p)
     w.away.push(p)
     w.emit({ t: 'came', who: p.id, name: p.name, on: false })
@@ -265,9 +272,10 @@ export class Hearth {
       this.depart(g)
     }
   }
+  /** Everybody is told to go. Whoever only sees the last card knows at once, too. */
   close() {
     for (const g of [...this.guests.values()]) this.depart(g)
-    this.link.leave()
+    this.link.show({ g: 'bye', v: null, t: null, m: null, k: null, l: null, c: null, z: null })
   }
 
   // --------------------------------------------------------------------- telling
@@ -465,6 +473,7 @@ export class Hearth {
     const { w } = this
     if (e.t === 'land') return false
     if (PRIVATE.has(e.t)) return 'by' in e && views.some((v) => v.id === e.by)
+    if (e.t === 'news' && e.to) return views.some((v) => v.id === e.to)
     if (PUBLIC.has(e.t)) return true
     if (e.t === 'duel' || e.t === 'pact') return views.some((v) => v.id === e.a || v.id === e.b)
     let at: { x: number; z: number } | undefined
@@ -492,7 +501,7 @@ export class Hearth {
       g: GEAR.map((k) => flat(p.gear[k])), B: p.bag.length, h: Math.ceil(p.hp), M: p.max, d: end('dead', p.dead), F: Math.round(p.food * 2) / 2, W: Math.round(p.warm), A: Math.ceil(p.breath),
       u: flatAuras(p.auras, at, t.ends), H: p.heat > 0 ? 1 : 0, o: p.aboard, r: flatRide(p.ride), b: p.band, q: p.duel, z: p.talking,
       G: p.goal, T: p.led!.to ? [round(p.led!.to.x), round(p.led!.to.z), p.led!.to.n] : 0, y: p.home ? [round(p.home.x), round(p.home.z)] : 0, N: p.notes, C: p.crosses, V: p.been, P: p.place, w: p.sow, S: end('safe', p.safe),
-      X: flatAsked(p.asked), x: flatSwap(p.swap), R: flatWrong(p.wronged, at, t.ends),
+      X: flatAsked(p.asked), x: flatSwap(p.swap), R: flatWrong(p.wronged, at, t.ends), L: p.pried && p.pried.until > at ? [p.pried.id, round(p.pried.until)] : 0,
     }
     p.bag.forEach((s, i) => (f[`b${i}`] = flat(s)))
     for (const k in p.skills) f[`s${k}`] = p.skills[k as keyof Player['skills']]
@@ -525,7 +534,7 @@ export class Hearth {
     } else if (k === 'b') bag = p.aboard === id ? w.boats.get(id as number)?.hold : undefined
     else {
       const s = w.structs.get(id as number)
-      if (s && Math.hypot(s.x - p.x, s.z - p.z) < 7) bag = s.box
+      if (s && !shut(w, p, s) && Math.hypot(s.x - p.x, s.z - p.z) < 7) bag = s.box
     }
     if (!bag) return
     const f: Fields = { n: bag.length }
@@ -556,7 +565,7 @@ function parts(f: Fields): Fields[] {
 export function likenessOf(w: World, p: Player): ReturnType<World['save']> {
   const d = w.save()
   return {
-    ...d, animals: [], beastBack: {}, tales: d.tales.slice(-8), players: d.players.filter((q) => q.id === p.id),
+    ...d, animals: [], beastBack: {}, tales: w.heard(p, Math.min(p.left ?? w.days, w.days - 3)).slice(-24), players: d.players.filter((q) => q.id === p.id),
     folk: d.folk.map((q) => ({ ...q, bag: [], notes: [], been: [], crosses: [], skills: {}, deeds: undefined, gear: { hand: null, body: null, head: null, back: null, pack: null } })) as unknown as typeof d.folk,
     structs: d.structs.map((s) => ({ ...s, paid: [], ...(s.box ? { box: Array(s.box.length).fill(null) } : {}) })),
     boats: d.boats.map((b) => ({ ...b, hold: Array(b.hold.length).fill(null), paid: [] })),

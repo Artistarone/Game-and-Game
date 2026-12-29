@@ -38,6 +38,10 @@ const APART = 8
 const FLED = 45
 const far = (a: Player, b: Player) => Math.hypot(a.x - b.x, a.z - b.z)
 /** Somebody else who plays. */
+/** Somebody has come here for the first time. */
+export function washedUp(w: World, p: Player) {
+  w.tell(`${p.name}${josa(p.name, '이', '가')} 낯선 해변에 떠밀려 왔다.`)
+}
 export const mate = (w: World, id: string | null | undefined): Player | undefined => (id ? w.players.find((q) => q.id === id && !q.mind) : undefined)
 
 /** Asks another one for something. Where both ask for the same it is agreed. Says why it cannot be. */

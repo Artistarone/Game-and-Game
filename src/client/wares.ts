@@ -19,6 +19,39 @@ const horned = (g: Geo, at: V3[], from: number, to: number, c: (t: number) => TH
   g.loft(p.map((q, i) => ({ p: q, r: lerp(from, to, (i / (p.length - 1)) ** 1.25), c: c(i / (p.length - 1)) })), n, C(0xffffff), { along: true, flat: true })
 }
 
+/** What locks are made of: the metal and its lit edge. */
+const METAL: Partial<Record<ItemId, [number, number]>> = { copper: [0xd07c44, 0xffc991], iron: [0x7a7698, 0xe4dcee], gold: [0xe2a026, 0xfff0a0], frostIron: [0x7c9cd6, 0xecfaff] }
+/** A lock to hang on something, its face towards +z. */
+export function padlock(g: Geo, metal: ItemId = 'iron') {
+  const [c, edge] = (METAL[metal] ?? METAL.iron!).map(C)
+  g.finish(0.85, 0, () => {
+    const bow = curve([[-0.165, -0.02, 0], [-0.175, 0.16, 0], [-0.11, 0.31, 0], [0, 0.35, 0], [0.11, 0.31, 0], [0.175, 0.16, 0], [0.165, -0.02, 0]], 12)
+    g.loft(bow.map((p) => ({ p, r: 0.043 })), 6, lit(edge, 0.3), { along: true, flat: true })
+    // Wider at the top than at the foot, with a rim round the face.
+    const ring = (y: number, w: number, d: number): V3[] => [[-w, y, -d], [w, y, -d], [w * 1.04, y, 0], [w, y, d], [-w, y, d], [-w * 1.04, y, 0]]
+    g.grid([ring(-0.46, 0.2, 0.08), ring(-0.4, 0.25, 0.11), ring(-0.08, 0.29, 0.12), ring(0, 0.26, 0.1)], lit(c, 0.26), { loop: true, cap: [true, true] })
+    g.move(0, -0.225, 0.118, () => g.box(0.36, 0.25, 0.03, lit(edge, 0.12), 0.014, true))
+    for (const [x, y] of [[-0.215, -0.09], [0.215, -0.09], [-0.19, -0.37], [0.19, -0.37]]) g.move(x, y, 0.12, () => g.box(0.045, 0.045, 0.03, edge, 0.012, true))
+  })
+  const dark = C(0x2a1c26)
+  g.move(0, -0.2, 0.137, () => g.hull(Array.from({ length: 8 }, (_, i) => [sin((i / 8) * TAU) * 0.045, cos((i / 8) * TAU) * 0.045, 0] as V3).concat([[0, 0, 0.004]]), dark))
+  g.face([[-0.022, -0.21, 0.139], [0.022, -0.21, 0.139], [0.036, -0.31, 0.139], [-0.036, -0.31, 0.139]], dark, [0, -0.25, -1])
+}
+/** Thin pieces of metal, bent at the tip. */
+function wires(g: Geo) {
+  g.finish(0.9, 0, () => {
+    const one = (dx: number, tilt: number, tip: V3[], c: number) => g.move(dx, 0, dx * 0.4, () => {
+      const p = curve([[0, -0.5, 0], [0.012, -0.2, 0], [0, 0.12, 0], ...tip], 16)
+      g.loft(p.map((q, i) => ({ p: q, r: lerp(0.03, 0.021, i / 16) })), 5, lit(C(c), 0.34), { along: true, flat: true })
+      // The end one holds is rolled up.
+      const eye = Array.from({ length: 9 }, (_, i) => [sin((i / 8) * TAU) * 0.062, -0.56 - cos((i / 8) * TAU) * 0.062, 0] as V3)
+      g.loft(eye.map((q) => ({ p: q, r: 0.026 })), 5, lit(C(c), 0.34), { along: true, flat: true })
+    }, 0, 0, tilt)
+    one(-0.15, 0.24, [[0, 0.36, 0], [0.07, 0.47, 0], [0.15, 0.44, 0]], 0xd9d2e2)
+    one(0, 0, [[0, 0.4, 0], [-0.03, 0.5, 0], [-0.12, 0.52, 0], [-0.13, 0.43, 0]], 0xb7b0cc)
+    one(0.16, -0.26, [[0, 0.34, 0], [0.05, 0.4, 0], [0, 0.46, 0], [0.05, 0.52, 0]], 0xe9e0d4)
+  })
+}
 function slabs(g: Geo) {
   const r = mulberry(4)
   const cols = [0xb8603f, 0xe09762, 0xc97448, 0xefb27c]
@@ -327,8 +360,10 @@ function pot(g: Geo) {
 }
 
 /** Draws one of them, and says whether it knew how. */
-export function ware(g: Geo, id: ItemId): boolean {
+export function ware(g: Geo, id: ItemId, parts?: ItemId[]): boolean {
   switch (id) {
+    case 'lock': padlock(g, parts?.[0]); break
+    case 'wire': wires(g); break
     case 'sandstone': slabs(g); break
     case 'sulfur': brimstone(g); break
     case 'sting': stinger(g); break

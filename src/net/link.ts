@@ -12,6 +12,8 @@ export interface Peer {
   /** Known to the place where the game is shown, and the same on every device of one person. */
   by: string | null
   card: Card
+  /** The how manieth card this is, of all that have been held up there. */
+  nth?: number
 }
 export interface Link {
   /** What fits on a card here, in bytes, with a little to spare. */
@@ -33,6 +35,8 @@ export const SPACE = 4000
 /** Bytes that are left on everybody's card for what all others may read. */
 const FRONT = 220
 
+/** Cards of all islands that have been held up by this window. Whoever shows the same number has not said anything since. */
+let said = 0
 /** A place within a place: what is said there stands on a corner of the same card, and only those look at it who are there, too. */
 export function within(hall: Link, name: string): Link {
   let card: Card = {}
@@ -42,20 +46,21 @@ export function within(hall: Link, name: string): Link {
     space: hall.space - FRONT,
     show(patch) {
       card = merged(card, patch)
-      hall.show({ in: [name, card] })
+      hall.show({ in: [name, card, ++said] })
     },
     peers() {
       const now = hall.peers()
       if (now === seen) return list
       seen = now
-      const had = new Map(list.map((p) => [p.card, p]))
+      const had = new Map(list.map((p) => [p.id, p]))
       list = []
       for (const p of now) {
         const at = p.card.in
         if (!Array.isArray(at) || at[0] !== name || typeof at[1] !== 'object' || at[1] === null) continue
-        // Whoever has not said anything new is still the very same.
-        const old = had.get(at[1] as Card)
-        list.push(old?.id === p.id ? old : { ...p, card: at[1] as Card })
+        // Whoever has not said anything new is still the very same, even if their card has been handed out once more.
+        const old = had.get(p.id)
+        const nth = nthOf(at)
+        list.push(old && old.nth === nth && old.by === p.by ? old : { ...p, card: at[1] as Card, nth })
       }
       return list
     },
@@ -64,6 +69,8 @@ export function within(hall: Link, name: string): Link {
     leave: () => hall.show({ in: null }),
   }
 }
+
+const nthOf = (at: unknown) => (Array.isArray(at) && typeof at[2] === 'number' ? at[2] : 0)
 
 // ------------------------------------------------- where the game is shown as an artifact
 
@@ -89,11 +96,12 @@ function overRoom(r: Room): Lobby {
   let list: Peer[] = []
   // Cards of a window that nobody looks at only change once a second. What is on the corner for the island is called out then, too.
   let calls = !!r.emit
-  const called = new Map<string, { now: unknown; over: Card | undefined }>()
+  const called = new Map<string, unknown>()
   let news = false
   r.on?.(CALL, (m) => {
     if (m.sameTab) return
-    called.set(m.peer, { now: m.data, over: r.peers().find((p) => p.peer === m.peer)?.presence })
+    if (nthOf(m.data) <= nthOf(called.get(m.peer))) return
+    called.set(m.peer, m.data)
     news = true
   }, () => {})
   const self: Lobby = {
@@ -109,9 +117,9 @@ function overRoom(r: Room): Lobby {
       seen = now
       news = false
       list = now.filter((p) => p.kind === 'viewer').map((p) => {
+        // Whichever of the two is the later one. Whoever is on no island any more is not called back by an old call.
         const c = called.get(p.peer)
-        if (c && c.over !== p.presence) called.delete(p.peer)
-        return { id: p.peer, mine: p.sameTab, by: p.by, card: c && c.over === p.presence ? { ...p.presence, in: c.now } : p.presence }
+        return { id: p.peer, mine: p.sameTab, by: p.by, card: p.presence.in && nthOf(c) > nthOf(p.presence.in) ? { ...p.presence, in: c } : p.presence }
       })
       return list
     },

@@ -200,7 +200,7 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
   const id = s.id
   const c = C(item(id).color)
   const parts = s.make?.parts
-  if (ware(g, id)) return g
+  if (ware(g, id, parts)) return g
   switch (id) {
     case 'branch':
       for (const [x, y, r, k] of [[-0.09, 0.05, 0.3, 0.5], [0.08, 0.05, -0.25, 0.36], [0, 0.14, 0.05, 0.62]]) {
@@ -368,5 +368,7 @@ export function iconTurn(id: ItemId): [number, number, number] {
   if (id === 'crab') return [0.75, 0.3, 0]
   if (id === 'firepot' || id === 'cactus' || id === 'date' || id === 'frostHeart') return [0.2, 0.35, 0]
   if (id === 'crystal') return [0.2, 0.3, 0]
+  if (id === 'lock') return [0.12, 0.46, 0.08]
+  if (id === 'wire') return [0.1, 0.2, -0.5]
   return [0.42, 0.62, 0]
 }

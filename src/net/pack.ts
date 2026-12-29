@@ -68,6 +68,13 @@ export async function squeeze(text: string): Promise<string> {
   for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192))
   return (flat ? FLAT : PLAIN) + btoa(s)
 }
+/** The same without pressing it, for when there is no time left. */
+export function plain(text: string): string {
+  const b = new TextEncoder().encode(text)
+  let s = ''
+  for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192))
+  return PLAIN + btoa(s)
+}
 export async function unfold(s: string): Promise<string> {
   const raw = atob(s.slice(1))
   if (raw.length > MOST) throw new Error('too large')

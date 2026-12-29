@@ -4,6 +4,7 @@ import { CROPS, item, type ItemId } from './data.ts'
 import { clamp, range } from './rng.ts'
 import { stow, worth } from './trade.ts'
 import { taken } from './law.ts'
+import { helped, pried } from './locks.ts'
 import { josa, type Act, type Player, type Struct, type World } from './world.ts'
 
 /** How far along a crop is, 0 to 1. */
@@ -26,6 +27,7 @@ export function tend(w: World, p: Player, s: Struct) {
 /** The hands are done with a field. */
 export function finishToil(w: World, p: Player, a: Extract<Act, { k: 'toil' }>) {
   const s = a.id === undefined ? undefined : w.structs.get(a.id)
+  if (s && a.what === 'pick') return pried(w, p, s)
   if (!s || s.piece !== 'plot') return
   if (a.what === 'sow' && !s.crop && p.sow && CROPS[p.sow] && w.take(p, p.sow, 1)) {
     s.crop = { id: p.sow, from: w.days, ripe: w.days + CROPS[p.sow]!.days * range(w.rng, 0.92, 1.1) * (1 - p.skills.farm / 350) }
@@ -40,12 +42,13 @@ export function finishToil(w: World, p: Player, a: Extract<Act, { k: 'toil' }>) 
     w.gain(p, 'farm', 1.6)
     w.emit({ t: 'field', id: s.id, by: p.id, k: 'reaped' })
     if (s.own && !p.mind) taken(w, p, s, worth({ id }) * n)
+    else helped(w, p, s, { id, n })
   } else return
   // On to the next one, so that a field is one press and not twelve.
   let best: Struct | null = null
   let bd = 5
   for (const q of w.propsNear(p.x, p.z, 5)) {
-    if (q.piece !== 'plot' || q.own !== s.own || (a.what === 'sow' ? !!q.crop : grown(w, q) < 1 || q.crop?.id !== undefined && !q.crop)) continue
+    if (q.piece !== 'plot' || q.own !== s.own || q.by !== s.by || (a.what === 'sow' ? !!q.crop : grown(w, q) < 1 || q.crop?.id !== undefined && !q.crop)) continue
     const d = Math.hypot(q.x - p.x, q.z - p.z)
     if (d < bd) [best, bd] = [q, d]
   }

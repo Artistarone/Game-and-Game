@@ -25,6 +25,7 @@ import { newWhale } from './whale.ts'
 import { chill, skyAt, type Sky } from './sky.ts'
 import type { Mime } from './talk.ts'
 import { placeAt, PLACES, type PlaceId } from './places.ts'
+import { mine, nameFor, tackle } from './locks.ts'
 import { tickCompany, type Asked, type Plea, type Swap, type Wrong } from './company.ts'
 
 export type { Node } from './populate.ts'
@@ -75,6 +76,27 @@ export interface Struct {
   crop?: { id: ItemId; from: number; ripe: number }
   /** What is written on it. */
   text?: string
+  /** Who put it up, if somebody who plays did. */
+  by?: string
+  /** Keeps everybody else out of a box, and what it is made of. */
+  lock?: { by: string; with: Stack }
+}
+/** Something people talk about, or something only one of them has to know. */
+export interface Tale {
+  day: number
+  text: string
+  of?: string
+  /** What is told once a day and added to. */
+  key?: string
+  gone?: [string, number][]
+  who?: string
+}
+/** A slip of paper on the notice board. */
+export interface Pin {
+  by: string
+  name: string
+  day: number
+  text: string
 }
 /** Raiders on their way to the village, in it, or on their way back. */
 export interface Raid {
@@ -197,6 +219,10 @@ export interface Player {
   asked: Asked | null
   swap: Swap | null
   wronged: Wrong | null
+  /** A lock that gives way to one's hands for the moment. */
+  pried: { id: number; until: number } | null
+  /** Day on which they went away. Those who are here have none. */
+  left?: number
   /** What another player is good at, as far as it is known on this screen. */
   title?: string
   /** People who live here on their own have one. */
@@ -310,12 +336,14 @@ export type Ev =
   /** Between two who play: `a` has asked `b`, and what became of it. */
   | { t: 'pact'; a: string; b: string; what: Plea; st: 'asked' | 'refused' | 'open' | 'done' | 'off' }
   | { t: 'bell'; x: number; z: number }
-  | { t: 'news'; text: string }
+  | { t: 'news'; text: string; to?: string; key?: string }
+  | { t: 'pin'; pin: Pin }
+  | { t: 'lock'; by: string; id: number; x: number; z: number; k: 'on' | 'off' | 'shut' | 'slip' | 'snap' | 'open' }
 
 export const SEEN = 64
 export const SAILED = 128
 /** What a person has besides body and belongings. Kept islands from before get it on opening. */
-const FRESH = () => ({ course: null, helm: null, swim: false, breath: BREATH, walk: { left: -1, best: 0, t: 0 }, auras: [] as Aura[], cds: {} as Record<string, number>, kx: 0, kz: 0, heat: 0, next: null, beat: 0, place: null, placeT: 0, arm: null, armWait: 0, band: 'free' as Band, talking: null, duel: null, sow: null, asked: null, swap: null, wronged: null })
+const FRESH = () => ({ course: null, helm: null, swim: false, breath: BREATH, walk: { left: -1, best: 0, t: 0 }, auras: [] as Aura[], cds: {} as Record<string, number>, kx: 0, kz: 0, heat: 0, next: null, beat: 0, place: null, placeT: 0, arm: null, armWait: 0, band: 'free' as Band, talking: null, duel: null, sow: null, asked: null, swap: null, wronged: null, pried: null })
 /** Things made for fighting, as against tools one can also fight with. */
 const ARMS: ItemId[] = ['sword', 'twin', 'hammer', 'spear', 'bow', 'staff']
 export const aimAt = (b: Body): Target => (isPerson(b) ? { t: 'person', id: b.id, hit: true } : { t: 'animal', id: b.id, hit: true })
@@ -372,7 +400,11 @@ export class World implements Ground {
   /** Above nothing once somebody has talked them into it. */
   plot = 0
   /** What people will be telling each other. */
-  tales: { day: number; text: string }[] = []
+  tales: Tale[] = []
+  /** What is pinned to the village's notice board, the newest last. */
+  pins: Pin[] = []
+  /** What everybody who has ever played here is called. */
+  names: Record<string, string> = {}
   nextId = 100000
   boats = new Map<number, Boat>()
   /** Days on which the other great ones are back. */
@@ -886,7 +918,7 @@ export class World implements Ground {
     else if (PIECES[s.piece].layer === 'prop') for (const n of [...this.nodesNear(s.x, s.z, 2)]) if (Math.hypot(n.x - s.x, n.z - s.z) < 0.7 + NODES[n.kind].solid * n.s) this.dropNode(n)
   }
 
-  private morning() {
+  morning() {
     this.emit({ t: 'dawn', day: this.day })
     this.bringTide()
     hoard(this)
@@ -895,10 +927,27 @@ export class World implements Ground {
     dawn(this)
   }
   /** Something people will talk about. */
-  tell(text: string) {
-    this.tales.push({ day: this.days, text })
-    if (this.tales.length > 60) this.tales.shift()
-    this.emit({ t: 'news', text })
+  tell(text: string, o: Omit<Tale, 'day' | 'text'> = {}) {
+    // Something that is only known better by now takes the place of what was told before.
+    const same = o.key ? this.tales.findIndex((t) => t.key === o.key && t.of === o.of && Math.floor(t.day) === this.day) : -1
+    if (same >= 0) this.tales.splice(same, 1)
+    this.tales.push({ day: this.days, text, ...o })
+    if (this.tales.length > 80) this.tales.shift()
+    if (!this.mirror) this.emit({ t: 'news', text, ...(o.of ? { to: o.of } : {}), ...(o.key ? { key: o.key } : {}) })
+  }
+  /** What has been told since a certain day that this person may hear. */
+  heard(p: Player, since = -1): Tale[] {
+    return this.tales.filter((t) => t.day > since && (!t.of || t.of === p.id))
+  }
+  /** Whatever should be back by now is back, without anybody seeing it come. */
+  catchUp() {
+    for (const id of this.gone) {
+      const n = this.nodes.get(id)
+      if (!n) this.gone.delete(id)
+      else if (n.back && this.days >= n.back) this.comeBack(n)
+    }
+    for (const [id, p] of this.piles) if (this.days > p.until) this.piles.delete(id)
+    this.tideWas = this.tide()
   }
   *plots(): Generator<Struct> {
     for (const s of this.propList) if (s.piece === 'plot') yield s
@@ -960,6 +1009,7 @@ export class World implements Ground {
   }
   addPlayer(id: string, name: string, look: Look): Player {
     const p = this.newPerson(id, name, look)
+    this.names[id] = name
     p.y = this.groundY(p.x, p.z)
     this.players.push(p)
     return p
@@ -1196,7 +1246,7 @@ export class World implements Ground {
     let out = r.out as ItemId
     if (r.id === 'dye') out = ({ flowerRed: 'dyeRed', flowerBlue: 'dyeBlue', flowerYellow: 'dyeYellow' } as Partial<Record<ItemId, ItemId>>)[picks[0]] ?? 'dyeRed'
     const stack: Stack = { id: out, n: r.n ?? 1 }
-    if (item(out).kind === 'gear' || DISHES.includes(out)) {
+    if (item(out).kind === 'gear' || out === 'lock' || DISHES.includes(out)) {
       const s = p.skills[r.skill]
       const roll = this.rng() * 100 + s * 0.8
       stack.make = { parts: picks, q: roll > 128 ? 3 : roll > 86 ? 2 : roll < 14 ? 0 : 1, by: p.name }
@@ -1252,8 +1302,10 @@ export class World implements Ground {
     if (d.dye !== undefined && d.kind === 'use') {
       const worn = p.gear.body ?? p.gear.back ?? p.gear.head
       if (!worn && !p.helm) return this.say(p, '물들일 옷을 입고 있지 않습니다')
-      this.dye(p, i, p.gear.body ? 'body' : p.gear.back ? 'back' : 'head')
+      return this.dye(p, i, p.gear.body ? 'body' : p.gear.back ? 'back' : 'head')
     }
+    if (s.id === 'lock') this.say(p, '당신의 상자를 열면 채울 수 있습니다')
+    if (s.id === 'wire') this.say(p, '남의 자물쇠가 채워진 상자를 누르면 씁니다')
   }
   dye(p: Player, i: number, slot: GearSlot) {
     // Whoever stands at the helm of their own boat dyes its sail.
@@ -1902,7 +1954,7 @@ export class World implements Ground {
           p.dir = s.r * (Math.PI / 2)
           p.act = { k: 'sleep', t: 0, len: 2.2 }
         }
-      } else this.emit({ t: 'open', by: p.id, id: s.id })
+      } else tackle(this, p, s)
     }
   }
 
@@ -2184,6 +2236,7 @@ export class World implements Ground {
       if (piece !== 'fence' && !f) return { ok: false, why: '벽은 바닥 가장자리에 세웁니다', ...at, y }
       const old = this.edges.get(edgeKey(tx, tz, e))
       if (old?.piece === piece) return { ok: false, why: '이미 있습니다', ...at, y }
+      if (old?.own) return { ok: false, why: '남의 것입니다', ...at, y }
       if (!f) {
         if (this.terrain.h(at.x, at.z) < -0.6) return { ok: false, why: '물이 너무 깊습니다', ...at, y }
         for (const n of this.nodesNear(at.x, at.z, 2)) {
@@ -2263,6 +2316,9 @@ export class World implements Ground {
     if (!at.ok) return at.why
     if (Math.hypot(at.x - p.x, at.z - p.z) > 18) return '너무 멉니다'
     const bill = this.bill(piece, mat, p)
+    const old = PIECES[piece].layer === 'edge' ? this.edges.get(edgeKey(at.tx, at.tz, at.r)) : undefined
+    const no = old && this.others(p, old)
+    if (no) return no
     for (const b of bill) if (this.count(p, b.id) < b.n) return `${item(b.id).name}${josa(item(b.id).name, '이', '가')} 모자랍니다`
     for (const b of bill) this.take(p, b.id, b.n)
     if (PIECES[piece].layer === 'boat') {
@@ -2270,16 +2326,19 @@ export class World implements Ground {
       this.gain(p, 'build', piece === 'sail' ? 8 : 3)
       return null
     }
-    if (PIECES[piece].layer === 'edge') {
-      const old = this.edges.get(edgeKey(at.tx, at.tz, at.r))
-      if (old) this.remove(old, p)
-    }
-    const s: Struct = { id: this.nextId++, piece, mat, x: at.x, y: at.y, z: at.z, r: at.r, tx: at.tx, tz: at.tz, paid: bill, born: this.now }
+    if (old) this.remove(old, p)
+    const s: Struct = { id: this.nextId++, piece, mat, x: at.x, y: at.y, z: at.z, r: at.r, tx: at.tx, tz: at.tz, paid: bill, born: this.now, by: p.id }
     if (HOLDS.includes(piece)) s.box = Array(BAG_SLOTS).fill(null)
     this.addStruct(s)
     this.emit({ t: 'built', id: s.id, piece, x: s.x, y: s.y, z: s.z })
     this.gain(p, 'build', PIECES[piece].layer === 'prop' ? 1.4 : 0.8)
     if (piece === 'bed' || piece === 'tent') p.home = { x: s.x, z: s.z }
+    // The first roof over one's head is worth a word.
+    if (piece === 'roof' && !p.deeds.house) {
+      p.deeds.house = 1
+      const at = placeAt(this, s.x, s.z)
+      this.tell(`${p.name}${josa(p.name, '이', '가')} ${at ? `${PLACES[at].name}에 ` : ''}집을 지었다.`)
+    }
     return null
   }
   addStruct(s: Struct) {
@@ -2318,12 +2377,26 @@ export class World implements Ground {
       else this.wallW[c] = v
     }
   }
+  /** Whose work it is, if this person may not take it apart. */
+  private others(p: Player, s: Struct): string | null {
+    if (s.own) return '남의 것입니다'
+    // At home one may tidy up after everybody, and so one may on one's own floor.
+    if (mine(p, s) || p.id === 'me') return null
+    if (PIECES[s.piece].layer !== 'floor') for (const [i, j] of [[0, 0], ...(PIECES[s.piece].layer === 'edge' ? [s.r === 0 ? [0, -1] : [-1, 0]] : [])]) {
+      const f = this.floors.get(tileKey(s.tx + i, s.tz + j))
+      if (f?.by && mine(p, f)) return null
+    }
+    const name = nameFor(this, s.by ?? 'me')
+    return `${name}${josa(name, '이', '가')} 지은 것입니다`
+  }
   /** Takes a piece apart. Everything that went into it comes back. */
   dismantle(p: Player, id: number): string | null {
     const s = this.structs.get(id)
     if (!s) return null
     if (Math.hypot(s.x - p.x, s.z - p.z) > 18) return '너무 멉니다'
-    if (s.own) return '남의 것입니다'
+    const no = this.others(p, s)
+    if (no) return no
+    if (s.lock && s.lock.by !== p.id) return '자물쇠가 채워져 있습니다'
     if (s.box?.some(Boolean)) return `${PIECES[s.piece].name}${josa(PIECES[s.piece].name, '이', '가')} 비어 있지 않습니다`
     if (PIECES[s.piece].layer === 'floor') {
       const on = this.propList.find((q) => tileOf(q.x) === s.tx && tileOf(q.z) === s.tz && q.piece !== 'rug')
@@ -2336,6 +2409,7 @@ export class World implements Ground {
       }
     }
     this.remove(s, p)
+    if (s.lock) this.give(p, s.lock.with, true)
     return null
   }
   remove(s: Struct, p: Player | null) {
@@ -2471,13 +2545,13 @@ export class World implements Ground {
       beastBack: this.beastBack, whale: this.whale, pirateBack: this.pirateBack,
       structs: [...this.structs.values()].map((s) => ({ ...s, born: -99 })), piles: [...this.piles.values()],
       animals: this.animals.filter((a) => a.sp !== 'sprite' && a.sp !== 'shark').map((a) => ({ ...a, foe: null, prey: null, st: 'idle' as const, t: 1, cast: null, auras: [], cds: {} })),
-      keeper: this.keeper, stoneBack: this.stoneBack, camp: this.camp, village: this.village, raidDay: this.raidDay, plot: this.plot, tales: this.tales,
+      keeper: this.keeper, stoneBack: this.stoneBack, camp: this.camp, village: this.village, raidDay: this.raidDay, plot: this.plot, tales: this.tales, pins: this.pins, names: this.names,
       players: [...this.players.filter((p) => !p.mind), ...this.away].map(resting),
       folk: [...this.players.filter((p) => p.mind && p.band !== 'pirate'), ...this.resting].map(resting),
     }
   }
   /** Things this version of the game no longer has are left behind, so that a kept island always opens. */
-  static load(d: ReturnType<World['save']>): World {
+  static load(d: ReturnType<World['save']>, self = 'me'): World {
     const w = new World(d.seed)
     const known = <T extends { id: ItemId; make?: Stack['make'] }>(q: T | null): q is T => !!q && q.id in ITEMS && (q.make?.parts ?? []).every((m) => m in ITEMS)
     const bag = (b: Bag, size = b.length): Bag => Array.from({ length: size }, (_, i) => (known(b[i] ?? null) ? b[i] : null))
@@ -2487,7 +2561,7 @@ export class World implements Ground {
     if (d.lay === w.lay) w.restore(d)
     for (const n of [...w.nodes.values()]) if (n.id > w.baseCount) w.dropNode(n)
     for (const n of d.extra) if (n.kind in NODES) w.addNode({ ...n })
-    for (const s of d.structs) if (s.piece in PIECES && s.mat in ITEMS) w.addStruct({ ...s, paid: s.paid.filter(known), ...(s.box ? { box: bag(s.box) } : {}), ...(s.crop && !(s.crop.id in CROPS) ? { crop: undefined } : {}) })
+    for (const s of d.structs) if (s.piece in PIECES && s.mat in ITEMS) w.addStruct({ ...s, paid: s.paid.filter(known), ...(s.box ? { box: bag(s.box) } : {}), ...(s.crop && !(s.crop.id in CROPS) ? { crop: undefined } : {}), ...(s.lock && !known(s.lock.with) ? { lock: undefined } : {}) })
     for (const p of d.piles) w.piles.set(p.id, { ...p, items: p.items.filter(known) })
     w.animals = d.animals.filter((a) => a.sp in SPECIES).map((a) => ({ ...a, auras: [], cds: {}, cast: null }))
     w.stoneBack = d.stoneBack ?? 0
@@ -2500,6 +2574,8 @@ export class World implements Ground {
     w.raidDay = d.raidDay ?? -1
     w.plot = d.plot ?? 0
     w.tales = d.tales ?? []
+    w.pins = d.pins ?? []
+    w.names = d.names ?? {}
     Object.assign(w.keeper, d.keeper)
     w.nextId = d.nextId
     w.players = []
@@ -2517,8 +2593,9 @@ export class World implements Ground {
       const q: Player = { ...p, ...FRESH(), band: p.band ?? 'free', max: p.max ?? 100, skills, gear, bag: bag(p.bag, Math.max(p.bag.length, BAG_SLOTS)), seen, saw, sailed, aboard, warm: p.warm ?? 0, crosses: p.crosses ?? [], been: (p.been ?? []).filter((k) => k in PLACES), ride, deeds: { ...DEEDS(), ...p.deeds } }
       if (q.mind) q.mind = { ...MIND(), ...q.mind }
       // Whoever came to visit is not here before they knock again.
-      if (!q.mind && q.id !== 'me') q.aboard = null
-      ;(q.mind ? (q.mind.back > w.days ? w.resting : w.players) : q.id === 'me' ? w.players : w.away).push(q)
+      if (!q.mind) w.names[q.id] = q.name
+      if (!q.mind && q.id !== self) q.aboard = null
+      ;(q.mind ? (q.mind.back > w.days ? w.resting : w.players) : q.id === self ? w.players : w.away).push(q)
     }
     for (const p of w.players) if (!p.mind) w.arriveAt(p.x, p.z)
     // Everyone aboard has a place there, and no place is kept for somebody who is gone.
@@ -2558,7 +2635,7 @@ function layOf(nodes: Node[]): number {
 }
 /** A person as they are put away: standing still, with nothing going on. */
 const resting = (p: Player) => ({
-  ...p, ...FRESH(), led: undefined, band: p.band, act: { k: 'idle' as const }, goal: null, path: null, input: { x: 0, z: 0 }, dead: 0, hp: p.dead ? 70 : p.hp, hurtAt: -99, seen: p.mind ? '' : [...p.seen].join(''), sailed: p.mind || !p.sailed.includes(1) ? '' : [...p.sailed].join(''), saw: Object.fromEntries(Object.entries(p.saw).map(([k, v]) => [k, [...v!].join('')])),
+  ...p, ...FRESH(), led: undefined, title: undefined, band: p.band, act: { k: 'idle' as const }, goal: null, path: null, input: { x: 0, z: 0 }, dead: 0, hp: p.dead ? 70 : p.hp, hurtAt: -99, seen: p.mind ? '' : [...p.seen].join(''), sailed: p.mind || !p.sailed.includes(1) ? '' : [...p.sailed].join(''), saw: Object.fromEntries(Object.entries(p.saw).map(([k, v]) => [k, [...v!].join('')])),
   ...(p.mind ? { mind: { ...p.mind, foe: null, st: 'idle' as const, wait: 0, hunt: null, held: null, flee: null, home: p.mind.base ?? p.mind.home, base: undefined, step: null } } : {}),
 })
 /** Korean particles depend on whether the last syllable is closed. */

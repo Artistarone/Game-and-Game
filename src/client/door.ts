@@ -1,10 +1,13 @@
 // The door between this island and those of others: who has theirs open just now, having guests, and going there.
+// It also leads to the island that belongs to nobody and is there for all.
 
 import { Hearth } from '../net/hearth.ts'
+import { ALL, wake, type Mine, type Woken } from '../net/keep.ts'
+import { findShelf, ShelfError, type Kept, type Shelf } from '../net/shelf.ts'
 import { findLobby, type Lobby } from '../net/link.ts'
 import { Visit } from '../net/visit.ts'
 import { num, roomOf, word, type LobbyCard } from '../net/wire.ts'
-import type { Look, Player, World } from '../sim/world.ts'
+import { josa, type Look, type Player, type World } from '../sim/world.ts'
 
 declare const BUILD: string
 /** Only windows with the very same game in them understand each other. */
@@ -20,6 +23,19 @@ export interface Isle {
   peer: string
 }
 export const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+/** The same letters somebody is known by to whoever has an island in hand. */
+const clean = (s: string) => `v-${s.replace(/[^\w-]/g, '').slice(0, 40)}`
+/** What is known of the island for all without being there. */
+export interface Commons {
+  /** What lay there when it was last looked at. */
+  kept: Kept | null
+  /** Whether one may look after it oneself. `null`: that will turn out. */
+  may: boolean | null
+  /** By what one is known there. */
+  me: string
+}
+/** How one gets to the island for all: by waking it, or by joining whoever is there. */
+export type Way = { k: 'keep'; woken: Woken } | { k: 'visit'; visit: Visit } | { k: 'no'; why: string }
 
 export class Door {
   private lobby: Lobby | null = null
@@ -37,20 +53,82 @@ export class Door {
   why: Visit['why'] = null
   /** One's own island, as long as others can come to it. */
   hearth: Hearth | null = null
+  /** What is known of the island for all. `null`: there is none here, or nothing is known yet. */
+  commons: Commons | null = null
+  private readonly shelf: Promise<Shelf | null>
+  private readonly soul: string
+  /** The same person wants to go on in another window. */
+  onHeir: (() => void) | null = null
 
-  constructor() {
+  constructor(soul: string) {
+    this.soul = soul
     this.found = findLobby().then((l) => {
       this.lobby = l
       this.known = true
       return l
     })
+    this.shelf = findShelf()
+    void this.look()
+  }
+  /** Whether somebody was on the island for all when that was last looked at. */
+  private busy = false
+  /** Looks what lies on the shelf, and once more when everybody has left. */
+  watch() {
+    const now = !!this.all() || this.waker() !== null
+    if (this.busy && !now) void pause(1500).then(() => this.look())
+    this.busy = now
+  }
+  /** Looks what lies on the shelf. */
+  async look() {
+    const shelf = await this.shelf
+    if (!shelf) return
+    try {
+      const [kept, may, me] = await Promise.all([shelf.look(), shelf.papers.may(), this.self()])
+      this.commons = { kept, may, me }
+    } catch (e) {
+      console.debug('shelf', e)
+    }
+  }
+  /** What one is known by to everybody else, on every device. */
+  private async self(): Promise<string> {
+    const { claude } = window as { claude?: { use?(name: string): Promise<unknown> } }
+    if (claude?.use) {
+      const user = await claude.use('user').catch(() => null) as { id?(): Promise<string | null> } | null
+      const id = await user?.id?.().catch(() => null)
+      if (id) return clean(id)
+      const lobby = await this.found
+      await this.until(() => !!lobby?.peers().some((p) => p.mine), 3, () => !lobby)
+      const by = lobby?.peers().find((p) => p.mine)?.by
+      if (by) return clean(by)
+    }
+    return clean(this.soul)
   }
   /** Whether there is a place where others can be met. */
   get public() {
     return !!this.lobby
   }
-  /** All islands that are open just now, the liveliest first. */
+  /** All islands of others that are open just now, the liveliest first. */
   isles(): Isle[] {
+    return this.opened().filter((i) => i.id !== ALL)
+  }
+  /** The island for all, if somebody is there. */
+  all(): Isle | null {
+    return this.opened().find((i) => i.id === ALL) ?? null
+  }
+  /** Who is about to wake the island for all, if somebody is. */
+  waker(): string | null {
+    const p = this.lobby?.peers().find((q) => !q.mine && q.card.g === 'way' && q.card.v === build && num(q.card.c) > 0)
+    return p ? word(p.card.n, 12) || '누군가' : null
+  }
+  /** Whether somebody is there with another version of the game, so that one cannot join them. */
+  private strange() {
+    return !!this.lobby?.peers().some((p) => !p.mine && p.card.g === 'open' && p.card.i === ALL && p.card.v !== build)
+  }
+  private who(peer: string): string {
+    const p = this.lobby?.peers().find((q) => q.id === peer)
+    return p ? clean(p.by ?? word((p.card as LobbyCard).s, 24)) : ''
+  }
+  private opened(): Isle[] {
     const out = new Map<string, Isle>()
     for (const p of this.lobby?.peers() ?? []) {
       const c = p.card as LobbyCard
@@ -90,11 +168,12 @@ export class Door {
     this.due = 1.5
     if (this.wanted && !this.hearth) void this.unlock()
     this.tell()
+    if (this.onHeir && this.id === ALL && this.lobby?.peers().some((p) => !p.mine && p.card.g === 'heir' && this.who(p.id) === this.me!.id)) this.onHeir()
   }
   /** What everybody can read who has the game open: whose island this is, and how many are there. */
   private tell() {
     const h = this.hearth
-    const card = h ? { g: 'open', v: build, i: this.id, n: this.me!.name, c: h.people.length, d: this.w!.day + 1 } : { g: null, v: null, i: null, n: null, c: null, d: null }
+    const card = h ? { g: 'open', v: build, i: this.id, n: this.me!.name, c: h.people.length, d: this.w!.day + 1, s: this.id === ALL ? this.soul : null } : { g: null, v: null, i: null, n: null, c: null, d: null, s: null }
     const s = JSON.stringify(card)
     if (s === this.said) return
     this.said = s
@@ -117,7 +196,7 @@ export class Door {
     const lobby = await Promise.race([this.found, this.until(() => false, sec, enough).then(() => null)])
     // Whose window it is one learns where everybody meets. Whoever else claims it in there is not believed.
     let isle: Isle | undefined
-    if (!lobby || !(await this.until(() => !!(isle = this.isles().find((q) => q.id === id)), sec, enough))) return null
+    if (!lobby || !(await this.until(() => !!(isle = this.opened().find((q) => q.id === id)), sec, enough))) return null
     const v = new Visit(lobby.join(roomOf(id)), isle!.peer, build, who)
     let was = performance.now()
     // Goes on while the island is being drawn, until the game itself takes over.
@@ -134,6 +213,65 @@ export class Door {
     this.why = v.why
     v.leave()
     return null
+  }
+
+  /** Goes to the island for all: joins whoever is there, and wakes it if nobody is. */
+  async toAll(who: { name: string; look: Look }, mine: Mine | null, holder: string, show: (text: string, part: number) => void, enough: () => boolean): Promise<Way> {
+    show('모두의 섬을 찾고 있습니다', 0)
+    const shelf = await Promise.race([this.shelf, this.until(() => false, 25, enough).then(() => null)])
+    let may = shelf ? await shelf.papers.may().catch(() => null) : false
+    const id = await this.self()
+    const from = performance.now()
+    const waited = () => (performance.now() - from) / 1000
+    /** When somebody was last there, or on the way there to wake it. */
+    let near = from
+    let odd = 0
+    let heir = false
+    const card = (g: 'way' | 'heir') => this.lobby?.show({ g, v: build, i: ALL, n: who.name, c: may === false ? 0 : 1, s: this.soul })
+    const off = () => this.lobby?.show({ g: null, v: null, i: null, n: null, c: null, s: null })
+    const no = (why: string): Way => {
+      off()
+      return { k: 'no', why }
+    }
+    card('way')
+    while (!enough() && waited() < 80) {
+      const isle = this.all()
+      const waker = this.waker()
+      if (isle || waker !== null) near = performance.now()
+      if (isle && this.who(isle.peer) === id) {
+        // One is there oneself, in another window. That one gives way.
+        if (!heir) card('heir')
+        heir = true
+        show('다른 창에서 이어받고 있습니다', 0)
+      } else if (isle) {
+        this.why = null
+        const v = await this.visit(ALL, { ...who, soul: this.soul }, (part) => show('모두의 섬으로 건너가고 있습니다', part), enough, 15)
+        if (v) {
+          off()
+          return { k: 'visit', visit: v }
+        }
+        if (this.why) return no('모두의 섬이 사람으로 가득합니다. 누가 떠나면 다시 들어갈 수 있습니다.')
+      }
+      if (shelf && may !== false) {
+        try {
+          const woken = await wake(shelf, holder, { ...who, id }, mine)
+          if (woken) return { k: 'keep', woken }
+          if (!isle && waited() > 2) show(this.strange() ? '그곳 사람들이 새 판으로 바꾸기를 기다립니다' : waker !== null ? `${waker}${josa(waker, '이', '가')} 섬을 깨우고 있습니다` : '섬이 손에서 손으로 넘어가고 있습니다', 0)
+        } catch (e) {
+          const why = e instanceof ShelfError ? e.why : 'reach'
+          console.debug('commons', e)
+          if (why === 'may') {
+            may = false
+            card(heir ? 'heir' : 'way')
+          } else if (why === 'odd') return no('모두의 섬을 펼칠 수 없습니다. 이 창을 새로 고친 뒤 다시 들어가 보세요.')
+          else if (why === 'room') return no('모두의 섬을 저장할 자리가 남아 있지 않습니다.')
+          else if (++odd > 4) return no('모두의 섬이 있는 곳에 닿지 못했습니다. 잠시 뒤에 다시 들어가 보세요.')
+        }
+      } else if (waker !== null) show(`${waker}${josa(waker, '이', '가')} 섬을 깨우고 있습니다`, 0)
+      else if (!isle && performance.now() - near > 7000) return no(this.strange() ? '모두의 섬에 있는 사람들이 이전 판을 켜 두었습니다. 그 창이 새로 고쳐지면 들어갈 수 있습니다.' : '지금은 모두의 섬에 아무도 없습니다. 섬을 깨울 수 있는 사람이 들어오면 건너갈 수 있습니다.')
+      await pause(700)
+    }
+    return no(enough() ? '' : '모두의 섬에 닿지 못했습니다. 잠시 뒤에 다시 들어가 보세요.')
   }
 }
 
