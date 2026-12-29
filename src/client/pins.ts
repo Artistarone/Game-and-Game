@@ -14,9 +14,19 @@ interface Floating {
   side: number
 }
 
+interface Held {
+  el: HTMLElement
+  used: boolean
+  text: string
+  /** How many of its lines there was room for. */
+  lines: number
+}
+
 export class Pins {
   private readonly root: HTMLElement
-  private readonly held = new Map<string, { el: HTMLElement; used: boolean; text: string }>()
+  private readonly held = new Map<string, Held>()
+  /** The room that names take up in this picture: left, top, right, bottom. */
+  private taken: [number, number, number, number][] = []
   private floating: Floating[] = []
   private readonly v = new THREE.Vector3()
   private cam!: THREE.PerspectiveCamera
@@ -30,6 +40,7 @@ export class Pins {
     this.cam = cam
     this.w = w
     this.h = hh
+    this.taken.length = 0
     for (const p of this.held.values()) p.used = false
   }
   private at(x: number, y: number, z: number): [number, number, boolean] {
@@ -44,10 +55,15 @@ export class Pins {
     if (!p) {
       const el = h('div', { class: `pin ${cls}` }, bar === undefined ? null : h('span'))
       this.root.append(el)
-      p = { el, used: true, text: '\u0000' }
+      p = { el, used: true, text: '\u0000', lines: 2 }
       this.held.set(key, p)
     }
     p.used = true
+    if (cls.startsWith('tag')) {
+      const room = this.fit(p, text, sx, sy, key === 'me' || cls !== 'tag')
+      p.el.classList.toggle('dim', !room)
+      text = room || p.text
+    }
     if (bar !== undefined) (p.el.firstChild as HTMLElement).style.width = `${Math.max(0, Math.min(1, bar)) * 100}%`
     else if (p.text !== text) {
       p.text = text
@@ -55,6 +71,21 @@ export class Pins {
       p.el.replaceChildren(a, ...(b ? [h('i', null, b)] : []))
     }
     p.el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -100%)`
+  }
+  /** In a crowd names give way to each other: first the second line goes, then the name. */
+  private fit(p: Held, text: string, x: number, y: number, sure: boolean): string {
+    const lines = text.split('\n')
+    for (let n = lines.length; n > 0; n--) {
+      const w = Math.max(lines[0].length * 6.3, n > 1 ? lines[1].length * 5.8 : 0)
+      // It takes a little more room to come back than to stay, or they would flicker.
+      const gap = n > p.lines ? 5 : -1
+      if (!sure && this.taken.some(([l, t, r, b]) => x - w - gap < r && x + w + gap > l && y - n * 17 - gap < b && y + gap > t)) continue
+      this.taken.push([x - w, y - n * 17, x + w, y])
+      p.lines = n
+      return lines.slice(0, n).join('\n')
+    }
+    p.lines = 0
+    return ''
   }
   /** A word that floats up and fades. */
   float(cls: string, text: string, x: number, y: number, z: number, life = 1.1, rise = 1.1) {

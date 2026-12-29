@@ -32,6 +32,7 @@ import { Stage, type Quality } from './stage.ts'
 import { claim, dropSave, holds, leaveNext, movedOn, readSave, readSettings, takeNext, writeSave, writeSettings, type Next } from './store.ts'
 import { markFloors, U } from './style.ts'
 import { showTitle } from './title.ts'
+import { PLACES } from '../sim/places.ts'
 import { UI, h, KEYS, type Host, type Settings } from './ui.ts'
 
 const canvas = document.getElementById('view') as HTMLCanvasElement
@@ -282,7 +283,6 @@ class Game {
       p.act = { k: 'wake', t: 0, len: 3.6 }
       this.w.events = []
       this.sound.wake()
-      setTimeout(() => this.ui?.news('낯선 해변', '파도 소리에 눈을 떴습니다'), 2600)
     } else this.ui.news(...news)
     this.applySettings()
     this.nodes.dirty = true
@@ -978,6 +978,15 @@ class Game {
         break
       case 'woke':
         break
+      case 'place': {
+        if (!mine) break
+        const { name, text } = PLACES[e.id]
+        ui.place(name)
+        if (!e.first) break
+        ui.news(name, text)
+        sound.arrive()
+        break
+      }
       case 'read':
         if (!mine) break
         sound.read()

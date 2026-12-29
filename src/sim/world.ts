@@ -19,6 +19,7 @@ import { crime, DEEDS, forgive, toss, type Crime, type Deeds } from './law.ts'
 import { finishToil, nibble, tend, tickFish } from './field.ts'
 import { dawn, tickRaid } from './village.ts'
 import type { Mime } from './talk.ts'
+import { placeAt, PLACES, type PlaceId } from './places.ts'
 
 export type { Node } from './populate.ts'
 export type { Animal, Keeper } from './animals.ts'
@@ -137,6 +138,10 @@ export interface Player {
   walk: { left: number; best: number; t: number }
   /** Coarse grid of places seen, for the map. */
   seen: Uint8Array
+  /** Where one is, for how long that has not been true any more, and everywhere one has been. */
+  place: PlaceId | null
+  placeT: number
+  been: PlaceId[]
   /** The animal one sits on. While ridden it is here and not among the others. */
   ride: Animal | null
   auras: Aura[]
@@ -198,6 +203,7 @@ export type Ev =
   | { t: 'bloom'; id: number }
   | { t: 'died'; by: string; x: number; z: number; lost: boolean }
   | { t: 'woke'; by: string }
+  | { t: 'place'; by: string; id: PlaceId; first: boolean }
   | { t: 'read'; by: string; title: string; text: string }
   | { t: 'open'; by: string; id: number }
   | { t: 'tide'; phase: 'in' | 'out' }
@@ -231,7 +237,7 @@ export type Ev =
 
 export const SEEN = 64
 /** What a person has besides body and belongings. Kept islands from before get it on opening. */
-const FRESH = () => ({ walk: { left: -1, best: 0, t: 0 }, auras: [] as Aura[], cds: {} as Record<string, number>, kx: 0, kz: 0, heat: 0, next: null, beat: 0, arm: null, armWait: 0, band: 'free' as Band, talking: null, duel: null, sow: null })
+const FRESH = () => ({ walk: { left: -1, best: 0, t: 0 }, auras: [] as Aura[], cds: {} as Record<string, number>, kx: 0, kz: 0, heat: 0, next: null, beat: 0, place: null, placeT: 0, arm: null, armWait: 0, band: 'free' as Band, talking: null, duel: null, sow: null })
 /** Things made for fighting, as against tools one can also fight with. */
 const ARMS: ItemId[] = ['sword', 'twin', 'hammer', 'spear', 'bow', 'staff']
 export const aimAt = (b: Body): Target => (isPerson(b) ? { t: 'person', id: b.id, hit: true } : { t: 'animal', id: b.id, hit: true })
@@ -685,7 +691,7 @@ export class World implements Ground {
       bag: Array(BAG_SLOTS).fill(null),
       gear: { hand: null, body: null, head: null, back: null, pack: null },
       act: { k: 'idle' }, goal: null, path: null, input: { x: 0, z: 0 }, home: null, notes: [],
-      dead: 0, safe: 0, rollWait: 0, hurtAt: -99, repath: 0, seen: new Uint8Array(SEEN * SEEN), ride: null, deeds: DEEDS(),
+      dead: 0, safe: 0, rollWait: 0, hurtAt: -99, repath: 0, seen: new Uint8Array(SEEN * SEEN), been: [], ride: null, deeds: DEEDS(),
       ...FRESH(),
     }
   }
@@ -1081,6 +1087,7 @@ export class World implements Ground {
     if (!p.mind) {
       p.food = Math.max(0, p.food - dt * 0.075 * (p.gear.head?.id === 'hat' ? 0.7 : 1))
       this.look(p)
+      this.notice(p, dt)
     }
     if (p.food > 0 && this.now - p.hurtAt > 5) p.hp += dt * (p.food > 60 ? 1.4 : 0.7)
     p.hp = Math.min(p.hp, most)
@@ -1258,6 +1265,19 @@ export class World implements Ground {
         if (i < 0 || j < 0 || i >= SEEN || j >= SEEN) continue
         if (Math.hypot((i + 0.5) * c - HALF - p.x, (j + 0.5) * c - HALF - p.z) < R) p.seen[j * SEEN + i] = 1
       }
+  }
+
+  /** Coming to another place, once one is properly there. */
+  private notice(p: Player, dt: number) {
+    if (p.act.k === 'sleep' || (p.act.k === 'wake' && p.act.t < 1.8)) return
+    const id = placeAt(this, p.x, p.z)
+    p.placeT = id && id !== p.place ? p.placeT + dt : 0
+    if (!id || p.placeT < 0.8) return
+    p.place = id
+    p.placeT = 0
+    const first = !p.been.includes(id)
+    if (first) p.been.push(id)
+    this.emit({ t: 'place', by: p.id, id, first })
   }
 
   private follow(p: Player, speed: number, dt: number): [number, number] {
@@ -1955,7 +1975,7 @@ export class World implements Ground {
       for (const k of Object.keys(gear) as GearSlot[]) if (!known(gear[k])) gear[k] = null
       const skills = Object.fromEntries(SKILL_IDS.map((k) => [k, p.skills[k] ?? 0])) as Player['skills']
       const ride = p.ride && p.ride.sp in SPECIES ? { ...p.ride, auras: [], cds: {}, cast: null } : null
-      const q: Player = { ...p, ...FRESH(), band: p.band ?? 'free', max: p.max ?? 100, skills, gear, bag: bag(p.bag, Math.max(p.bag.length, BAG_SLOTS)), seen, ride, deeds: { ...DEEDS(), ...p.deeds } }
+      const q: Player = { ...p, ...FRESH(), band: p.band ?? 'free', max: p.max ?? 100, skills, gear, bag: bag(p.bag, Math.max(p.bag.length, BAG_SLOTS)), seen, been: (p.been ?? []).filter((k) => k in PLACES), ride, deeds: { ...DEEDS(), ...p.deeds } }
       if (q.mind) q.mind = { ...MIND(), ...q.mind }
       ;(q.mind && q.mind.back > w.days ? w.resting : w.players).push(q)
     }

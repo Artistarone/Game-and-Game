@@ -146,7 +146,7 @@ export class UI {
   private sayEl: HTMLElement | null = null
   private readonly map: MapPainter
   private sig = ''
-  private readonly el = {} as Record<'base' | 'hp' | 'food' | 'hpT' | 'foodT' | 'belt' | 'menu' | 'mini' | 'log' | 'news' | 'hint' | 'veil' | 'flash' | 'time', HTMLElement>
+  private readonly el = {} as Record<'base' | 'hp' | 'food' | 'hpT' | 'foodT' | 'belt' | 'menu' | 'mini' | 'log' | 'news' | 'hint' | 'veil' | 'flash' | 'time' | 'place', HTMLElement>
   private miniC!: HTMLCanvasElement
   private miniDue = 0
   private newsTimer = 0
@@ -195,7 +195,8 @@ export class UI {
       btn('set', '설정', 'Esc', SVG.gear, () => this.toggle('set')))
     this.miniC = h('canvas')
     e.time = h('p')
-    e.mini = h('div', { id: 'mini' }, h('button', { 'aria-label': '지도 열기', onclick: () => this.toggleMap() }, this.miniC), e.time)
+    e.place = h('b')
+    e.mini = h('div', { id: 'mini' }, h('button', { 'aria-label': '지도 열기', onclick: () => this.toggleMap() }, this.miniC), e.place, e.time)
     e.log = h('div', { id: 'log', 'aria-live': 'polite' })
     e.news = h('div', { id: 'news', role: 'status' })
     e.hint = h('div', { id: 'hint', role: 'status' })
@@ -311,6 +312,10 @@ export class UI {
     clearTimeout(Number(e.dataset.b))
     e.dataset.a = String(setTimeout(() => e.classList.add('old'), 5200))
     e.dataset.b = String(setTimeout(() => e.remove(), 6100))
+  }
+  /** The name of where one is, under the round map. */
+  place(name: string) {
+    this.el.place.textContent = name
   }
   news(title: string, text?: string, icon?: string) {
     this.newsQueue.push({ title, text, icon })
@@ -895,7 +900,7 @@ export class UI {
       h('details', null, h('summary', null, '제작자 도구'), h('div', null,
         h('p', { class: 'empty' }, '빠르게 둘러보기 위한 도구입니다. 완성판에는 들어가지 않습니다.'),
         h('div', { class: 'field' }, h('span', null, '시간'), h('div', { class: 'line' }, hour('새벽', 5.4), hour('아침', 8.5), hour('한낮', 13), hour('해질녘', 18.4), hour('밤', 22))),
-        h('div', { class: 'field' }, h('span', null, '이동'), h('div', { class: 'line' }, w.village ? place('마을', w.village[0] + 5, w.village[1] + 5) : null, place('해변', 5, 78), place('빈집', 34, 48), place('자작나무 숲', -58, 24), place('호수', -4, 9), place('참나무 숲', 44, 14), place('폭포', -8, -10), place('돌지기', -50, -42), place('광산 언덕', 40, -52), w.camp ? place('약탈자 야영지', w.camp[0] - 9, w.camp[1] + 9) : null, h('button', { class: 'chip', onclick: () => {
+        h('div', { class: 'field' }, h('span', null, '이동'), h('div', { class: 'line' }, w.village ? place('모닥불 마을', w.village[0] + 5, w.village[1] + 5) : null, place('낯선 해변', 5, 78), place('빈집', 34, 48), place('흰나무 숲', -58, 24), place('거울 호수', -4, 9), place('그늘숲', 58, -6), place('폭포', -8, -10), place('돌지기 폐허', -50, -44.5), place('푸른 수정 언덕', 40, -52), w.camp ? place('검은 갈퀴 야영지', w.camp[0] - 9, w.camp[1] + 9) : null, h('button', { class: 'chip', onclick: () => {
           const b = w.animals.find((a) => a.sp === 'bear' && !a.owner)
           if (b) this.host.goto(b.x + 7, b.z + 5)
         } }, '곰'), h('button', { class: 'chip', onclick: () => this.host.goto(w.keeper.x + Math.sin(w.keeper.dir + 1.2) * 5, w.keeper.z + Math.cos(w.keeper.dir + 1.2) * 5) }, '섬지기'))),

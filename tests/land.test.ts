@@ -3,9 +3,11 @@ import assert from 'node:assert/strict'
 import { World, type Ev } from '../src/sim/world.ts'
 import { makeAnimal } from '../src/sim/animals.ts'
 import { castLine, grown, pull } from '../src/sim/field.ts'
+import { hit } from '../src/sim/fight.ts'
 import { feel } from '../src/sim/law.ts'
 import { choices, choose, hear, mime } from '../src/sim/talk.ts'
 import { startRaid } from '../src/sim/village.ts'
+import { buy, tagged } from '../src/sim/trade.ts'
 import { CROPS, type ItemId, type Stack } from '../src/sim/data.ts'
 
 const LOOK = { skin: 0, hair: 0, hairColor: 0, build: 0 }
@@ -111,6 +113,73 @@ test('what lies on a stall is bought while its owner is away', () => {
   s.box = [S('bread', 6), S('meat', 10), S('bandage', 6), ...Array<null>(13).fill(null)]
   assert.ok(run(36 * 9, () => seen.filter((e) => e.t === 'sold').length > 1), 'people come to buy')
   assert.ok(s.box.some((q) => q?.id === 'coin' && q.n > 2))
+})
+
+test('whoever pays at the village stall is a customer and not a thief', () => {
+  const { w, p } = isle(10, 11.6, 31)
+  const s = [...w.structs.values()].find((q) => q.piece === 'stall' && q.own === 'village')!
+  s.box = [S('bread', 3), ...Array<null>(15).fill(null)]
+  assert.match(buy(w, p, s.box, 0)!, /모자랍니다/)
+  w.give(p, S('coin', 50))
+  const price = tagged(s.box[0]!, 1)
+  assert.equal(buy(w, p, s.box, 0), null)
+  assert.equal(w.count(p, 'bread'), 1)
+  assert.equal(w.count(p, 'coin'), 50 - price)
+  assert.equal(s.box.find((q) => q?.id === 'coin')!.n, price)
+  assert.equal(p.deeds.bounty, 0)
+})
+
+test('a chair is for whoever sits down first', () => {
+  const { w, p, run } = isle(10, 4, 34)
+  const s = [...w.structs.values()].find((q) => q.piece === 'chair')!
+  w.use(p, { t: 'struct', id: s.id })
+  assert.ok(run(8, () => p.act.k === 'sit'))
+  assert.ok(Math.hypot(p.x - s.x, p.z - s.z) < 0.1)
+  const o = w.addPlayer('two', '둘째', LOOK)
+  Object.assign(o, { x: p.x + 1.2, z: p.z + 1.2 })
+  w.use(o, { t: 'struct', id: s.id })
+  run(2)
+  assert.notEqual(o.act.k, 'sit')
+})
+
+test('a place says its name once, and the island remembers who has been where', () => {
+  const { w, p, run, seen } = isle(8, 5, 80)
+  run(2)
+  const places = () => seen.filter((e) => e.t === 'place')
+  assert.deepEqual(places().map((e) => [e.id, e.first]), [['shore', true]])
+  w.goTo(p, 2.6, 34)
+  assert.ok(run(20, () => p.place === 'village'))
+  w.goTo(p, 5, 80)
+  assert.ok(run(20, () => p.place === 'shore'))
+  assert.equal(places().filter((e) => e.id === 'shore' && e.first).length, 1)
+  const v = World.load(JSON.parse(JSON.stringify(w.save())))
+  assert.ok(v.players.find((q) => q.id === 'me')!.been.includes('village'))
+})
+
+test('wild animals keep out of the village', () => {
+  const w = new World(7)
+  const inside = () => w.animals.filter((a) => !a.owner && Math.hypot(a.x - w.village![0], a.z - w.village![1]) < 13).length
+  assert.equal(inside(), 0)
+  let n = 0
+  for (let k = 0; k < 1600; k++) {
+    w.tick(0.05)
+    w.events.length = 0
+    if (k % 40 === 0) n += inside()
+  }
+  assert.ok(n <= 4, `${n} were seen there`)
+})
+
+test('those who test each other pull their blows', () => {
+  const { w, p, who } = isle(10, 4, 34)
+  const q = who('s-hangyeol')
+  const before = p.hp
+  hit(w, q, p, 40)
+  const real = before - p.hp
+  p.hp = before
+  p.duel = q.id
+  q.duel = p.id
+  hit(w, q, p, 40)
+  assert.ok(before - p.hp < real, `${before - p.hp} against ${real}`)
 })
 
 test('raiders come down on the village at night, and go home again', () => {

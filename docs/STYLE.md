@@ -40,10 +40,16 @@
 | 옷과 갑옷 | `src/client/gear.ts` |
 | 도구와 무기 | `src/client/tools.ts` |
 | 짐승의 모양, 움직임 | `src/client/creatures.ts`, `beasts.ts` |
+| 싸우는 자세 | `src/client/moves.ts` |
+| 일하고 놀고 앉는 자세 | `src/client/daily.ts` |
+| 기술의 빛과 바닥 예고 | `src/client/bang.ts`, `fx.ts` |
 | 나무, 풀, 바위 | `src/client/flora.ts`, `nodes.ts`, `decor.ts` |
 | 땅과 물 색 | `src/client/ground.ts` |
 | 시간마다의 빛 | `src/client/stage.ts`의 표 |
 | 집과 살림 | `src/client/houses.ts` |
+| 밭과 작물, 좌판, 팻말, 물고기 | `src/client/goods.ts` |
+| 마을의 자리, 집마다의 재료와 가구 | `src/sim/village.ts`의 `HOUSES`, `YARD` |
+| 흙이 드러난 길과 마당 | `src/sim/terrain.ts`의 `PATHS`, `TRODDEN`, `TRAMPLED` |
 | 난파선과 해변 | `src/client/beach.ts` |
 | 가방 그림 | `src/client/things.ts`, `icons.ts` |
 | 창의 색 | `src/style.css`의 맨 위 |

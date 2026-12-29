@@ -60,6 +60,11 @@ const TRODDEN: [Line, number][] = [
   [[[-5, -3.6], [-4.4, -1.6]], -0.45], [[[0.4, 1.4], [1.4, 4.4], [1.6, 9], [-1, 11]], -0.5], [[[1.5, 5.6], [4.4, 6.9], [7, 7.7]], -0.55], [[[-9.4, 4.6], [-7, 2.6], [-5.4, 1.8]], -0.6],
   [[[4.6, 9], [9.4, 9], [9.4, 13], [4.6, 13], [4.6, 9]], 0.3],
 ]
+/** The same around the raiders' fire: to their tents and chests, and out by the gap in the stakes. */
+const TRAMPLED: [Line, number][] = [
+  [[[0, 0], [0.1, 0]], 1.9],
+  [[[0, 0], [-4.4, 0.4], [-8.4, 1.6], [-9, 9]], -0.3], [[[0, 0], [-2.6, -2.2], [-4.4, -3.6]], -0.45], [[[0, 0], [3, -3.2], [5.4, -4.6]], -0.4], [[[0, 0], [3.4, 1], [6, 2.4]], -0.45], [[[0, 0], [-1.8, 3], [-3, 5]], -0.5], [[[5.4, -4.6], [7.4, -3.6]], -0.55],
+]
 /** Standing stones around the ruins. Some have fallen. */
 export const RUIN_STONES: { x: number; z: number; r: number; w: number; h: number; fallen: boolean }[] = Array.from({ length: 11 }, (_, i) => {
   // The gap to the south lets the path in, the one to the north holds the arch.
@@ -224,8 +229,7 @@ export class Terrain {
   /** Metres to the nearest bare earth. */
   trailAt(x: number, z: number) {
     let d = this.sample(this.trail, x, z)
-    if (this.yard && Math.abs(x - this.yard[0]) < 20 && Math.abs(z - this.yard[1]) < 20) for (const [line, wide] of TRODDEN) d = Math.min(d, polyDist(x - this.yard[0], z - this.yard[1], line) - wide)
-    if (this.pit) d = Math.min(d, Math.hypot(x - this.pit[0], z - this.pit[1]) - 3.5 - noise2(x * 0.22, z * 0.22, 88) * 1.3 - noise2(x * 0.9, z * 0.9, 89) * 0.35)
+    for (const [at, lines] of [[this.yard, TRODDEN], [this.pit, TRAMPLED]] as const) if (at && Math.abs(x - at[0]) < 20 && Math.abs(z - at[1]) < 20) for (const [line, wide] of lines) d = Math.min(d, polyDist(x - at[0], z - at[1], line) - wide)
     return d
   }
   /** Rise over run. */

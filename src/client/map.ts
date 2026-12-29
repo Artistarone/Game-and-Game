@@ -3,6 +3,7 @@
 import { clamp, hash2, lerp, smoothstep } from '../sim/rng.ts'
 import { HALF, SIZE } from '../sim/terrain.ts'
 import { SEEN, type Player, type World } from '../sim/world.ts'
+import { PLACES } from '../sim/places.ts'
 
 const N = 512
 const COLORS: Record<string, [number, number, number]> = {
@@ -153,6 +154,23 @@ export class MapPainter {
     c.drawImage(this.whole, 0, 0, s, s)
     const at = (x: number, z: number): [number, number] => [((x + HALF) / SIZE) * s, ((z + HALF) / SIZE) * s]
     for (const m of this.marks(p)) this.dot(c, ...at(m.x, m.z), 6 * r, m.color)
+    // Where one has been has a name.
+    const small = s / r < 420
+    c.font = `700 ${(small ? 11 : 14) * r}px ${getComputedStyle(canvas).getPropertyValue('--serif') || 'serif'}`
+    c.textAlign = 'center'
+    c.lineJoin = 'round'
+    c.lineWidth = 3.4 * r
+    c.strokeStyle = 'rgba(244,230,200,.86)'
+    c.fillStyle = '#4a2a2c'
+    for (const id of p.been) {
+      const own = id === 'village' ? this.w.village : id === 'camp' ? this.w.camp : null
+      const spot = own ?? PLACES[id].at
+      if (!spot) continue
+      const [x, y] = at(spot[0], spot[1])
+      const up = y - (own ? 13 : -4) * r
+      c.strokeText(PLACES[id].name, x, up)
+      c.fillText(PLACES[id].name, x, up)
+    }
     this.arrow(c, ...at(p.x, p.z), p.dir, 10 * r)
   }
 
