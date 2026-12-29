@@ -678,6 +678,8 @@ export class UI {
         else if (d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().catch(no)
         else no()
       } }, '전체 화면'),
+      // Drawn by the page this runs in. Empty anywhere else.
+      h('div', { class: 'line host' }, document.createElement('claude-comment'), document.createElement('claude-share')),
       h('div', { class: 'field' }, h('span', null, '이름표'), names),
       h('details', null, h('summary', null, '조작'), h('dl', { class: 'how' }, keys.flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)]))),
       h('details', null, h('summary', null, '제작자 도구'), h('div', null,

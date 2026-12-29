@@ -66,6 +66,8 @@ canvas:focus-visible { outline: none; }
 .soft:hover { background: rgba(18, 48, 44, 0.12); }
 .soft.danger { color: var(--bad); }
 .line { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.host { min-height: 0; --claude-color: var(--ink); --claude-radius: 9px; --claude-font-family: var(--sans); }
+.host:not(:has(:defined > *, claude-share:defined, claude-comment:defined)) { display: none; }
 
 
 /* Bottom middle: life, food and the first pockets */
