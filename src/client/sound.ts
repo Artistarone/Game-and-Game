@@ -3,7 +3,7 @@
 import { clamp, lerp, smoothstep } from '../sim/rng.ts'
 import type { Element } from '../sim/fight.ts'
 
-type Surface = 'sand' | 'grass' | 'wood' | 'stone' | 'water' | 'dirt'
+export type Surface = 'sand' | 'grass' | 'wood' | 'stone' | 'water' | 'dirt' | 'snow' | 'ice'
 /** Five notes, in the low, middle and high reach of the strings. */
 const SCALE = [0, 2, 5, 7, 9]
 const hz = (n: number) => 146.83 * 2 ** (n / 12)
@@ -483,6 +483,14 @@ export class Sound {
       this.tone(to, { f: 190 * j, f2: 120, d: 0.09, v: 0.28, type: 'triangle' })
       this.hiss(to, { f: 700 * j, q: 2, d: 0.04, v: 0.12 })
     } else if (s === 'stone') this.hiss(to, { f: 2100 * j, q: 2.4, d: 0.05, v: 0.22 })
+    else if (s === 'snow') {
+      // Snow gives way in two small creaks.
+      this.hiss(to, { f: 1100 * j, f2: 620, q: 2.2, d: 0.07, v: 0.26, a: 0.008 })
+      this.hiss(to, { f: 1700 * j, f2: 900, q: 2.6, d: 0.09, v: 0.2, a: 0.012, at: 0.055 })
+    } else if (s === 'ice') {
+      this.hiss(to, { f: 3800 * j, q: 3, d: 0.04, v: 0.16 })
+      this.tone(to, { f: 760 * j, f2: 640, d: 0.05, v: 0.07 })
+    }
     else {
       this.hiss(to, { f: 800 * j, f2: 1900, q: 1, d: 0.2, v: 0.22, a: 0.03 })
       this.tone(to, { f: 300 * j, f2: 700, d: 0.08, v: 0.04, at: 0.05 })

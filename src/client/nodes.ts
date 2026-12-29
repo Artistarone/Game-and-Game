@@ -8,6 +8,7 @@ import { NODES } from '../sim/data.ts'
 import { LOCAL, modelOf, SINGLE, VARIANTS } from './flora.ts'
 import { Batch } from './batch.ts'
 import { lambert, stylize, U } from './style.ts'
+import { WILD } from './wilds.ts'
 
 interface Falling {
   node: Node
@@ -40,8 +41,23 @@ export class NodeView {
     this.world = world
   }
 
-  /** Builds the models. Slow, so it reports how far along it is. */
+  /** The models of what grows on the first island. Slow, so it reports how far along it is. */
   *build(): Generator<number> {
+    const kinds = (Object.keys(NODES) as NodeKind[]).filter((k) => !WILD.includes(k))
+    for (const [i, kind] of kinds.entries()) {
+      this.make(kind, 'home')
+      yield (i + 1) / kinds.length
+    }
+  }
+  /** The rest, one after the other, while the game is already running. */
+  *more(): Generator<void> {
+    for (const kind of Object.keys(NODES) as NodeKind[]) for (const land of ['home' as LandId, ...(LOCAL[kind] ?? [])]) if (!this.made.has(kind + land)) {
+      this.make(kind, land)
+      yield
+    }
+  }
+  private readonly made = new Set<string>()
+  private readonly mats = (() => {
     const tall = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, fx: true, hole: true, gloss: true, rim: 0.4 })
     const small = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, fx: true, rim: 0.3 })
     // What drifts rides on the water by itself.
@@ -53,18 +69,19 @@ export class NodeView {
           styled.y += uLevel + sin( ride ) * 0.07 + ( styled.x - instanceMatrix[ 3 ].x ) * sin( ride * 0.83 + 1.0 ) * 0.09 + ( styled.z - instanceMatrix[ 3 ].z ) * cos( ride * 0.71 ) * 0.07;`)
       },
     })
-    const kinds = Object.keys(NODES) as NodeKind[]
-    let done = 0
-    for (const kind of kinds) {
-      for (const land of ['home' as LandId, ...(LOCAL[kind] ?? [])]) for (let v = 0; v < VARIANTS; v++) for (const gone of [false, true]) {
-        if (SINGLE.includes(kind) && v > 0) continue
-        const g = modelOf(kind, v, gone, land)
-        if (!g) continue
-        const b = new Batch(g.build(), NODES[kind].afloat ? sea : NODES[kind].solid > 0 && !gone ? tall : small, true)
-        this.batches.set(kind + v + (gone ? 'x' : '') + (land === 'home' ? '' : land), b)
-        this.group.add(b.mesh)
-      }
-      yield ++done / kinds.length
+    return { tall, small, sea }
+  })()
+  /** One kind of plant or stone, as it looks on one island. */
+  private make(kind: NodeKind, land: LandId) {
+    this.made.add(kind + land)
+    const { tall, small, sea } = this.mats
+    for (let v = 0; v < VARIANTS; v++) for (const gone of [false, true]) {
+      if (SINGLE.includes(kind) && v > 0) continue
+      const g = modelOf(kind, v, gone, land)
+      if (!g) continue
+      const b = new Batch(g.build(), NODES[kind].afloat ? sea : NODES[kind].solid > 0 && !gone ? tall : small, true)
+      this.batches.set(kind + v + (gone ? 'x' : '') + (land === 'home' ? '' : land), b)
+      this.group.add(b.mesh)
     }
   }
 
@@ -97,8 +114,10 @@ export class NodeView {
     for (const b of this.batches.values()) b.n = 0
     for (const n of w.nodesNear(focus.x, focus.z, radius)) {
       const own = LOCAL[n.kind]
-      const land = own && w.terrain.over(n.x, n.z)?.id
-      const b = this.batches.get(n.kind + (SINGLE.includes(n.kind) ? 0 : n.v) + (n.gone ? 'x' : '') + (land && own.includes(land) ? land : ''))
+      const over = own && w.terrain.over(n.x, n.z)?.id
+      const land = over && own.includes(over) ? over : undefined
+      if (!this.made.has(n.kind + (land ?? 'home'))) this.make(n.kind, land ?? 'home')
+      const b = this.batches.get(n.kind + (SINGLE.includes(n.kind) ? 0 : n.v) + (n.gone ? 'x' : '') + (land ?? ''))
       if (!b) continue
       const y = NODES[n.kind].afloat ? 0 : (n.kind === 'coral' ? w.terrain.h(n.x, n.z) : w.groundY(n.x, n.z)) - (n.kind === 'driftwood' ? 0.02 : 0)
       const g = this.rising.get(n.id)

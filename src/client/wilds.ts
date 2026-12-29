@@ -276,6 +276,8 @@ function cross(): Geo {
   return g
 }
 
+/** What is in here. */
+export const WILD: NodeKind[] = ['cactus', 'datepalm', 'sandRock', 'goldRock', 'sulfurRock', 'dryGrass', 'bones', 'snowpine', 'iceRock', 'frostRock', 'snowbush', 'frozenCrate', 'barrel', 'coral', 'flotsam', 'sunken', 'cross']
 /** The model of a thing, whole or worked out. Null when nothing is left. */
 export function wildOf(kind: NodeKind, v: number, gone: boolean): Geo | null {
   switch (kind) {

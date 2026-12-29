@@ -1,6 +1,7 @@
 // Ties the world, its picture, its sound and the player's hands together.
 
 import * as THREE from 'three'
+import { shoreOf } from '../sim/abroad.ts'
 import { summonMount } from '../sim/animals.ts'
 import { ARTS, artAt } from '../sim/arts.ts'
 import { begin, hostile, isPerson, maxHp, SLOTS, type Body, type Ref, type Slot } from '../sim/fight.ts'
@@ -9,6 +10,7 @@ import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type No
 import { CAST, castLine, grown, pull, watery, WINDOW } from '../sim/field.ts'
 import type { Crime } from '../sim/law.ts'
 import { JOBS } from '../sim/people.ts'
+import { leaveBoat } from '../sim/sea.ts'
 import { board, hear } from '../sim/talk.ts'
 import { LAKE, SPAWN } from '../sim/terrain.ts'
 import { World, aimAt, josa, type Ev, type Look, type Player } from '../sim/world.ts'
@@ -17,20 +19,20 @@ import { Bang } from './bang.ts'
 import { BeastView } from './beasts.ts'
 import { Crowd, onChair } from './crowd.ts'
 import { strokeOf } from './daily.ts'
-import { Decor, uFeet } from './decor.ts'
+import { uFeet } from './decor.ts'
 import { Fx, SHAPE } from './fx.ts'
 import { C } from './geo.ts'
-import { Ground, Water } from './ground.ts'
 import { Ghost, HouseView } from './houses.ts'
 import { Icons } from './icons.ts'
 import { NodeView } from './nodes.ts'
 import { PersonView } from './person.ts'
 import { buildHit, groundHit, structHit, targetHit, USEFUL, type Found } from './pick.ts'
 import { Pins } from './pins.ts'
-import { Sound } from './sound.ts'
+import { Scenery } from './scenery.ts'
+import { Sound, type Surface } from './sound.ts'
 import { Stage, type Quality } from './stage.ts'
 import { claim, dropSave, holds, leaveNext, movedOn, readSave, readSettings, takeNext, writeSave, writeSettings, type Next } from './store.ts'
-import { markFloors, U } from './style.ts'
+import { U } from './style.ts'
 import { showTitle } from './title.ts'
 import { PLACES } from '../sim/places.ts'
 import { UI, h, KEYS, type Host, type Settings } from './ui.ts'
@@ -53,6 +55,8 @@ const LEAFY: Partial<Record<NodeKind, number>> = { oak: 0x8c9240, birch: 0xc6a83
 const STONY: Partial<Record<NodeKind, number>> = { obsidianRock: 0x4e3d6c, copperRock: 0xd9814a, ironRock: 0x8f8bae, crystalRock: 0x7fe0ff }
 const SAND = C(0xf0b88a)
 const EARTH = C(0xb98d68)
+const RED = C(0xf09a6c)
+const SNOW = C(0xf0ecff)
 /** What the village calls what one has done. */
 const WRONGS: Record<Crime, string> = { theft: '도둑질', assault: '주먹질', murder: '살인', felling: '마을 나무에 손댄 것' }
 
@@ -61,9 +65,7 @@ class Game {
   readonly stage: Stage
   readonly settings: Settings
   readonly sound = new Sound()
-  private ground!: Ground
-  private water!: Water
-  private decor!: Decor
+  private scenery!: Scenery
   private nodes!: NodeView
   private houses!: HouseView
   private beasts!: BeastView
@@ -116,6 +118,8 @@ class Game {
   /** The island went on in another window. */
   private taken = false
   private readonly from: Next
+  /** What can still be made ready while the game is already running, a little in every frame. */
+  private readonly chores: Generator<unknown>[] = []
 
   constructor(w: World, settings: Settings, from: Next) {
     this.w = w
@@ -129,24 +133,31 @@ class Game {
   async build() {
     const s = this.settings.quality
     const st = this.stage
-    await progress(0.16, '땅을 칠하고 있습니다')
-    this.ground = new Ground(st.gl, this.w.terrain, this.w.nodes.values(), Math.min(st.gl.capabilities.maxTextureSize, coarse || s === 'low' ? 2048 : 4096))
-    await progress(0.42, '바다를 채우고 있습니다')
-    this.water = new Water(this.ground)
-    this.decor = new Decor(this.w.terrain, this.ground, s === 'low' ? 0.45 : coarse ? 0.6 : 1)
-    await progress(0.6, '나무를 심고 있습니다')
+    const at = this.me ?? SPAWN
+    /** Shows how far a long piece of work is, without waiting for the screen after every step of it. */
+    const watch = async (work: Generator<number>, from: number, to: number) => {
+      let t = performance.now()
+      for (const p of work) {
+        if (performance.now() - t < 40) continue
+        await progress(from + p * (to - from))
+        t = performance.now()
+      }
+    }
+    await progress(0.1, '땅을 칠하고 있습니다')
+    this.scenery = new Scenery(this.w, st.gl, st.camera, Math.min(st.gl.capabilities.maxTextureSize, coarse || s === 'low' ? 2048 : 4096), s === 'low' ? 0.45 : coarse ? 0.6 : 1)
+    await watch(this.scenery.begin(at.x, at.z), 0.1, 0.62)
+    await progress(0.62, '나무를 심고 있습니다')
     this.nodes = new NodeView(this.w)
-    for (const p of this.nodes.build()) await progress(0.6 + p * 0.2)
+    await watch(this.nodes.build(), 0.62, 0.8)
     this.houses = new HouseView(this.w)
-    markFloors(this.w.bare())
     this.beasts = new BeastView(this.w)
-    await progress(0.82, '짐승을 깨우고 있습니다')
-    for (const p of this.beasts.build()) await progress(0.82 + p * 0.07)
+    await progress(0.8, '짐승을 깨우고 있습니다')
+    await watch(this.beasts.build(), 0.8, 0.89)
     this.fx = new Fx(this.w)
     this.bang = new Bang(this.w, this.fx)
     this.crowd = new Crowd(this.w)
-    const at = this.me ?? SPAWN
-    for (const p of this.crowd.build(at.x, at.z, !coarse)) await progress(0.89 + p * 0.03)
+    await watch(this.crowd.build(at.x, at.z, !coarse), 0.89, 0.92)
+    this.chores.push(this.nodes.more(), this.beasts.more())
     this.crowd.onStep = (p) => {
       const s = this.surface(p.x, p.z)
       this.sound.step(s, p.x, p.z)
@@ -155,7 +166,7 @@ class Game {
     this.crowd.onStroke = (p) => this.toil(p)
     this.crowd.covered = (x, z) => this.houses.covered(x, z, 0.7)
     this.icons = new Icons()
-    st.scene.add(this.ground.mesh, this.water.mesh, this.decor.group, this.nodes.group, this.houses.group, this.beasts.group, this.crowd.group, this.bang.group, this.fx.group, this.lines.group, this.ghost.group)
+    st.scene.add(this.scenery.group, this.scenery.water.mesh, this.nodes.group, this.houses.group, this.beasts.group, this.crowd.group, this.bang.group, this.fx.group, this.lines.group, this.ghost.group)
     document.getElementById('app')!.append(this.tip)
     await progress(0.93, '아침이 옵니다')
     this.makeMan(this.me?.look ?? this.look)
@@ -223,6 +234,7 @@ class Game {
       name: this.from.name,
       onLook: (l) => {
         this.look = l
+        if (!this.fresh) this.snap = true
         this.fresh = true
         this.makeMan(l)
       },
@@ -294,12 +306,16 @@ class Game {
 
   private jump(x: number, z: number) {
     const p = this.me!
+    const { w } = this
+    w.arriveAt(x, z)
+    if (p.aboard !== null) leaveBoat(w, p)
     // The closest place that can be walked to from the beach.
-    const [bx, bz] = this.w.route('person', SPAWN.x, SPAWN.z, x, z, 0.4).at(-1) ?? [SPAWN.x, SPAWN.z]
+    const from = shoreOf(w, x, z)
+    const [bx, bz] = w.route('person', ...from, x, z, 0.4).at(-1) ?? from
     p.x = bx
     p.z = bz
-    p.y = this.w.groundY(bx, bz)
-    this.w.halt(p)
+    p.y = w.groundY(bx, bz)
+    w.halt(p)
     this.snap = true
   }
   private snap = false
@@ -773,7 +789,7 @@ class Game {
     const b = this.bodyAt(f)
     if (b && isPerson(b)) return [b.mind && b.band !== 'raider' ? `${JOBS[b.mind.job]} ${b.name}` : b.name, this.harm(b) ? '싸우기' : `${b.act.k === 'sleep' ? '깨우기' : '말 걸기'} · 오른쪽 버튼 주머니`]
     if (b && !isPerson(b)) {
-      const does = this.harm(b) ? (SPECIES[b.sp].fierce ? '싸우기' : '사냥') : b.owner === me!.id ? (b.sp === 'moose' ? '타기' : b.stay ? '따라오게 하기' : '기다리게 하기') : `${item(w.treat(me!, b)!).name} 주기`
+      const does = this.harm(b) ? (SPECIES[b.sp].fierce ? '싸우기' : '사냥') : b.owner === me!.id ? (SPECIES[b.sp].mount ? '타기' : b.stay ? '따라오게 하기' : '기다리게 하기') : `${item(w.treat(me!, b)!).name} 주기`
       return [b.age < 0.7 ? `어린 ${SPECIES[b.sp].name}` : SPECIES[b.sp].name, does]
     }
     if (f.target.t === 'pile') {
@@ -885,14 +901,14 @@ class Game {
       }
       case 'built':
         houses.built(e.id)
-        if (PIECES[e.piece].layer === 'floor' || e.piece === 'plot') markFloors(w.bare())
+        if (PIECES[e.piece].layer === 'floor' || e.piece === 'plot') this.scenery.floors()
         this.nodes.dirty = true
         sound.place(w.structs.get(e.id)?.mat === 'stone' || e.piece === 'furnace' || e.piece === 'campfire')
         fx.dust(e.x, e.z, 6, EARTH, 0.55, 1.4)
         break
       case 'removed':
         houses.changed()
-        if (PIECES[e.piece].layer === 'floor' || e.piece === 'plot') markFloors(w.bare())
+        if (PIECES[e.piece].layer === 'floor' || e.piece === 'plot') this.scenery.floors()
         sound.undo()
         fx.dust(e.x, e.z, 6, EARTH, 0.6, 1.2)
         break
@@ -1264,21 +1280,24 @@ class Game {
     return null
   }
 
-  private surface(x: number, z: number): 'sand' | 'grass' | 'wood' | 'stone' | 'water' | 'dirt' {
+  private surface(x: number, z: number): Surface {
     const w = this.w
     const f = w.floorAt(x, z)
-    if (f) return f.mat === 'stone' ? 'stone' : 'wood'
+    if (f) return f.mat === 'stone' || f.mat === 'sandstone' ? 'stone' : 'wood'
     if (w.wet(x, z) > 0.06) return 'water'
     const b = w.terrain.biome(x, z)
-    if (b === 'beach') return 'sand'
-    if (b === 'rock' || b === 'ruins') return 'stone'
-    return w.terrain.trailAt(x, z) < 1.6 ? 'dirt' : 'grass'
+    if (b === 'ice') return 'ice'
+    if (b === 'snow' || b === 'taiga' || (b === 'beach' && w.terrain.at(x, z)?.id === 'snow')) return 'snow'
+    if (b === 'beach' || b === 'dune') return 'sand'
+    if (b === 'rock' || b === 'ruins' || b === 'mesa' || b === 'quay') return 'stone'
+    return b === 'canyon' || b === 'spring' || w.terrain.trailAt(x, z) < 1.6 ? 'dirt' : 'grass'
   }
   /** Dust, sand or water thrown up by feet. */
   private kick(x: number, z: number, n: number) {
     const s = this.surface(x, z)
     if (s === 'water') this.fx.splash(x, this.w.tide(), z, n, 0.8)
-    else if (s === 'sand') this.fx.dust(x, z, n, SAND, 0.42, 0.9)
+    else if (s === 'sand') this.fx.dust(x, z, n, this.w.terrain.at(x, z)?.id === 'red' ? RED : SAND, 0.42, 0.9)
+    else if (s === 'snow') this.fx.dust(x, z, n, SNOW, 0.36, 0.8)
     else if (s === 'dirt') this.fx.dust(x, z, n, EARTH, 0.42, 0.9)
     else if (s === 'grass' && n > 3) this.fx.leaves(x, this.w.groundY(x, z) + 0.2, z, n, C(0xaaa850), 0.3)
   }
@@ -1295,6 +1314,11 @@ class Game {
     this.last = t
     this.step(dt, first)
     if (this.playing && this.settings.auto && !first) this.tune(dt)
+  }
+  /** Goes on with what is still to be made ready, for a few milliseconds. */
+  private chore(ms: number) {
+    const until = performance.now() + ms
+    while (this.chores.length && performance.now() < until) if (this.chores[0].next().done) this.chores.shift()
   }
   /** Drops to a lighter picture when the machine cannot keep up. */
   private tune(dt: number) {
@@ -1352,7 +1376,7 @@ class Game {
         const s = this.surface(spot.x, spot.z)
         this.sound.step(s, spot.x, spot.z)
         if (spot.speed > 3.5 || s === 'water') this.kick(spot.x, spot.z, 2)
-        if (s === 'sand') this.fx.footprint(spot.x, spot.z, spot.dir, beat % 2 < 1)
+        if (s === 'sand' || s === 'snow') this.fx.footprint(spot.x, spot.z, spot.dir, beat % 2 < 1)
       }
     }
 
@@ -1401,12 +1425,16 @@ class Game {
     }
     st.paintHour(this.playing ? w.hour : this.titleHour)
     st.update(this.zoomIn > 0 ? dt * 0.34 : dt, focus, snap || this.snap)
+    const jumped = this.snap
     this.snap = false
 
     // Everything around.
     const f = st.focus
     const R = st.radius
-    this.decor.see(f.x, f.z, R)
+    this.scenery.update(spot.x, spot.z, snap || jumped)
+    if (this.playing) this.chore(2.5)
+    const { decor } = this.scenery.now
+    decor.see(f.x, f.z, R)
     this.nodes.update(dt, f, R)
     this.houses.openChest = this.ui?.openChest ?? -1
     this.houses.update(dt, spot, f, R, st.yaw, st.dark)
@@ -1436,12 +1464,12 @@ class Game {
     }
     this.lines.update(dt, anglers, level, st.camera.position, this.clock)
     for (const { act: a } of anglers) if (a.t > 0 && Math.floor((this.clock - dt) * 0.8 + a.x) !== Math.floor(this.clock * 0.8 + a.x)) this.fx.add({ x: a.x, y: level + 0.03, z: a.z, life: 1.5, size: 0.24, grow: 3.4, color: C(0xe8fbff), a: 0.4, shape: SHAPE.ring, flat: true })
-    this.water.uniforms.uLevel.value = level
-    this.water.mesh.position.set(f.x, level, f.z)
-    this.water.uniforms.uLight.value.copy(st.waterLight)
-    this.decor.fall.uniforms.uLight.value.copy(st.waterLight)
-    this.decor.runes.opacity = st.dark * 0.9
-    this.decor.level.value = level
+    const { water } = this.scenery
+    water.uniforms.uLevel.value = level
+    water.mesh.position.set(f.x, level, f.z)
+    water.uniforms.uLight.value.copy(st.waterLight)
+    decor.update(dt, st.waterLight, st.dark, w.hour)
+    decor.level.value = this.nodes.level.value = this.beasts.level.value = level
     this.fx.light.value.copy(st.waterLight)
     uFeet.value.set(spot.x, spot.z, 0)
     let torch: THREE.Vector3 | null = null
