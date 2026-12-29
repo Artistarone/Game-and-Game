@@ -15,6 +15,8 @@ export const U = {
   uCloudy: { value: 0.32 },
   /** Lights of the northern night, 0 to 1. */
   uAurora: { value: 0 },
+  /** How thick the fog lies on the misty island, 0 to 1. */
+  uMist: { value: 0.3 },
   /** How hard it rains, 0 to 1. */
   uWet: { value: 0 },
   uRim: { value: new THREE.Color(0.35, 0.42, 0.5) },

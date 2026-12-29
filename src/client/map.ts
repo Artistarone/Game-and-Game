@@ -4,6 +4,7 @@ import { clamp, hash2, lerp, mulberry, smoothstep } from '../sim/rng.ts'
 import { HALF, SIZE, WORLD, type Land, type LandId } from '../sim/land.ts'
 import { LANDS, PLACES, type PlaceId } from '../sim/places.ts'
 import { atOdds } from '../sim/company.ts'
+import { door, nightOf } from '../sim/gates.ts'
 import { homes, nameFor } from '../sim/locks.ts'
 import { SAILED, SEEN, type Player, type World } from '../sim/world.ts'
 
@@ -13,6 +14,7 @@ const COLORS: Record<string, Rgb> = {
   sea: [96, 98, 156], water: [98, 100, 162], beach: [232, 172, 116], meadow: [174, 174, 88], birch: [196, 180, 92], oak: [132, 142, 66], pine: [104, 118, 82], rock: [170, 146, 130], ruins: [180, 164, 126],
   dune: [238, 172, 122], steppe: [214, 166, 98], mesa: [206, 122, 94], canyon: [222, 150, 108], oasis: [150, 160, 80],
   snow: [226, 220, 240], taiga: [168, 176, 190], ice: [160, 182, 226], spring: [178, 190, 196], quay: [182, 146, 122], heath: [146, 138, 100],
+  glow: [128, 116, 178], dusk: [198, 124, 96], stumps: [156, 128, 146], hollow: [172, 158, 220], dawn: [226, 184, 128],
 }
 /** Colour of deep water, of paper, and of ink. */
 const DEEP: Rgb = [62, 62, 112]
@@ -20,6 +22,7 @@ const PAPER = '#e2cda6'
 const INK = '#4a2a2c'
 const TREES: Partial<Record<string, string>> = {
   oak: 'rgba(86,98,38,.85)', birch: 'rgba(166,146,44,.85)', pine: 'rgba(66,84,62,.88)', palm: 'rgba(146,136,54,.92)', datepalm: 'rgba(96,112,50,.92)', cactus: 'rgba(90,120,72,.85)', snowpine: 'rgba(84,96,120,.9)',
+  moonTree: 'rgba(80,70,166,.88)', duskTree: 'rgba(178,70,46,.85)', ginkgo: 'rgba(214,158,48,.9)', greatStump: 'rgba(112,74,88,.9)', moonRock: 'rgba(232,226,255,.95)',
 }
 /** What the great chart shows: its middle, and metres from there to the edge. */
 const CHART = { x: -40, z: -135, r: 700 }
@@ -227,6 +230,7 @@ export class MapPainter {
     return LANDS[this.around(p).id].name
   }
 
+  private gate = ''
   private marks(p: Player): Mark[] {
     const { w } = this
     const list: Mark[] = []
@@ -242,6 +246,18 @@ export class MapPainter {
       const l = w.terrain.over(q.x, q.z)
       const seen = l && this.seen(p, l.id)
       if (l && seen?.[Math.floor((q.z - l.oz + HALF) / c) * SEEN + Math.floor((q.x - l.ox + HALF) / c)]) list.push({ x: q.x, z: q.z, color: '#a8502e', house: true, name: '집', who: q.by === p.id ? '내 집' : `${nameFor(w, q.by)}의 집`, ink: '#6b2f1c' })
+    }
+    // Doors of mist: tonight's one is only put down once one has stood before it.
+    if (w.door) {
+      const key = `${nightOf(w.days)} ${w.door[0]}`
+      if (Math.hypot(w.door[0] - p.x, w.door[1] - p.z) < 40) this.gate = key
+      if (this.gate === key) list.push({ x: w.door[0], z: w.door[1], color: '#9a6cf0', name: '안개문' })
+    }
+    const saw = p.saw.mist
+    if (saw) for (let n = 1; n < 5; n++) {
+      const d = door(w, n)!
+      const { ox, oz } = w.terrain.land('mist')
+      if (saw[Math.floor((d.z - oz + HALF) / c) * SEEN + Math.floor((d.x - ox + HALF) / c)]) list.push({ x: d.x, z: d.z, color: '#9a6cf0', name: '안개문' })
     }
     if (p.home) list.push({ x: p.home.x, z: p.home.z, color: '#2f9a94', name: '잠자리' })
     for (const b of w.boats.values()) if (b.own === p.id && b.id !== p.aboard) list.push({ x: b.x, z: b.z, color: '#c98a4a', name: '내 배' })
@@ -546,7 +562,7 @@ export class MapPainter {
     const day = hour >= 5.2 && hour < 20
     const t = day ? (hour - 5.2) / 14.8 : ((hour - 20 + 24) % 24) / 9.2
     const a = Math.PI * (1 + t)
-    this.dot(c, s / 2 + Math.cos(a) * R, s / 2 + Math.sin(a) * R, 4.4 * r, { color: day ? '#ffc04a' : '#dcd6ff' })
+    this.dot(c, s / 2 + Math.cos(a) * R, s / 2 + Math.sin(a) * R, 4.4 * r, { color: !day ? '#dcd6ff' : this.w.gloom ? '#6a4a78' : '#ffc04a' })
   }
   private span = 74
 }

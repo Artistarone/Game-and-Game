@@ -92,7 +92,7 @@ export class NodeView {
   }
   fell(id: number, dir: number) {
     const node = this.world.nodes.get(id)
-    if (node && NODES[node.kind].skill === 'wood') this.falling.push({ node: { ...node }, dir, t: 0 })
+    if (node && NODES[node.kind].skill === 'wood' && node.kind !== 'greatStump') this.falling.push({ node: { ...node }, dir, t: 0 })
     this.dirty = true
   }
   sprout(id: number) {

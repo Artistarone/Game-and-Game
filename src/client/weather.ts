@@ -15,7 +15,7 @@ import { U } from './style.ts'
 const { sin, cos, random, max, hypot } = Math
 const rnd = (a: number, b: number) => a + random() * (b - a)
 /** A fair day, for the title. */
-export const CALM: Sky = { dir: 0.9, wind: 0.6, rain: 0, snow: 0, sand: 0, storm: 0, aurora: 0 }
+export const CALM: Sky = { dir: 0.9, wind: 0.6, rain: 0, snow: 0, sand: 0, storm: 0, aurora: 0, mist: 0.3 }
 
 interface Form {
   n: number
@@ -187,6 +187,8 @@ export class Weather {
   private readonly rain = new Fall({ n: 3400, box: [54, 16, 54], len: 0.42, wide: 0.017, wob: 0, color: 0xc6cdf4, alpha: 0.5 }, this.light)
   private readonly snow = new Fall({ n: 5200, box: [54, 14, 54], len: 0, wide: 0.06, wob: 0.35, color: 0xffffff, alpha: 0.92 }, this.light)
   private readonly sand = new Fall({ n: 2600, box: [54, 8, 54], len: 0.8, wide: 0.019, wob: 0.2, color: 0xffd6a8, alpha: 0.55 }, this.light)
+  private readonly petals = new Fall({ n: 680, box: [54, 13, 54], len: 0, wide: 0.055, wob: 1.1, color: 0xffb2ec, alpha: 0.9 }, this.light)
+  private leafy = 0
   private readonly rings = drops(this.light)
   private readonly bolt = new Bolt()
   private next = 6
@@ -196,7 +198,7 @@ export class Weather {
   private breath = new Map<string, number>()
 
   constructor() {
-    this.group.add(this.rain.mesh, this.snow.mesh, this.sand.mesh, this.rings.mesh, this.bolt.mesh)
+    this.group.add(this.rain.mesh, this.snow.mesh, this.sand.mesh, this.petals.mesh, this.rings.mesh, this.bolt.mesh)
   }
 
   /** `at once` when one has just come from somewhere else. */
@@ -204,7 +206,8 @@ export class Weather {
     const q = this.now
     const k = sudden ? 1 : 1 - Math.exp(-dt * 0.55)
     q.dir += turn(q.dir, sky.dir) * k
-    for (const n of ['wind', 'rain', 'snow', 'sand', 'storm', 'aurora'] as const) q[n] += (sky[n] - q[n]) * k
+    for (const n of ['wind', 'rain', 'snow', 'sand', 'storm', 'aurora', 'mist'] as const) q[n] += (sky[n] - q[n]) * k
+    this.leafy += ((land === 'mist' ? 1 : 0) - this.leafy) * k
     const f = st.focus
     const [wx, wz] = [sin(q.dir), cos(q.dir)]
     const level = w.tide()
@@ -218,6 +221,8 @@ export class Weather {
     this.rain.update(dt, f, q.rain * roof, wx * gust * 4.6, -21, wz * gust * 4.6)
     this.snow.update(dt, f, q.snow * lerp(0.42, 1, q.storm) * roof, wx * gust * lerp(1.1, 8.5, q.storm), lerp(-1.5, -4.2, q.storm), wz * gust * lerp(1.1, 8.5, q.storm))
     this.sand.update(dt, f, q.sand * roof, wx * gust * 13, -0.7, wz * gust * 13)
+    // Something always comes down in the violet woods, out of crowns that nobody has seen.
+    this.petals.update(dt, f, this.leafy * lerp(1, 0.35, q.mist) * roof, wx * gust * 0.9, -0.62, wz * gust * 0.9)
     const r = this.rings
     r.mesh.visible = q.rain > 0.02
     r.geo.instanceCount = Math.ceil(r.n * clamp(q.rain))
@@ -226,10 +231,11 @@ export class Weather {
     ;(r.uniforms.uMid.value as THREE.Vector2).set(f.x, f.z)
     r.uniforms.uLevel.value = level
     U.uAurora.value = q.aurora
+    U.uMist.value = q.mist
     U.uWet.value = q.rain
     this.lightning(dt, st, fx, level, land)
-    this.puffs(dt, w, land, f, st.radius, fx, wx, wz)
-    st.setAir(sudden ? 1 : 1 - Math.exp(-dt * 0.7), land, clamp(max(q.rain * 0.85, q.storm, q.sand * 0.5)), q.sand, clamp(max(q.storm * (land === 'snow' ? 1 : 0.35), q.sand, q.rain * 0.18)), this.flash)
+    this.puffs(dt, w, land, f, st.radius, fx, wx, wz, st.dark)
+    st.setAir(sudden ? 1 : 1 - Math.exp(-dt * 0.7), land, clamp(max(q.rain * 0.85, q.storm, q.sand * 0.5, this.leafy * max(0, q.mist - 0.4) * 0.6)), q.sand, clamp(max(q.storm * (land === 'snow' ? 1 : 0.35), q.sand, q.rain * 0.18, this.leafy * max(0, q.mist - 0.25) * 0.95)), this.flash)
   }
 
   private lightning(dt: number, st: Stage, fx: Fx, level: number, land: LandId | null) {
@@ -260,7 +266,7 @@ export class Weather {
   }
 
   /** Clouds of sand and snow over the ground, breath in the cold, steam from the spring. */
-  private puffs(dt: number, w: World, land: LandId | null, f: THREE.Vector3, R: number, fx: Fx, wx: number, wz: number) {
+  private puffs(dt: number, w: World, land: LandId | null, f: THREE.Vector3, R: number, fx: Fx, wx: number, wz: number, dark: number) {
     const q = this.now
     this.due += dt
     const beat = this.due > 0.05
@@ -271,6 +277,12 @@ export class Weather {
       const [x, z] = [f.x + rnd(-1, 1) * R * 0.8 - wx * 7, f.z + rnd(-1, 1) * R * 0.8 - wz * 7]
       const v = rnd(7, 11) * q.wind
       fx.add({ x, y: max(level(w, x, z), 0) + rnd(0.6, 2.4), z, vx: wx * v, vy: rnd(-0.1, 0.4), vz: wz * v, life: rnd(1.4, 2.4), size: rnd(3.4, 6.5), grow: 1.5, color: land === 'snow' ? C(0xf4f0ff) : C(0xf0b184), a: rnd(0.16, 0.3), rise: 0.3, shape: SHAPE.puff })
+    }
+    // Fog goes between the trees at the height of a person.
+    if (beat && land === 'mist' && random() < q.mist * 0.75) {
+      const [x, z] = [f.x + rnd(-1, 1) * R * 0.85, f.z + rnd(-1, 1) * R * 0.85]
+      const y = level(w, x, z)
+      if (w.terrain.over(x, z)) fx.add({ x, y: max(y, 0) + rnd(0.3, 1.5), z, vx: wx * rnd(0.3, 0.9), vy: rnd(-0.02, 0.06), vz: wz * rnd(0.3, 0.9), life: rnd(3.6, 6), size: rnd(3.5, 7), grow: 1.35, color: dark > 0.5 ? C(0x5d57c8) : C(0xb59bff), a: rnd(0.07, 0.15) * (0.4 + q.mist), rise: 0.5, shape: SHAPE.puff })
     }
     if (land !== 'snow') return
     for (const p of w.players) {

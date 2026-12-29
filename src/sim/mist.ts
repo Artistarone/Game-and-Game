@@ -323,7 +323,7 @@ export function darken(w: World, p: Player | null) {
 }
 /** The sky clears. A small one stands on the hill, with a small sun. */
 export function brighten(w: World) {
-  if (!w.gloom || w.days < w.gloom) return
+  if (!w.gloom || w.days < w.gloom - 0.01) return
   w.gloom = 0
   w.emit({ t: 'gloom', on: false, by: '' })
   w.tell('사흘 만에 해가 떴다. 보라안개 섬에서 어린 해뿔을 보았다는 사람이 있다.')

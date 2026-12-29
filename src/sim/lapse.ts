@@ -4,6 +4,7 @@
 import { balance } from './animals.ts'
 import { nameOf, SPECIES, type Species } from './data.ts'
 import { maxHp } from './fight.ts'
+import { brighten } from './mist.ts'
 import { personOf } from './people.ts'
 import { clamp } from './rng.ts'
 import { stow } from './trade.ts'
@@ -31,6 +32,7 @@ export function lapse(w: World, sec: number): number {
     w.days = d + DAWN
     night(w)
     w.morning()
+    brighten(w)
     trade(w, sold)
     breed(w)
   }

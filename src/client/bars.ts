@@ -2,12 +2,15 @@
 
 import { ARTS, artAt, type ArtId } from '../sim/arts.ts'
 import { AURAS, isPerson, maxHp, nameOfBody, SLOTS, type Aura, type Body, type Slot } from '../sim/fight.ts'
-import { SPECIES } from '../sim/data.ts'
+import { SPECIES, type Species } from '../sim/data.ts'
 import { JOBS } from '../sim/people.ts'
 import { rank } from './others.ts'
 import type { Player, World } from '../sim/world.ts'
 import { glyph, GLYPHS, ROLL } from './glyphs.ts'
 import { h } from './ui.ts'
+
+/** What the great ones are, in a few words. */
+const BOSS: Partial<Record<Species, string>> = { golem: '돌로 된 옛 파수꾼', worm: '모래 밑의 주인', giant: '눈과 얼음의 거인', hart: '뿔 사이에 해를 품은 것' }
 
 interface Button { root: HTMLElement; face: HTMLElement; num: HTMLElement; key: HTMLElement; id: ArtId | null | ''; was: number }
 
@@ -163,7 +166,7 @@ export class Bars {
       const boss = !isPerson(b) && !!SPECIES[b.sp].boss
       this.target.className = boss ? 'boss' : isPerson(b) && b.band === 'raider' ? 'foe' : ''
       t.name.textContent = nameOfBody(b)
-      t.sub.textContent = boss ? '돌로 된 옛 파수꾼' : isPerson(b) ? (b.duel === me.id ? '겨루는 상대' : b.mind?.with === me.id ? '동행' : b.band === 'raider' ? (b.mind?.job === 'chief' ? '약탈자 우두머리' : '약탈자') : b.mind ? JOBS[b.mind.job] : rank(b)) : b.owner ? (b.owner === me.id ? '나의 동물' : '길들인 동물') : SPECIES[b.sp].fierce ? '사나운 짐승' : '야생 동물'
+      t.sub.textContent = boss ? (BOSS[b.sp] ?? '') : isPerson(b) ? (b.duel === me.id ? '겨루는 상대' : b.mind?.with === me.id ? '동행' : b.band === 'raider' ? (b.mind?.job === 'chief' ? '약탈자 우두머리' : '약탈자') : b.mind ? JOBS[b.mind.job] : rank(b)) : b.owner ? (b.owner === me.id ? '나의 동물' : '길들인 동물') : SPECIES[b.sp].fierce ? '사나운 짐승' : '야생 동물'
     }
     // What was just lost stays pale for a moment.
     this.late = Math.max(q, this.late - dt * 0.45)

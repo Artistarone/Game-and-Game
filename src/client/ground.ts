@@ -50,7 +50,7 @@ float vn( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3.0 - 2.
 float fb( vec2 p ) { return vn( p ) * 0.55 + vn( p * 2.1 + 7.3 ) * 0.28 + vn( p * 4.3 + 3.1 ) * 0.17; }`
 
 /** How far the shade of a tree reaches. */
-const BROAD: Partial<Record<NodeKind, number>> = { oak: 3, birch: 2.2, pine: 2.2, snowpine: 2.4, datepalm: 1.9 }
+const BROAD: Partial<Record<NodeKind, number>> = { oak: 3, birch: 2.2, pine: 2.2, snowpine: 2.4, datepalm: 1.9, moonTree: 2.3, duskTree: 2.9, ginkgo: 1.7, greatStump: 1.5 }
 
 /** The ground of one island. It lies where the island lies, but counts from the island's own middle. */
 export class Ground {

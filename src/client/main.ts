@@ -61,12 +61,18 @@ async function progress(p: number, text?: string) {
   await breathe()
 }
 
-const WOODY: Partial<Record<NodeKind, number>> = { oak: 0xbd8656, birch: 0xeed9b4, pine: 0xd09056, palm: 0xd6a46c }
-const LEAFY: Partial<Record<NodeKind, number>> = { oak: 0x8c9240, birch: 0xc6a83e, pine: 0x5f6e44, palm: 0xb8a448, bush: 0x8f9a40, fiber: 0xc4b45c }
-const STONY: Partial<Record<NodeKind, number>> = { obsidianRock: 0x4e3d6c, copperRock: 0xd9814a, ironRock: 0x8f8bae, crystalRock: 0x7fe0ff }
+const WOODY: Partial<Record<NodeKind, number>> = { oak: 0xbd8656, birch: 0xeed9b4, pine: 0xd09056, palm: 0xd6a46c, snowpine: 0xc99a74, datepalm: 0xcaa070, cactus: 0xb9cf86, moonTree: 0xd6ccf4, duskTree: 0xa86a62, ginkgo: 0xd9b784, greatStump: 0x9a6a72 }
+const LEAFY: Partial<Record<NodeKind, number>> = { oak: 0x8c9240, birch: 0xc6a83e, pine: 0x5f6e44, palm: 0xb8a448, bush: 0x8f9a40, fiber: 0xc4b45c, snowpine: 0x8fa2ac, datepalm: 0x8ea048, cactus: 0x8fb060, snowbush: 0xdfe8f4, dryGrass: 0xd8b870, moonTree: 0x5a78e0, duskTree: 0xe2502c, ginkgo: 0xf0b43c, greatStump: 0xe2502c, glowcap: 0x6fd8ff, moonflower: 0xcfe0ff }
+const STONY: Partial<Record<NodeKind, number>> = { obsidianRock: 0x4e3d6c, copperRock: 0xd9814a, ironRock: 0x8f8bae, crystalRock: 0x7fe0ff, sandRock: 0xe2a070, goldRock: 0xffc860, sulfurRock: 0xf0dc5a, iceRock: 0xcfeeff, frostRock: 0x8fc4e8, frozenCrate: 0xcfeeff, moonRock: 0xcbb8ff }
+/** What is told when one of the great ones wakes, and when it falls. The sun's own fall is told by the sky. */
+const GREAT: Partial<Record<Species, [string, string]>> = {
+  golem: ['오래 잠들어 있던 돌이 눈을 떴습니다', '가슴에서 별돌이 굴러 나옵니다'], worm: ['발밑의 모래가 숨을 쉽니다', '모래가 다시 고요해집니다'],
+  giant: ['눈 덮인 바위가 일어섭니다', '가슴에 언 심장이 남았습니다'], hart: ['뿔 사이의 해가 달아오릅니다', ''],
+}
 const SAND = C(0xf0b88a)
 const EARTH = C(0xb98d68)
 const RED = C(0xf09a6c)
+const VIOLET = C(0x9c86dc)
 const SNOW = C(0xf0ecff)
 /** Seconds for which the island for all goes on in a window that nobody looks at, while nobody else is there. */
 const DOZE = 300
@@ -94,6 +100,21 @@ class Game {
   /** The colour of the doors, spread over everything one sees. */
   private readonly haze = h('div', { id: 'haze' })
   private hazy = 0
+  /** The hour that the sky shows, and for how long it still hurries after the clock. */
+  private shown = 12
+  private turnSky = 0
+  /** Without its sun the sky stays at dusk all day. When the sun is taken away the day runs out within a few breaths. */
+  private skyHour(dt: number, sudden: boolean): number {
+    const h = this.w.hour
+    let to = this.w.gloom && h > 4.2 && h < 21 ? 21 - 1.45 * Math.sin(clamp((h - 4.2) / 15.6) * Math.PI) ** 0.6 : h
+    if (this.turnSky > 0 && !sudden) {
+      this.turnSky -= dt
+      const d = (to - this.shown + 24) % 24
+      if (d > 0.03 && d < 23.9) to = (this.shown + Math.min(d, dt * 3.4)) % 24
+      else this.turnSky = 0
+    }
+    return (this.shown = to)
+  }
   /** How far the view has moved from the head of the whale to its middle. */
   private back = 0
   /** How far the view leans over to a ship that means harm. */
@@ -734,7 +755,7 @@ class Game {
     } else if (this.found && !right) {
       if (b && foe) this.attack(b)
       else this.act('use', [this.found.target])
-      this.fx.click(this.found.x, this.found.z, foe ? 0xff7a5c : 0xfff2b8)
+      this.fx.click(this.found.x, this.found.z, foe && (isPerson(b) || !b.guise) ? 0xff7a5c : 0xfff2b8)
     } else if (!right && this.angle()) this.mouse.spent = true
     else if (this.hit) {
       this.act('goTo', [this.hit.x, this.hit.z])
@@ -889,7 +910,7 @@ class Game {
       }
     }
     // What threatens comes first, then one's own mount, then one that would take a treat.
-    for (const a of w.animals) if (!a.under) see({ t: 'animal', id: a.id, hit: this.harm(a) }, a.x, a.z, a.owner === me.id ? 1.6 : a.foe === me.id ? 2.5 : w.treat(me, a) ? 1 : 0)
+    for (const a of w.animals) if (!a.under) see({ t: 'animal', id: a.id, hit: this.harm(a) }, a.x, a.z, a.guise ? NODES.greatStump.solid : a.owner === me.id ? 1.6 : a.foe === me.id ? 2.5 : w.treat(me, a) ? 1 : 0)
     for (const p of w.players) if (p !== me && !p.dead && !this.houses.covered(p.x, p.z)) see({ t: 'person', id: p.id, hit: this.harm(p) }, p.x, p.z, p.mind?.foe === me.id ? 2.5 : 0.5)
     for (const p of w.piles.values()) see({ t: 'pile', id: p.id }, p.x, p.z, 1)
     for (const b of w.boats.values()) if (b.id !== me.aboard && b.own !== 'pirate') see({ t: 'boat', id: b.id }, ...nearSide(b, me.x, me.z), 1)
@@ -1020,8 +1041,9 @@ class Game {
     const t = f && !coarse ? this.label(f) : null
     this.tip.hidden = !t
     const b = f && this.bodyAt(f)
-    canvas.classList.toggle('aim', !!b && this.harm(b))
-    canvas.style.cursor = f && !(b && this.harm(b)) ? 'pointer' : ''
+    const aim = !!b && this.harm(b) && (isPerson(b) || !b.guise)
+    canvas.classList.toggle('aim', aim)
+    canvas.style.cursor = f && !aim ? 'pointer' : ''
     if (t) {
       this.tip.replaceChildren(h('b', null, t[0]), t[1] ? h('span', null, t[1]) : '')
       const w = this.tip.offsetWidth
@@ -1040,6 +1062,8 @@ class Game {
     const b = this.bodyAt(f)
     if (b && isPerson(b) && !b.mind) return [b.name, this.harm(b) ? '싸우기' : '마주 보기']
     if (b && isPerson(b)) return [b.mind && b.band !== 'raider' ? `${JOBS[b.mind.job]} ${b.name}` : b.name, this.harm(b) ? '싸우기' : `${b.act.k === 'sleep' ? '깨우기' : '말 걸기'} · 오른쪽 버튼 주머니`]
+    // Among stumps it is one of them.
+    if (b && !isPerson(b) && b.guise) return [NODES.greatStump.name, SKILLS.wood.name]
     if (b && !isPerson(b)) {
       const does = this.harm(b) ? (SPECIES[b.sp].fierce ? '싸우기' : '사냥') : b.owner === me!.id ? (SPECIES[b.sp].mount ? '타기' : b.stay ? '따라오게 하기' : '기다리게 하기') : `${item(w.treat(me!, b)!).name} 주기`
       return [b.age < 0.7 ? `어린 ${SPECIES[b.sp].name}` : SPECIES[b.sp].name, does]
@@ -1108,13 +1132,17 @@ class Game {
         if (!mine && !this.near(e.x, e.z)) break
         nodes.fell(e.id, e.dir)
         const y = w.groundY(e.x, e.z)
-        if (WOODY[e.kind] !== undefined) {
+        if (e.kind === 'greatStump') {
+          sound.crumble(e.x, e.z)
+          fx.chips(e.x, y + 0.6, e.z, 16, C(WOODY.greatStump!), 0, 3)
+          fx.dust(e.x, e.z, 9, VIOLET, 0.9, 1.8)
+        } else if (WOODY[e.kind] !== undefined) {
           sound.timber(e.x, e.z)
           const tx = e.x + Math.sin(e.dir) * 2.6
           const tz = e.z + Math.cos(e.dir) * 2.6
           setTimeout(() => {
             fx.leaves(tx, w.groundY(tx, tz) + 0.8, tz, 22, C(LEAFY[e.kind]!), 1.5)
-            fx.dust(tx, tz, 10, EARTH, 0.9, 2.2)
+            fx.dust(tx, tz, 10, this.soil(tx, tz), 0.9, 2.2)
             this.stage.shake = Math.max(this.stage.shake, 0.4)
           }, 1020)
         } else if (NODES[e.kind].tool === 'pick') {
@@ -1221,8 +1249,8 @@ class Game {
         break
       case 'boss':
         this.boss = e.on ? (w.animals.find((a) => a.sp === e.sp)?.id ?? null) : null
-        if (e.on) ui.news(SPECIES[e.sp].name, '오래 잠들어 있던 돌이 눈을 떴습니다')
-        else if (!w.animals.some((a) => a.sp === e.sp)) ui.news(`${SPECIES[e.sp].name}${josa(SPECIES[e.sp].name, '이', '가')} 무너졌습니다`, '가슴에서 별돌이 굴러 나옵니다')
+        if (e.on) ui.news(SPECIES[e.sp].name, GREAT[e.sp]?.[0] ?? '')
+        else if (e.sp !== 'hart' && !w.animals.some((a) => a.sp === e.sp)) ui.news(`${SPECIES[e.sp].name}${josa(SPECIES[e.sp].name, '이', '가')} 무너졌습니다`, GREAT[e.sp]?.[1] ?? '')
         sound.boss(e.on)
         break
       case 'speak':
@@ -1486,6 +1514,7 @@ class Game {
           ui.log('사흘 동안 해가 뜨지 않습니다. 밤에 나오는 것들이 낮에도 나옵니다')
         } else ui.news('사흘 만에 해가 뜹니다', '어린 것이 언덕에서 첫 해를 들어 올렸습니다')
         sound.gloom(e.on)
+        this.turnSky = 8
         break
       case 'tide':
         ui.log(e.phase === 'in' ? '바닷물이 차오릅니다' : '물이 빠졌습니다. 해변에 무언가 남았습니다', { skill: true })
@@ -1713,9 +1742,11 @@ class Game {
       if (!b) this.boss = null
     }
     const over = this.found && this.mouse.over && !coarse ? this.bodyAt(this.found) : null
-    if (over) return over
+    const plain = (b: Body) => isPerson(b) || !b.guise
+    if (over && plain(over)) return over
     if (this.foe) {
       const b = w.body(this.foe.id)
+      if (b && !plain(b)) return null
       if (b && b.hp > 0 && this.clock - this.foe.at < 9 && Math.hypot(b.x - me.x, b.z - me.z) < 24) return b
       this.foe = null
     }
@@ -1738,16 +1769,29 @@ class Game {
   /** The colour of what is kicked up here. */
   private soil(x: number, z: number): THREE.Color {
     const l = this.w.terrain.at(x, z)?.id
-    return l === 'red' ? RED : l === 'snow' ? SNOW : EARTH
+    return l === 'red' ? RED : l === 'snow' ? SNOW : l === 'mist' ? VIOLET : EARTH
   }
   /** Dust, sand or water thrown up by feet. */
   private kick(x: number, z: number, n: number) {
     const s = this.surface(x, z)
     if (s === 'water') this.fx.splash(x, this.w.tide(), z, n, 0.8)
-    else if (s === 'sand') this.fx.dust(x, z, n, this.w.terrain.at(x, z)?.id === 'red' ? RED : SAND, 0.42, 0.9)
+    else if (s === 'sand') this.fx.dust(x, z, n, this.sand(x, z), 0.42, 0.9)
     else if (s === 'snow') this.fx.dust(x, z, n, SNOW, 0.36, 0.8)
-    else if (s === 'dirt') this.fx.dust(x, z, n, EARTH, 0.42, 0.9)
-    else if (s === 'grass' && n > 3) this.fx.leaves(x, this.w.groundY(x, z) + 0.2, z, n, C(0xaaa850), 0.3)
+    else if (s === 'dirt') this.fx.dust(x, z, n, this.soil(x, z), 0.42, 0.9)
+    else if (s === 'grass' && n > 3) this.fx.leaves(x, this.w.groundY(x, z) + 0.2, z, n, C(this.w.terrain.at(x, z)?.id === 'mist' ? 0x6f7ce8 : 0xaaa850), 0.3)
+  }
+  private sand(x: number, z: number): THREE.Color {
+    const l = this.w.terrain.at(x, z)?.id
+    return l === 'red' ? RED : l === 'mist' ? C(0xcbb6ee) : SAND
+  }
+  /** On the misty island the ground lights up where somebody has put a foot. */
+  private tread(x: number, z: number, big = 1) {
+    const { w, fx } = this
+    if (w.terrain.over(x, z)?.id !== 'mist' || w.floorAt(x, z) || w.wet(x, z) > 0.06) return
+    const k = 0.35 + 0.65 * this.stage.dark
+    const y = w.groundY(x, z)
+    fx.add({ x, y: y + 0.05, z, life: 1.3, size: 0.24 * big, grow: 3.2, color: C(0x5fd2ff), a: 0.5 * k, shape: SHAPE.ring, flat: true, add: true, lit: true })
+    for (let i = 0; i < 3; i++) fx.add({ x: x + (Math.random() - 0.5) * 0.5 * big, y: y + 0.08, z: z + (Math.random() - 0.5) * 0.5 * big, vx: (Math.random() - 0.5) * 0.5, vy: 0.3 + Math.random() * 0.7, vz: (Math.random() - 0.5) * 0.5, life: 0.8 + Math.random() * 0.8, size: 0.05 + Math.random() * 0.08, color: C(i ? 0x7fe4ff : 0xd8a8ff), a: 0.9 * k, shape: SHAPE.dot, add: true, lit: true, rise: 0.25 })
   }
 
   // ---------------------------------------------------------------------- a frame
@@ -1923,6 +1967,7 @@ class Game {
           this.sound.step(s, spot.x, spot.z)
           if (spot.speed > 3.5 || s === 'water') this.kick(spot.x, spot.z, 2)
           if (s === 'sand' || s === 'snow') this.fx.footprint(spot.x, spot.z, spot.dir, beat % 2 < 1)
+          this.tread(spot.x, spot.z, p?.ride ? 2 : 1)
         }
       }
     }
@@ -1996,7 +2041,8 @@ class Game {
     }
     const out = this.playing && me ? me : null
     this.weather.update(dt, out ? w.sky(out.x, out.z) : CALM, out ? w.terrain.over(out.x, out.z)?.id ?? null : null, w, st, this.scenery, this.fx, this.houses.inside, snap || this.snap)
-    st.paintHour(this.playing ? w.hour : this.titleHour)
+    const hour = this.playing ? this.skyHour(dt, snap || this.snap) : this.titleHour
+    st.paintHour(hour)
     st.update(this.zoomIn > 0 ? dt * 0.34 : dt, focus, snap || this.snap)
     const jumped = this.snap
     this.snap = false
@@ -2046,7 +2092,7 @@ class Game {
     water.mesh.position.set(f.x, level, f.z)
     water.uniforms.uLight.value.copy(st.waterLight)
     this.boats.light.value.copy(st.waterLight)
-    decor.update(dt, st.waterLight, st.dark, w.hour)
+    decor.update(dt, st.waterLight, st.dark, hour)
     decor.level.value = this.nodes.level.value = this.beasts.level.value = level
     this.fx.light.value.copy(st.waterLight)
     uFeet.value.set(spot.x, spot.z, 0)
@@ -2094,7 +2140,7 @@ class Game {
     }
     for (const q of w.animals) {
       const max = maxHp(q)
-      if (!SPECIES[q.sp].boss && ((q.hp < max - 0.5 && this.clock - (this.hurtOf.get(q.id) ?? -99) < 8) || q.foe === me.id)) pins.hold(`a${q.id}`, q.owner === me.id ? 'life own' : 'life', q.x, levelAt(w, q.x, q.z) + SPECIES[q.sp].tall + 0.45, q.z, '', q.hp / max)
+      if (!SPECIES[q.sp].boss && !q.guise && ((q.hp < max - 0.5 && this.clock - (this.hurtOf.get(q.id) ?? -99) < 8) || q.foe === me.id)) pins.hold(`a${q.id}`, q.owner === me.id ? 'life own' : 'life', q.x, levelAt(w, q.x, q.z) + SPECIES[q.sp].tall + 0.45, q.z, '', q.hp / max)
     }
     for (const b of w.boats.values()) if (b.id !== me.aboard && this.clock - (this.hurtOf.get(b.id) ?? -99) < 9) pins.hold(`b${b.id}`, b.own === me.id ? 'life own hull' : 'life hull', b.x, w.tide() + (b.kind === 'sail' ? 3.4 : 1.6), b.z, '', b.hp / HULLS[b.kind].hp)
     for (const q of w.players) {

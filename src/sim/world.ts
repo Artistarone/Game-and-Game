@@ -1191,7 +1191,8 @@ export class World implements Ground {
     let best: Body | null = null
     for (const b of [...this.players, ...this.animals]) {
       const d = Math.hypot(b.x - x, b.z - z) - girth(b)
-      if (d >= r || !hostile(this, p, b) || (only && !only(b)) || (!isPerson(b) && !SPECIES[b.sp].dmg)) continue
+      // Nobody strikes a tree stump for no reason, or the one that carries the sun.
+      if (d >= r || !hostile(this, p, b) || (only && !only(b)) || (!isPerson(b) && (!SPECIES[b.sp].dmg || b.guise || (b.sp === 'hart' && b.angry <= 0)))) continue
       r = d
       best = b
     }

@@ -472,14 +472,14 @@ export class MistDecor extends Decor {
     g.setAttribute('aLow', new THREE.Float32BufferAttribute(low, 1))
     g.setIndex(idx)
     this.sheet = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: U.uTime, uCloud: U.uCloud, uLight: { value: new THREE.Color(1, 1, 1) }, uK: { value: 1 } },
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: U.uTime, uCloud: U.uCloud, uMist: U.uMist, uLight: { value: new THREE.Color(1, 1, 1) }, uK: { value: 1 } },
       vertexShader: 'attribute float aLow; varying float vLow; varying vec3 vP; void main() { vLow = aLow; vP = position; vec4 q = modelMatrix * vec4( position, 1.0 ); gl_Position = projectionMatrix * viewMatrix * q; }',
-      fragmentShader: `uniform float uTime; uniform sampler2D uCloud; uniform vec3 uLight; uniform float uK; varying float vLow; varying vec3 vP;
+      fragmentShader: `uniform float uTime; uniform sampler2D uCloud; uniform float uMist; uniform vec3 uLight; uniform float uK; varying float vLow; varying vec3 vP;
         void main() {
           float a = texture2D( uCloud, vP.xz * 0.013 + uTime * vec2( 0.0042, 0.0016 ) ).r;
           float b = texture2D( uCloud, vP.xz * 0.034 - uTime * vec2( 0.0031, 0.0052 ) ).r;
-          float k = smoothstep( 0.47, 0.72, a * 0.6 + b * 0.4 + ( vLow - 0.5 ) * 0.16 );
-          gl_FragColor = vec4( uLight, k * vLow * 0.42 * uK );
+          float k = smoothstep( 0.49 - uMist * 0.2, 0.74 - uMist * 0.12, a * 0.6 + b * 0.4 + ( vLow - 0.5 ) * 0.16 );
+          gl_FragColor = vec4( uLight, k * vLow * ( 0.36 + 0.3 * uMist ) * uK );
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,

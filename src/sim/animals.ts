@@ -306,6 +306,7 @@ export function provoke(w: World, a: Animal, by: Body) {
   if (SPECIES[a.sp].dmg && a.age > 0.7) {
     // It stays with whoever it is already fighting, unless that one is far.
     const now = a.foe === null ? undefined : w.body(a.foe)
+    if (a.sp === 'hart' && a.foe === null) w.emit({ t: 'boss', sp: a.sp, on: true, x: a.x, z: a.z })
     if (!now || w.rng() < 0.3 || Math.hypot(now.x - a.x, now.z - a.z) > 6) a.foe = by.id
     a.angry = 14
     if (!a.cast && a.st !== 'recover') set(a, 'chase', 14)

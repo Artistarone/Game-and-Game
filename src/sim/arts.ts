@@ -62,7 +62,7 @@ type FxOptions = { r?: number; n?: number; el?: Element; tx?: number; tz?: numbe
 const fx = (w: World, b: Body, k: string, o: FxOptions = {}) => w.emit({ t: 'fx', k, who: b.id, x: b.x, z: b.z, dir: b.dir, ...o })
 /** A stroke that can be seen: a crescent of the given reach and half angle. `n` turns it over. */
 const stroke = (w: World, b: Body, r: number, half: number, mul: number, blow: Blow = {}, n = 0) => {
-  fx(w, b, 'slash', { r, time: half, n })
+  fx(w, b, 'slash', { r, time: half, n, ...(blow.el && { el: blow.el }) })
   return cone(w, b, r, half, mul, blow)
 }
 const calm = (b: Body, own: string) => {

@@ -9,7 +9,7 @@ import type { LandId } from '../sim/land.ts'
 import type { Ev, World } from '../sim/world.ts'
 import { boulder, stonePaint, stonePoints } from './flora.ts'
 import { SHAPE, type Fx } from './fx.ts'
-import { C, Geo, mix, ramp, type V3 } from './geo.ts'
+import { C, Geo, curve, mix, ramp, type V3 } from './geo.ts'
 import { afloat, levelAt } from './level.ts'
 import { glowTexture, lambert, stylize, U } from './style.ts'
 import { arrowGeo, toolGeo } from './tools.ts'
@@ -197,7 +197,9 @@ class Arc {
 // ------------------------------------------------------------------ stone and ice out of the ground
 
 /** What flies up from the ground, and what the stones in it look like, by land. */
-const SOIL: Partial<Record<LandId, [number, THREE.Color]>> = { red: [0xf0a274, new THREE.Color(1.42, 0.8, 0.66)], snow: [0xf4f0ff, new THREE.Color(1.55, 1.52, 1.95)], port: [0xd8b098, new THREE.Color(1.15, 0.96, 0.9)] }
+const SOIL: Partial<Record<LandId, [number, THREE.Color]>> = { red: [0xf0a274, new THREE.Color(1.42, 0.8, 0.66)], snow: [0xf4f0ff, new THREE.Color(1.55, 1.52, 1.95)], port: [0xd8b098, new THREE.Color(1.15, 0.96, 0.9)], mist: [0x9c86dc, new THREE.Color(0.98, 0.84, 1.62)] }
+/** Light in the ground where a root breaks through, and round a door of mist. */
+const ROOTY: [number, number] = [0x7a4fd8, 0xd8b4ff]
 const PLAIN = new THREE.Color(1, 1, 1)
 interface Shard { c?: THREE.Color; x: number; y: number; z: number; q: THREE.Quaternion; s: THREE.Vector3; t: number; up: number; hold: number; vx?: number; vy?: number; vz?: number; spin?: THREE.Vector3; e?: THREE.Euler; floor?: number }
 class Shards {
@@ -276,6 +278,18 @@ const spikeShape = () => {
   g.hull([[-0.2, -0.15, -0.16], [0.2, -0.15, -0.16], [0.24, -0.15, 0.06], [0, -0.15, 0.24], [-0.24, -0.15, 0.06], [-0.22, 0.32, -0.1], [0.2, 0.4, -0.12], [0.06, 0.3, 0.22], [0.02, 1, 0]], (_x, y, _z, nx, ny, nz) => ramp(mix(C(0x2f8fe0), C(0xc8f6ff), clamp(y * 1.1)), 0.5 + ny * 0.25 + nx * 0.18 + nz * 0.1))
   return g.build()
 }
+/** A root that comes out of the ground and bends over to the front. Unit height. */
+const rootShape = () => {
+  const g = new Geo()
+  const arm = (pts: V3[], r0: number) => {
+    const l = curve(pts, 9)
+    g.loft(l.map((p, i) => ({ p, r: r0 * (1 - (i / 9) ** 1.4 * 0.92) })), 6, (_x, y, _z, nx, ny, nz) => ramp(mix(C(0x33203c), C(0x9a6078), clamp(y * 1.05)), 0.46 + ny * 0.26 + nx * 0.12 + nz * 0.08), { along: true, flat: true })
+  }
+  arm([[0, -0.3, -0.16], [0.02, 0.36, -0.2], [0.05, 0.82, 0.04], [0, 0.98, 0.5]], 0.17)
+  arm([[0.03, 0.3, -0.18], [0.24, 0.5, -0.08], [0.32, 0.72, 0.18]], 0.075)
+  arm([[-0.02, 0.5, -0.14], [-0.2, 0.7, -0.04], [-0.22, 0.86, 0.2]], 0.06)
+  return g.build()
+}
 const chunkShape = () => {
   const g = new Geo()
   g.hull(stonePoints(mulberry(9), [0.5, 0.42, 0.46], 12), stonePaint(0x8d7c74, 0, 4))
@@ -300,6 +314,7 @@ export class Bang {
   private readonly slabs: Shards
   private readonly spikes: Shards
   private readonly chunks: Shards
+  private readonly thorns: Shards
   private readonly rain: { x: number; y: number; z: number; t: number; floor: number }[] = []
   private readonly arrows: THREE.InstancedMesh
   private clock = 0
@@ -316,10 +331,11 @@ export class Bang {
     this.slabs = new Shards(slabShape(), stone, 110)
     this.chunks = new Shards(chunkShape(), stone, 120)
     this.spikes = new Shards(spikeShape(), ice, 110)
+    this.thorns = new Shards(rootShape(), stone, 90)
     this.arrows = new THREE.InstancedMesh(arrowGeo(), stylize(lambert({ side: THREE.DoubleSide }), { rim: 0.4, key: 'bang' }), 90)
     this.arrows.count = 0
     this.arrows.frustumCulled = false
-    this.group.add(this.slabs.mesh, this.chunks.mesh, this.spikes.mesh, this.arrows)
+    this.group.add(this.slabs.mesh, this.chunks.mesh, this.spikes.mesh, this.thorns.mesh, this.arrows)
   }
 
   // --------------------------------------------------------------------- small helpers
@@ -374,6 +390,11 @@ export class Bang {
     if (afloat(this.w, x, z)) return
     this.slabs.add({ c: this.soil(x, z)[1], x, y: this.foot(x, z), z, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(lean, dir, rnd(-0.25, 0.25), 'YXZ')), s: new THREE.Vector3(wide, h, wide * rnd(0.7, 1)), t: -wait, up: 0.13, hold: hold * rnd(0.8, 1.2) })
   }
+  private root(x: number, z: number, dir: number, h: number, lean: number, wait = 0, hold = 0.8) {
+    if (afloat(this.w, x, z)) return
+    const wide = h * rnd(0.85, 1.15)
+    this.thorns.add({ x, y: this.foot(x, z), z, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(lean, dir, rnd(-0.22, 0.22), 'YXZ')), s: new THREE.Vector3(wide, h, wide), t: -wait, up: 0.17, hold })
+  }
   private flash(x: number, y: number, z: number, color: number, k = 30, life = 0.2) {
     this.fx.flashes.push({ x, y, z, c: color, k, life, t: 0 })
     this.fx.add({ x, y, z, life: life * 0.8, size: 0.6, grow: 5, color: C(color), a: 0.7, shape: SHAPE.puff, add: true, lit: true })
@@ -422,7 +443,7 @@ export class Bang {
         const heavy = n === 2
         const fist = n === 4 || n === 5
         const side = n % 2 ? -1 : 1
-        const col = n === 6 ? FORCE.fire : beast ? FORCE.blood : fist ? FORCE.wind : FORCE.none
+        const col = e.el ? c : n === 6 ? FORCE.fire : beast ? FORCE.blood : fist ? FORCE.wind : FORCE.none
         this.arc(x, mid + (beast ? 0.1 : 0.12), z, dir, { r, half: e.time ?? 1, side, roll: side * (heavy ? 0.1 : fist ? 0.5 : 0.24), tilt: heavy ? 0.12 : 0.06, life: heavy ? 0.3 : 0.23, a: col[0], b: col[1], width: beast ? 0.34 : heavy ? 0.62 : fist ? 0.3 : 0.44, y: mid })
         if (beast) for (const k of [0.82, 0.66]) this.arc(x, mid - 0.16 * k, z, dir, { r: r * k, half: (e.time ?? 1) * 0.9, side, roll: side * 0.24, life: 0.22, a: col[0], b: col[1], width: 0.16 })
         if (heavy) this.fx.dust(x + Math.sin(dir) * 1.6, z + Math.cos(dir) * 1.6, 5, dust, 0.5, 2.4)
@@ -600,6 +621,72 @@ export class Bang {
         // An arrow that found nobody stays where it fell.
         this.fx.dust(x, z, 3, dust, 0.3, 0.8)
         this.rain.push({ x, y: Math.max(g + 0.12, (e.y ?? g) - 0.6), z, t: 1, floor: dir })
+        return
+      }
+      case 'snare': {
+        // They come up in a ring and close over whoever stands in it.
+        this.sheet('disc', 'crack', x, z, 0, r, 0, ROOTY, 1.9, { fade: 0.7 })
+        for (let i = 0; i < 17; i++) {
+          const a = (i / 17) * 6.283 + rnd(-0.16, 0.16)
+          const d = r * (i % 2 ? rnd(0.86, 0.98) : rnd(0.5, 0.64))
+          this.root(x + Math.sin(a) * d, z + Math.cos(a) * d, a + Math.PI + rnd(-0.4, 0.4), i % 2 ? rnd(1.2, 1.8) : rnd(0.8, 1.2), rnd(0, 0.24), i % 2 ? 0 : 0.08, (e.time ?? 1.7) - 0.25)
+        }
+        this.debris(x, z, 9, 3)
+        this.fx.dust(x, z, 16, dust, 0.9, r)
+        this.quake(x, z, 0.55)
+        return
+      }
+      case 'roots': {
+        this.fx.dust(x, z, 10, dust, 0.8, 1.6)
+        this.debris(x, z, 5, 2.6)
+        return
+      }
+      case 'wakes': {
+        this.sheet('disc', 'crack', x, z, 0, r * 1.2, 0, [0xff7a3a, 0xffc890], 1.5, { fade: 0.6 })
+        this.debris(x, z, 11, 3.6)
+        this.fx.dust(x, z, 18, dust, 1.05, 2.6)
+        this.fx.leaves(x, g + 1.6, z, 16, C(0xe2502c), 0.7)
+        this.flash(x, g + 0.8, z, 0xff8a3a, 20, 0.3)
+        this.quake(x, z, 0.6)
+        return
+      }
+      case 'settle': {
+        this.fx.dust(x, z, 9, dust, 0.7, 1.4)
+        this.fx.leaves(x, g + 1.5, z, 5, C(0xe2502c), 0.6)
+        return
+      }
+      case 'bless': {
+        // Light leaves the antlers and goes over to whoever has waited.
+        const [sx, sz] = [e.tx ?? x, e.tz ?? z]
+        const sy = this.foot(sx, sz) + 3.2
+        this.pillar(x, z, 1.15, 10, FORCE.sun, 3.4)
+        this.sheet('disc', 'ring', x, z, 0, 3.4, 0, FORCE.sun, 1.1, { r: 3.4, fade: 0.5, add: true, order: 4 })
+        this.during(3.2, (q) => {
+          this.motes(q < 0.75 ? 3 : 0, () => {
+            const u = Math.random()
+            const life = rnd(0.7, 1.2)
+            return { x: lerp(sx, x, u) + rnd(-0.3, 0.3), y: lerp(sy, g + 1.2, u) + Math.sin(u * 3.14) * 1.1 + rnd(-0.3, 0.3), z: lerp(sz, z, u) + rnd(-0.3, 0.3), vx: (x - sx) * 0.25, vy: rnd(-0.4, 0.2), vz: (z - sz) * 0.25, life, size: rnd(0.12, 0.3), rot: rnd(0, 3), spin: rnd(-2, 2), color: C(Math.random() < 0.5 ? 0xffc24a : 0xfff4c8), shape: Math.random() < 0.4 ? SHAPE.star : SHAPE.dot, add: true, lit: true, drag: 0.6 }
+          })
+          this.motes(2, () => { const a = Math.random() * 6.283; return { x: x + Math.sin(a) * rnd(0.5, 1.2), y: g + rnd(0, 0.5), z: z + Math.cos(a) * rnd(0.5, 1.2), vx: Math.cos(a) * 0.7, vy: rnd(1, 2.4), vz: -Math.sin(a) * 0.7, life: rnd(0.8, 1.5), size: rnd(0.1, 0.24), color: C(Math.random() < 0.5 ? 0xffd070 : 0xffffff), shape: SHAPE.dot, add: true, lit: true, rise: 0.2 } })
+          if (Math.random() < 0.5) this.fx.flashes.push({ x, y: g + 1.8, z, c: 0xffc060, k: 26 * (1 - q * 0.6), life: 0.16, t: 0 })
+        })
+        return
+      }
+      case 'gate':
+      case 'gateOff': {
+        const on = e.k === 'gate'
+        this.sheet('disc', 'swirl', x, z, 0, r * (on ? 1.25 : 0.9), 0, ROOTY, on ? 3 : 1.4, { fade: 0.8 })
+        if (on) {
+          this.debris(x, z, 10, 3)
+          this.fx.dust(x, z, 16, dust, 0.9, 2.4)
+          this.flash(x, g + 1.6, z, 0xa07cff, 34, 0.7)
+          this.quake(x, z, 0.4)
+        }
+        this.during(on ? 2.8 : 1.2, (q) => this.motes(3, () => {
+          const a = Math.random() * 6.283
+          const d = on ? rnd(0.6, r * 0.9) : r * (1 - q) + 0.3
+          return { x: x + Math.sin(a) * d, y: g + rnd(0.1, 2.6), z: z + Math.cos(a) * d, vx: Math.cos(a) * 1.8 - Math.sin(a) * (on ? 0.3 : 2), vy: rnd(0.4, 1.8), vz: -Math.sin(a) * 1.8 - Math.cos(a) * (on ? 0.3 : 2), life: rnd(0.6, 1.2), size: rnd(0.1, 0.26), grow: 0.4, color: C(Math.random() < 0.6 ? 0xb48cff : 0x7fd4ff), shape: Math.random() < 0.3 ? SHAPE.star : SHAPE.dot, add: true, lit: true, drag: 0.6 }
+        }))
         return
       }
       case 'rise': {
@@ -1001,6 +1088,7 @@ export class Bang {
     this.tickAuras(beat, focus, radius, hidden)
     this.slabs.update(dt)
     this.spikes.update(dt)
+    this.thorns.update(dt)
     this.chunks.update(dt)
     this.tickRain(dt)
   }
@@ -1050,16 +1138,33 @@ export class Bang {
   private openZone(z: Zone): View {
     const g = new THREE.Group()
     const c = tone(z.el)
-    const own: { front: number; sheet?: Sheet; ribbon?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; rays?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]; stone?: THREE.Mesh } = { front: 0 }
+    const by = z.k === 'fall' || z.k === 'quake' ? this.w.body(z.by) : undefined
+    const own: { front: number; sheet?: Sheet; ribbon?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; rays?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]; stone?: THREE.Mesh; wood?: boolean } = { front: 0, wood: !!by && !isPerson(by) && by.sp === 'lurker' }
     const parts: { dispose(): void }[] = []
     const lay = (paint: Paint, col: [number, number], life: number, o = {}) => {
       own.sheet = this.sheet('disc', paint, z.x, z.z, 0, z.r, 0, col, life, o)
     }
     if (z.k === 'rain') lay('swirl', FORCE.wind, z.life + 0.35)
-    if (z.k === 'fire') lay('fire', FORCE.fire, z.life + 0.2, { fade: 0.5 })
+    if (z.k === 'fire') lay('fire', tone(z.el ?? 'fire'), z.life + 0.2, { fade: 0.5 })
+    if (z.k === 'haze') {
+      lay('swirl', FORCE.moon, z.life + 0.2, { fade: 0.9 })
+      this.sheet('disc', 'frost', z.x, z.z, 0, z.r * 0.92, 0, [0x4a49b8, 0xcfd6ff], z.life, { fade: 0.9 })
+    }
+    if (z.k === 'sun') {
+      // A small sun hangs over the place.
+      lay('fire', FORCE.sun, z.life + 0.2, { fade: 0.6 })
+      const core = new THREE.MeshBasicMaterial({ color: 0xfff3c4 })
+      own.stone = new THREE.Mesh(BALL, core)
+      const halo = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xffa52e, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })
+      const s = new THREE.Sprite(halo)
+      s.scale.setScalar(11)
+      own.stone.add(s)
+      g.add(own.stone)
+      parts.push(core, halo)
+    }
     if (z.k === 'frost') lay('frost', FORCE.frost, z.life, { fade: 0.6 })
     if (z.k === 'storm') lay('swirl', FORCE.storm, z.life + 0.1)
-    if (z.k === 'quake') this.sheet('line', 'strip', z.x, z.z, z.dir, z.r, z.w * 1.15, FORCE.star, 1.9, { r: z.w * 0.55, fade: 0.7 })
+    if (z.k === 'quake') this.sheet('line', 'strip', z.x, z.z, z.dir, z.r, z.w * 1.15, own.wood ? ROOTY : FORCE.star, 1.9, { r: z.w * 0.55, fade: 0.7 })
     if (z.k === 'tornado') {
       const mat = twisterMat(c[0], c[1])
       own.ribbon = new THREE.Mesh(TWIST, mat)
@@ -1070,7 +1175,7 @@ export class Bang {
     }
     if (z.k === 'beams') {
       own.rays = Array.from({ length: z.w }, () => {
-        const m = new THREE.Mesh(LANCE, lanceMat(0x3fc8ff, 0xffffff))
+        const m = new THREE.Mesh(LANCE, z.el ? lanceMat(c[0], c[1]) : lanceMat(0x3fc8ff, 0xffffff))
         m.renderOrder = 7
         m.frustumCulled = false
         g.add(m)
@@ -1078,7 +1183,6 @@ export class Bang {
         return m
       })
     }
-    const by = z.k === 'fall' ? this.w.body(z.by) : undefined
     // What was thrown is on its way already.
     const thrown = z.el === 'fire' || (!!by && (isPerson(by) ? by.helm === 'whale' : by.sp === 'worm'))
     if (z.k === 'fall' && z.el === 'frost' && !thrown) {
@@ -1103,7 +1207,7 @@ export class Bang {
     return { obj: g, seen: true, data: own, free: () => parts.forEach((p) => p.dispose()) }
   }
   private runZone(z: Zone, v: View, beat: boolean) {
-    const own = v.data as { front: number; ribbon?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; rays?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]; stone?: THREE.Mesh }
+    const own = v.data as { front: number; ribbon?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; rays?: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]; stone?: THREE.Mesh; wood?: boolean }
     const t = z.t
     const g = this.foot(z.x, z.z)
     const dust = C(this.soil(z.x, z.z)[0])
@@ -1116,7 +1220,8 @@ export class Bang {
         for (const s of [-1, 0, 1]) {
           const o = s * z.w * 0.3 + rnd(-0.2, 0.2)
           const [px, pz] = [z.x + Math.sin(z.dir) * d + Math.cos(z.dir) * o, z.z + Math.cos(z.dir) * d - Math.sin(z.dir) * o]
-          this.slab(px, pz, z.dir + s * 0.7 + rnd(-0.3, 0.3), (s ? rnd(0.7, 1.15) : rnd(1.2, 1.9)) * (0.75 + 0.45 * (d / z.r)), rnd(0.7, 1.1), s ? -0.42 : 0.3, 0, 0.8)
+          if (own.wood) this.root(px, pz, z.dir + s * 1.5 + rnd(-0.5, 0.5), (s ? rnd(0.7, 1.1) : rnd(1.1, 1.7)) * (0.8 + 0.4 * (d / z.r)), rnd(-0.1, 0.3), 0, 0.7)
+          else this.slab(px, pz, z.dir + s * 0.7 + rnd(-0.3, 0.3), (s ? rnd(0.7, 1.15) : rnd(1.2, 1.9)) * (0.75 + 0.45 * (d / z.r)), rnd(0.7, 1.1), s ? -0.42 : 0.3, 0, 0.8)
         }
         const [px, pz] = [z.x + Math.sin(z.dir) * d, z.z + Math.cos(z.dir) * d]
         this.fx.dust(px, pz, 4, dust, 1, 2.4)
@@ -1174,8 +1279,29 @@ export class Bang {
       if (beat && Math.random() < 0.4) this.sheet('disc', 'fire', z.x, z.z, 0, 1.3, 0, FORCE.fire, 0.9, { fade: 0.6 })
       return
     }
+    if (z.k === 'haze') {
+      if (!beat) return
+      const spot = (k: number) => { const a = Math.random() * 6.283; const d = Math.sqrt(Math.random()) * z.r * k; return [z.x + Math.sin(a) * d, z.z + Math.cos(a) * d] }
+      const k = smoothstep(0, 0.4, t) * (1 - smoothstep(z.life - 0.7, z.life, t))
+      if (Math.random() < 0.62) this.motes(1, () => { const [px, pz] = spot(0.85); return { x: px, y: this.foot(px, pz) + rnd(0.3, 1.3), z: pz, vx: rnd(-0.35, 0.35), vy: rnd(0, 0.12), vz: rnd(-0.35, 0.35), life: rnd(1.3, 2.2), size: rnd(1.6, 2.7), grow: 1.3, color: C(Math.random() < 0.5 ? 0xb9b6ff : 0x8f8cf0), a: 0.3 * k, rise: 0.4, shape: SHAPE.puff } })
+      this.motes(1, () => { const [px, pz] = spot(0.95); return { x: px, y: this.foot(px, pz) + 0.1, z: pz, vy: rnd(0.4, 1.1), life: rnd(0.9, 1.6), size: rnd(0.09, 0.2), rot: rnd(0, 2), color: C(Math.random() < 0.6 ? 0xe2f6ff : 0xb99aff), a: k, shape: Math.random() < 0.5 ? SHAPE.star : SHAPE.dot, add: true, lit: true, rise: 0.3 } })
+      if (Math.random() < 0.3) this.fx.flashes.push({ x: z.x, y: g + 1.2, z: z.z, c: 0x9a9cff, k: 13 * k, life: 0.3, t: 0 })
+      return
+    }
+    if (z.k === 'sun') {
+      const k = smoothstep(0, 0.45, t) * (1 - smoothstep(z.life - 0.4, z.life, t))
+      const y = g + lerp(0.4, 3.1, smoothstep(0, 0.7, t))
+      own.stone!.position.set(z.x, y, z.z)
+      own.stone!.scale.setScalar(0.42 * k * (1 + Math.sin(this.clock * 9) * 0.05) + 0.001)
+      if (!beat) return
+      this.motes(3, () => { const a = Math.random() * 6.283; const d = rnd(0.4, z.r * 0.95); const [px, pz] = [z.x + Math.sin(a) * d, z.z + Math.cos(a) * d]; const life = rnd(0.28, 0.5); return { x: z.x, y, z: z.z, vx: (px - z.x) / life, vy: (this.foot(px, pz) - y) / life, vz: (pz - z.z) / life, life, size: rnd(0.16, 0.38), grow: 0.5, color: C(Math.random() < 0.5 ? 0xffb02e : 0xfff0b8), a: 0.9 * k, shape: Math.random() < 0.4 ? SHAPE.star : SHAPE.dot, add: true, lit: true } })
+      this.motes(1, () => { const a = Math.random() * 6.283; const d = Math.sqrt(Math.random()) * z.r * 0.85; const [px, pz] = [z.x + Math.sin(a) * d, z.z + Math.cos(a) * d]; return { x: px, y: this.foot(px, pz) + 0.1, z: pz, vy: rnd(0.8, 2), life: rnd(0.4, 0.8), size: rnd(0.4, 0.8), grow: 0.3, color: C(0xffc24a), a: 0.7 * k, shape: SHAPE.flame, add: true, lit: true, rise: 0.15 } })
+      if (Math.random() < 0.5) this.fx.flashes.push({ x: z.x, y: y - 0.3, z: z.z, c: 0xffb84a, k: 34 * k, life: 0.16, t: 0 })
+      return
+    }
     if (z.k === 'fire' && beat) {
-      this.motes(4, () => { const a = Math.random() * 6.283; const d = Math.sqrt(Math.random()) * z.r * 0.85; const [px, pz] = [z.x + Math.sin(a) * d, z.z + Math.cos(a) * d]; return { x: px, y: this.foot(px, pz) + 0.15, z: pz, vy: rnd(0.8, 2.2), life: rnd(0.4, 0.8), size: rnd(0.5, 1.15), grow: 0.3, color: C(Math.random() < 0.4 ? 0xffd257 : 0xff7a2a), a: 0.85, shape: SHAPE.flame, add: true, lit: true, rise: 0.15 } })
+      const sun = z.el === 'sun'
+      this.motes(sun ? 2 : 4, () => { const a = Math.random() * 6.283; const d = Math.sqrt(Math.random()) * z.r * 0.85; const [px, pz] = [z.x + Math.sin(a) * d, z.z + Math.cos(a) * d]; return { x: px, y: this.foot(px, pz) + 0.15, z: pz, vy: rnd(0.8, 2.2), life: rnd(0.4, 0.8), size: rnd(0.5, 1.15) * (sun ? 0.7 : 1), grow: 0.3, color: C(sun ? (Math.random() < 0.5 ? 0xfff0b8 : 0xffb02e) : Math.random() < 0.4 ? 0xffd257 : 0xff7a2a), a: 0.85, shape: SHAPE.flame, add: true, lit: true, rise: 0.15 } })
       return
     }
     if (z.k === 'rain' && beat && t > 0) {
@@ -1198,7 +1324,8 @@ export class Bang {
     }
     if (z.k === 'beams') {
       const by = this.w.body(z.by)
-      const y = g + (by && !isPerson(by) ? 1.15 : 1)
+      const y = g + (by && !isPerson(by) ? (by.sp === 'hart' ? 2.7 : 1.15) : 1)
+      const [warm, pale] = z.el ? [tone(z.el)[0], tone(z.el)[1]] : [0x5fd0ff, 0x9fe8ff]
       const k = smoothstep(0, 0.25, t) * (1 - smoothstep(z.life - 0.25, z.life, t))
       own.rays!.forEach((m, i) => {
         const a = z.dir + (i / z.w) * 6.283
@@ -1211,8 +1338,8 @@ export class Bang {
         if (beat) {
           const d = rnd(1.5, z.r)
           const [px, pz] = [z.x + Math.sin(a) * d, z.z + Math.cos(a) * d]
-          this.fx.add({ x: px, y: this.foot(px, pz) + 0.1, z: pz, vy: rnd(1, 3), life: 0.4, size: rnd(0.2, 0.45), grow: 0.3, color: C(0x9fe8ff), shape: SHAPE.star, add: true, lit: true })
-          if (i === 0) this.fx.flashes.push({ x: px, y: this.foot(px, pz) + 1, z: pz, c: 0x5fd0ff, k: 22, life: 0.15, t: 0 })
+          this.fx.add({ x: px, y: this.foot(px, pz) + 0.1, z: pz, vy: rnd(1, 3), life: 0.4, size: rnd(0.2, 0.45), grow: 0.3, color: C(pale), shape: SHAPE.star, add: true, lit: true })
+          if (i === 0) this.fx.flashes.push({ x: px, y: this.foot(px, pz) + 1, z: pz, c: warm, k: 22, life: 0.15, t: 0 })
         }
       })
     }
@@ -1375,6 +1502,7 @@ export class Bang {
         if (a.k === 'burn' && Math.random() < 0.55) this.fx.add({ ...at(1), y: y + rnd(0.1, tall * 0.85), vy: rnd(0.8, 1.8), life: rnd(0.3, 0.55), size: rnd(0.24, 0.5), grow: 0.3, color: C(Math.random() < 0.4 ? 0xffd257 : 0xff6a1c), a: 0.85, shape: SHAPE.flame, add: true, lit: true })
         if (a.k === 'bleed' && Math.random() < 0.16 * a.n) this.fx.add({ ...at(), y: y + rnd(0.4, tall * 0.7), vy: 0.4, life: 0.6, size: rnd(0.08, 0.14), color: C(0xc01f30), shape: SHAPE.drop, grav: 9, floor: y + 0.03 })
         if (a.k === 'mend' && Math.random() < 0.4) this.fx.add({ ...at(1.3), y: y + rnd(0.1, 1), vy: rnd(0.7, 1.5), life: 0.8, size: rnd(0.12, 0.22), color: C(Math.random() < 0.5 ? 0xb8ec6a : 0xf6ffcc), shape: SHAPE.star, add: true, lit: true, rise: 0.2 })
+        if (a.k === 'glow' && Math.random() < 0.16) this.fx.add({ ...at(1.4), y: y + rnd(0.3, tall), vy: rnd(0.2, 0.6), life: rnd(1, 1.8), size: rnd(0.07, 0.15), color: C(Math.random() < 0.5 ? 0xffe2a0 : 0xbfe8ff), shape: SHAPE.dot, add: true, lit: true, rise: 0.3 })
         if (a.k === 'chill' && Math.random() < 0.2 * a.n) this.fx.add({ ...at(1.2), y: y + rnd(0.2, tall), vy: -0.5, life: 0.7, size: rnd(0.12, 0.22), rot: rnd(0, 3), color: C(0xcff4ff), shape: SHAPE.star, add: true, lit: true })
         if (a.k === 'haste' && b.speed > 1 && Math.random() < 0.7) this.fx.add({ ...at(), y: y + rnd(0.1, 1.2), life: 0.3, size: rnd(0.3, 0.5), grow: 0.3, color: C(0xe0fff6), a: 0.35, shape: SHAPE.puff, lit: true })
         if (a.k === 'might' && Math.random() < 0.3) this.fx.add({ ...at(1.2), y: y + 0.1, vy: rnd(1, 2.2), life: 0.5, size: rnd(0.2, 0.36), grow: 0.2, color: C(0xff5a3a), a: 0.7, shape: SHAPE.flame, add: true, lit: true })

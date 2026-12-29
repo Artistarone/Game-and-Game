@@ -286,7 +286,7 @@ export class UI {
       this.map.mini(this.miniC, me, this.host.yaw(), w.hour)
       const hr = w.hour
       const part = hr < 4.5 ? '깊은 밤' : hr < 6.5 ? '새벽' : hr < 11 ? '아침' : hr < 14 ? '한낮' : hr < 17.5 ? '오후' : hr < 20 ? '해질녘' : '밤'
-      const text = `${w.day + 1}일째 ${part}`
+      const text = `${w.day + 1}일째 ${w.gloom && hr > 5 && hr < 20 ? '해 없는 낮' : part}`
       if (e.time.textContent !== text) e.time.textContent = text
       const name = seaAt(w, me.x, me.z) ?? (me.place ? PLACES[me.place].name : '')
       if (e.place.textContent !== name) e.place.textContent = name

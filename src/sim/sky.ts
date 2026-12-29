@@ -19,6 +19,8 @@ export interface Sky {
   storm: number
   /** Lights in the northern night. */
   aurora: number
+  /** Fog between the trees. */
+  mist: number
 }
 const SALT: Record<LandId | 'sea', number> = { home: 0, red: 11, snow: 23, port: 37, mist: 53, sea: 71 }
 let last: { key: string; sky: Sky } | null = null
@@ -34,13 +36,18 @@ export function skyAt(seed: number, days: number, land: LandId | null, want: num
   const h = (days % 1) * 24
   const night = h < 5 || h > 20.4 ? 1 : 0
   const sky: Sky = {
-    dir: 0.8 + 2.6 * noise2(days * 1.1, 9.5, seed + 901), wind: 0.62 + 0.38 * n(5, 2), rain: 0, snow: 0, sand: 0, storm: 0, aurora: 0,
+    dir: 0.8 + 2.6 * noise2(days * 1.1, 9.5, seed + 901), wind: 0.62 + 0.38 * n(5, 2), rain: 0, snow: 0, sand: 0, storm: 0, aurora: 0, mist: 0,
   }
   if (id === 'snow') {
     sky.snow = 0.25 + 0.75 * smoothstep(-0.25, 0.5, foul)
     sky.storm = smoothstep(0.38, 0.62, foul)
     sky.aurora = night * smoothstep(0.35, 0, foul)
   } else if (id === 'red') sky.sand = smoothstep(0.36, 0.62, foul)
+  else if (id === 'mist') {
+    // It never rains there. The fog comes and goes, and it is thickest before dawn.
+    sky.mist = clamp(0.24 + 0.76 * smoothstep(0.02, 0.5, foul) + 0.3 * smoothstep(2, 4.5, h) * (1 - smoothstep(5.4, 7, h)))
+    sky.wind *= 0.62
+  }
   else if (id === 'sea') {
     sky.storm = smoothstep(0.44, 0.7, foul)
     sky.rain = sky.storm
@@ -64,7 +71,7 @@ export function climate(w: World, p: Player): number {
   const land = w.terrain.over(p.x, p.z)
   const sky = w.sky(p.x, p.z)
   const h = w.hour
-  const sun = smoothstep(6, 11, h) * (1 - smoothstep(16, 20, h))
+  const sun = w.gloom ? 0 : smoothstep(6, 11, h) * (1 - smoothstep(16, 20, h))
   const { fire, roof } = shelter(w, p.x, p.z)
   const wet = p.swim ? 1 : p.aboard !== null ? 0 : clamp(w.wet(p.x, p.z) / 0.8)
   const biome = w.terrain.biome(p.x, p.z)
@@ -78,6 +85,9 @@ export function climate(w: World, p: Player): number {
     if (biome === 'oasis') t = lerp(t, 0, 0.4)
     if (biome === 'canyon' && t > 0) t *= 0.72
     t -= wet * (t > 0 ? 74 : 26)
+  } else if (land?.id === 'mist') {
+    // Dew on everything. It gets cold, but nobody dies of it.
+    t = lerp(-40, -10, sun) - 12 * sky.mist - wet * 30
   } else {
     t = lerp(-14, 0, sun) - 12 * sky.rain - wet * 34 - (p.aboard !== null ? 12 * sky.storm : 0)
   }

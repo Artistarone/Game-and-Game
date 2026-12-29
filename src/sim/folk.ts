@@ -285,7 +285,7 @@ function notice(w: World, p: Player) {
     if (d < bd && w.sees('person', p.x, p.z, q.x, q.z)) [best, bd] = [q, d]
   }
   for (const a of w.animals) {
-    if (!SPECIES[a.sp].fierce || a.owner) continue
+    if (!SPECIES[a.sp].fierce || a.owner || a.guise) continue
     const d = Math.hypot(a.x - p.x, a.z - p.z) * 1.6
     if (d < bd) [best, bd] = [a, d]
   }

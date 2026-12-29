@@ -7,6 +7,7 @@ import type { Land, LandId } from './land.ts'
 import { GATE_HALF, MIST_GATES } from './lands.ts'
 import { LANDS } from './places.ts'
 import { mulberry, smoothstep } from './rng.ts'
+import { whither } from './talk.ts'
 import type { Player, World } from './world.ts'
 
 /** One of them: the middle of it, and the way one comes out. The first island's has the number 0. */
@@ -101,6 +102,7 @@ function hang(w: World) {
     if (!clear || [...w.structs.values()].some((s) => Math.hypot(s.x - x, s.z - z) < 4.5) || w.players.some((p) => Math.hypot(p.x - x, p.z - z) < 3)) continue
     w.hang([x, z, r])
     w.emit({ t: 'fx', k: 'gate', x, z, r: 3 })
+    for (const p of w.players) if (!p.mind && !p.dead && p.act.k !== 'sleep' && w.terrain.over(p.x, p.z)?.id === 'home' && Math.hypot(p.x - x, p.z - z) < 90) w.say(p, `${whither(x - p.x, z - p.z)}에서 젖은 꽃 냄새가 밀려옵니다`)
     return
   }
 }

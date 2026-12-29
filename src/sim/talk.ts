@@ -2,6 +2,7 @@
 
 import { SPECIES, item, type Species } from './data.ts'
 import { bound, maxHp, put } from './fight.ts'
+import { EVE } from './gates.ts'
 import { berth, frisk, passage, provoke, SHIP_PRICE, strip, tribute } from './abroad.ts'
 import type { Errand } from './folk.ts'
 import { accord, call, duel, feel, jail, pay, speak, stir, surrender, warm, wronged } from './law.ts'
@@ -370,6 +371,9 @@ function seaTalk(w: World, p: Player, q: Player): string {
   else if (w.pirateBack > w.days) out.push('비연이 배를 잃었대. 새 배를 구할 때까지는 바다가 조용하겠어.')
   out.push((w.beastBack.worm ?? 0) > w.days ? '모래왕이 쓰러졌다며. 며칠이면 또 모래 밑에서 돌아누울걸.' : '붉은 섬 갈비뼈 근처에서는 뛰지 마. 천천히 걸으면 모래왕은 몰라.')
   out.push((w.beastBack.giant ?? 0) > w.days ? '흰거인의 방이 비었대. 오래 비어 있지는 않을 거야.' : '눈섬 꼭대기 흰거인은 숨을 들이쉬고 나서 뿜어. 들이쉴 때 옆으로 뛰어.')
+  if (w.gloom) out.push('해가 안 떠. 그물에 걸리는 게 죄다 눈먼 고기야. 누가 해뿔을 건드렸대.')
+  else out.push('보라안개 섬 언덕엔 뿔 사이에 해를 얹고 자는 놈이 있어. 해 뜨기 전에 빈손으로 가서 가만히 서 있어 봐.', '해뿔은 잡지 마. 그게 쓰러지면 해가 안 떠.')
+  out.push('보라안개 섬에선 그루터기를 세어 봐. 돌아섰다가 다시 세면 하나가 가까이 와 있을걸.', '등걸아비는 불빛 곁엔 뿌리를 안 내려. 횃불은 꼭 챙겨.', '꼬리에 불을 켠 여우는 쫓지 말고 따라가. 잃어버린 짐이 있는 데를 알아.')
   if (p.crosses.length) {
     const [x, z] = p.crosses[0]
     out.push(`그 지도의 표시 말이야, ${at(x, z)}이야. 곡괭이 잊지 말고.`)
@@ -385,6 +389,11 @@ export function rumour(w: World, p: Player, q: Player): string {
   const out: string[] = []
   // There is more than this one island.
   for (const l of w.terrain.lands) if (l !== w.terrain.home) out.push(`${at(l.ox, l.oz)} 수평선 너머에 ${LANDS[l.id].name}${josa(LANDS[l.id].name, '이', '가')} 있대. 뗏목이라도 엮으면 갈 수 있을까?`)
+  // The doors: where tonight's stands, and the little that is known of them.
+  if (w.gloom) for (let i = 0; i < 6; i++) out.push(['해가 안 떠. 닭도 없는데 언제 일어나야 하는지 모르겠어.', '누가 해뿔을 쓰러뜨렸대. 사흘은 이럴 거래.', '밤이 안 끝나니 약탈자들만 신났지. 문단속 잘해.'][i % 3])
+  if (w.door) for (let i = 0; i < 3; i++) out.push([`${at(w.door[0], w.door[1])}에 보랏빛이 섰어. 저녁마다 자리를 옮긴다니까.`, `젖은 꽃 냄새 안 나? ${at(w.door[0], w.door[1])}에서 와.`, '보랏빛 문으로 들어가는 사람은 봤는데, 그리로 나오는 사람은 못 봤어.'][i])
+  else if (w.hour < EVE) out.push('저녁이면 섬 어딘가에 보랏빛이 서. 어제 자리엔 없어. 냄새를 따라가야 해.')
+  out.push('안개 너머엔 문이 넷 있대. 아무도 나오지 않는 문, 그게 집으로 오는 문이래.', '보랏빛 문은 새벽이면 닫혀. 못 돌아온 사람은 다음 저녁까지 거기서 지내야 해.')
   const bear = w.animals.find((a) => a.sp === 'bear' && !a.owner)
   if (bear) out.push(`${at(bear.x, bear.z)}에서 곰을 봤대. 혼자는 가지 마.`)
   const pack = w.animals.filter((a) => a.sp === 'wolf' && !a.owner)
