@@ -29,6 +29,10 @@ export interface Mind {
   step: { x: number; z: number; t: number } | null
   /** Has already drawn back once in this fight. */
   spent: boolean
+  /** Seconds left of pressing the foe; below nothing, seconds of standing back while others do. */
+  turn: number
+  /** The chief has stepped in himself. */
+  called?: boolean
   /** Day on which they get up again after falling. */
   back: number
 }
@@ -143,6 +147,8 @@ function think(w: World, p: Player, dt: number) {
     m.foe = null
     m.step = null
     m.spent = false
+    m.turn = 0
+    m.called = false
     w.steer(p, 0, 0)
     w.halt(p)
     if (foe && foe.hp > 0) say(w, p, 'lost', 0.5)
@@ -192,6 +198,7 @@ function brawl(w: World, p: Player, foe: Body, dt: number) {
   const d = Math.hypot(foe.x - p.x, foe.z - p.z)
   const gun = far(p.gear.hand)
   if (d < 10) m.angry = Math.max(m.angry, 6)
+  const on = pressing(w, p, foe, d, gun, dt)
 
   // Get out of the way of what is about to land.
   if (p.rollWait <= 0 && !(p.act.k === 'cast' && p.act.i > 0)) for (const k of w.marks) {
@@ -227,7 +234,7 @@ function brawl(w: World, p: Player, foe: Body, dt: number) {
       return go(back + range(w.rng, -0.5, 0.5), 1.2)
     }
   }
-  if (m.wait <= 0) {
+  if (m.wait <= 0 && on) {
     const s = pickArt(w, p, foe, d)
     if (s) {
       const id = artAt(p, s)!
@@ -239,12 +246,63 @@ function brawl(w: World, p: Player, foe: Body, dt: number) {
       return
     }
   }
+  if (!on) return circle(w, p, foe, d, m.job === 'chief' ? 8 : gun ? 8.5 : 5, dt, go)
   if (gun && d < 4 && w.rng() < dt * 2.2) return go(back + range(w.rng, -0.6, 0.6), 0.7)
   if (!gun && p.beat > 1 && w.rng() < dt * 0.9 * (0.4 + m.nerve)) {
     p.beat = 0
     return go(back + (w.rng() < 0.5 ? 1.2 : -1.2), 0.35)
   }
   if (!(p.goal && 'hit' in p.goal && p.goal.hit && p.goal.id === foe.id)) w.use(p, aimAt(foe))
+}
+
+/**
+ * A band does not fall on one person all at once. Two press, and one more from afar,
+ * while the rest go round and wait to take over: so that a fight against many can be read.
+ */
+function pressing(w: World, p: Player, foe: Body, d: number, gun: boolean, dt: number): boolean {
+  const m = p.mind!
+  if (!isPerson(foe) && SPECIES[foe.sp].boss) return true
+  let busy = 0
+  let nearer = 0
+  let others = 0
+  let band = 0
+  for (const q of w.players) {
+    if (q === p || !q.mind || q.dead || q.mind.foe !== foe.id) continue
+    band++
+    if (far(q.gear.hand) !== gun) continue
+    others++
+    if (q.mind.turn > 0 && !bound(q)) busy++
+    else if (q.mind.turn === 0 && Math.hypot(foe.x - q.x, foe.z - q.z) < d) nearer++
+  }
+  // Their chief looks on until it goes badly, or until someone dares to touch him.
+  if (m.job === 'chief' && band > 1 && wounded(p) < 0.04) {
+    m.turn = 0
+    return false
+  }
+  if (m.job === 'chief' && !m.called) {
+    m.called = true
+    m.hush = 0
+    say(w, p, 'chief')
+  }
+  const crew = gun ? 1 : 2
+  if (m.turn > 0) {
+    m.turn = Math.max(0, m.turn - dt)
+    // Tired, one lets another at them.
+    if (m.turn === 0) m.turn = others >= crew ? -range(w.rng, 1.4, 2.8) : range(w.rng, 3, 5)
+  } else if (m.turn < 0) m.turn = Math.min(0, m.turn + dt)
+  else if (busy < crew && busy + nearer < crew) m.turn = range(w.rng, 3, 5.5)
+  return m.turn > 0
+}
+/** Waits for one's turn: at arm's length, always moving a little, eyes on the foe. */
+function circle(w: World, p: Player, foe: Body, d: number, ring: number, dt: number, go: (a: number, t: number) => void) {
+  const back = Math.atan2(p.x - foe.x, p.z - foe.z)
+  if (p.goal) w.halt(p)
+  if (d > ring + 5) return w.use(p, aimAt(foe))
+  p.dir = back + Math.PI
+  if (d < ring - 1) return go(back + range(w.rng, -0.5, 0.5), 0.4)
+  if (d > ring + 1.6) return go(back + Math.PI + range(w.rng, -0.4, 0.4), 0.4)
+  if (w.rng() < dt * 1.1) go(back + (w.rng() < 0.5 ? 1.75 : -1.75), range(w.rng, 0.35, 0.8))
+  else if (w.rng() < dt * 0.12) say(w, p, 'help', 0.5)
 }
 
 /** What would do most good right now. */
@@ -317,7 +375,7 @@ export function makePerson(w: World, t: Person, at: [number, number]): Player {
   Object.assign(p, { x: home[0], z: home[1], y: w.groundY(...home), dir: w.rng() * 6.28, band: t.band, max: t.max, food: 100 })
   for (const [k, g] of Object.entries(t.gear)) p.gear[k as GearSlot] = piece(g, t.name)
   p.hp = maxHp(p)
-  p.mind = { job: t.job, home, foe: null, angry: 0, nerve: t.nerve, st: 'idle', wait: range(w.rng, 0, 4), look: w.rng(), hush: range(w.rng, 0, 8), seen: 0, step: null, spent: false, back: 0 }
+  p.mind = { job: t.job, home, foe: null, angry: 0, nerve: t.nerve, st: 'idle', wait: range(w.rng, 0, 4), look: w.rng(), hush: range(w.rng, 0, 8), seen: 0, step: null, spent: false, turn: 0, back: 0 }
   stockUp(w, p)
   return p
 }

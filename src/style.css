@@ -191,6 +191,8 @@ canvas:focus-visible { outline: none; }
 /* Middle top: news */
 #news { position: absolute; left: 50%; top: 15%; transform: translateX(-50%); text-align: center; color: #fff; pointer-events: none; width: min(620px, 92vw); display: grid; justify-items: center; gap: 4px; opacity: 0; transition: opacity 0.5s; text-shadow: 0 2px 5px rgba(38, 18, 26, 0.8), 0 0 26px rgba(38, 18, 26, 0.7); }
 #news.on { opacity: 1; }
+#target:not([hidden]) ~ #news { top: 21%; }
+#target.boss:not([hidden]) ~ #news { top: 25%; }
 #news img { width: 74px; height: 74px; filter: drop-shadow(0 4px 8px rgba(38, 18, 26, 0.6)); }
 #news b { font: 700 clamp(21px, 3.4vw, 29px)/1.35 var(--serif); }
 #news span { font-size: 14.5px; }

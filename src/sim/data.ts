@@ -350,8 +350,8 @@ export const SPECIES: Record<Species, SpeciesDef> = {
   boar: { name: '멧돼지', hp: 110, speed: 5.6, dmg: 13, radius: 0.5, tall: 1, cap: 6, floor: 2, home: ['oak', 'pine'], mass: 0.35, drops: [{ id: 'meat', n: [3, 4] }, { id: 'hideBoar', n: [2, 2] }, { id: 'bone', n: [1, 2] }] },
   wolf: { name: '늑대', hp: 72, speed: 6.6, dmg: 12, radius: 0.45, tall: 1.05, cap: 6, floor: 3, home: ['pine', 'rock'], fierce: true, likes: ['meat'], drops: [{ id: 'meat', n: [1, 2] }, { id: 'hideWolf', n: [2, 2] }, { id: 'bone', n: [1, 3] }] },
   moose: { name: '큰뿔', hp: 230, speed: 6.4, dmg: 16, radius: 0.75, tall: 2.5, cap: 4, floor: 2, home: ['birch', 'oak', 'meadow'], mount: true, mass: 0.6, likes: ['berry', 'mushroom', 'coconut'], drops: [{ id: 'meat', n: [5, 6] }, { id: 'hideMoose', n: [3, 3] }, { id: 'bone', n: [3, 4] }] },
-  bear: { name: '곰', hp: 380, speed: 6.2, dmg: 19, radius: 0.8, tall: 1.9, cap: 2, floor: 1, home: ['pine'], armor: 6, mass: 0.65, fierce: true, likes: ['meat'], drops: [{ id: 'meat', n: [6, 8] }, { id: 'hideBear', n: [3, 4] }, { id: 'bone', n: [4, 5] }] },
-  golem: { name: '돌지기', hp: 1150, speed: 2.7, dmg: 24, radius: 1.35, tall: 3.6, cap: 0, floor: 0, home: [], armor: 14, mass: 1, fierce: true, boss: true, drops: [{ id: 'star', n: [3, 4] }, { id: 'crystal', n: [4, 6] }, { id: 'obsidian', n: [3, 5] }] },
+  bear: { name: '곰', hp: 380, speed: 6.2, dmg: 17, radius: 0.8, tall: 1.9, cap: 2, floor: 1, home: ['pine'], armor: 6, mass: 0.65, fierce: true, likes: ['meat'], drops: [{ id: 'meat', n: [6, 8] }, { id: 'hideBear', n: [3, 4] }, { id: 'bone', n: [4, 5] }] },
+  golem: { name: '돌지기', hp: 1500, speed: 2.7, dmg: 20, radius: 1.35, tall: 3.6, cap: 0, floor: 0, home: [], armor: 14, mass: 1, fierce: true, boss: true, drops: [{ id: 'star', n: [3, 4] }, { id: 'crystal', n: [4, 6] }, { id: 'obsidian', n: [3, 5] }] },
   sprite: { name: '돌꼬마', hp: 44, speed: 5, dmg: 9, radius: 0.42, tall: 1, cap: 0, floor: 0, home: [], armor: 4, mass: 0.2, fierce: true, drops: [{ id: 'flint', n: [1, 2] }, { id: 'crystal', n: [0, 1] }] },
 }
 

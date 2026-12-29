@@ -689,7 +689,7 @@ export class UI {
       hands.replaceChildren(...([['mouse', '마우스로 걷기'], ['keys', 'WASD로 걷기']] as [Hands, string][]).map(([v, n]) => h('button', { 'aria-pressed': String(s.hands === v), onclick: () => { s.hands = v; applySettings(); this.bars.name(caps(v)); drawH() } }, n)))
       const list: [string, string][] = [
         ['땅 누르기', '걷기, 누른 채 끌면 따라 달리기'], ['무엇이든 누르기', '채집, 사용, 말 걸기, 싸우기'], [wasd ? 'Q E R' : 'Q W E', '손에 든 것의 기술, 마우스가 가리키는 쪽으로'], [wasd ? 'F Z X' : 'R D F', '옷, 투구, 망토의 기술'],
-        ['Space', '구르기'], ['Ctrl + 누르기', '누구든 공격'], ['G', '가장 가까운 것에 손대기'], [wasd ? 'WASD' : '방향키', '걷기'], ['1 ~ 8', '첫 줄의 물건 쓰기'],
+        ['Space', '구르기'], ['Shift + 누르기', '누구든 공격'], ['G', '가장 가까운 것에 손대기'], [wasd ? 'WASD' : '방향키', '걷기'], ['1 ~ 8', '첫 줄의 물건 쓰기'],
         [wasd ? '휠, 쉼표, 마침표' : '휠, Z, X', '확대와 회전. 가운데 단추로 끌어도 돕니다'], ['I C B K M', '가방, 만들기, 짓기, 기록, 지도'], ['Enter', '말하기'], ['Esc', '닫기, 설정']]
       how.replaceChildren(...list.flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)]))
     }

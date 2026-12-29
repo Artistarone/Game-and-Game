@@ -145,8 +145,7 @@ export function power(w: World, b: Body): number {
   let v: number
   if (isPerson(b)) {
     const st = b.gear.hand ? statsOf(b.gear.hand) : {}
-    // Those who live by it have learned to hold back: a fight with them should last long enough to be one.
-    v = (st.dmg ?? 6) * (1 + b.skills[mastery(b.gear.hand)] / 110) * (b.mind ? 0.72 : 1)
+    v = (st.dmg ?? 6) * (1 + b.skills[mastery(b.gear.hand)] / 110)
   } else v = SPECIES[b.sp].dmg * (b.owner ? 1.25 : 1) * (0.5 + 0.5 * b.age)
   const m = aura(b, 'might')
   if (m) v *= 1 + m.v * m.n
@@ -217,6 +216,9 @@ export interface Blow {
   sure?: boolean
 }
 
+/** How much of their strength islanders use against a player. */
+const HOLD = 0.38
+
 export function hit(w: World, src: Body | null, dst: Body, amount: number, o: Blow = {}): number {
   if (dst.hp <= 0) return 0
   if (isPerson(dst)) {
@@ -241,6 +243,8 @@ export function hit(w: World, src: Body | null, dst: Body, amount: number, o: Bl
   if (!o.dot) {
     const arm = isPerson(dst) ? w.armor(dst) : (SPECIES[dst.sp].armor ?? 0)
     n *= 1 - arm / (arm + 34)
+    // The people of the island hold back against a player: a fight should last long enough to be one.
+    if (src && isPerson(src) && src.mind) n *= isPerson(dst) ? (dst.mind ? 1 : HOLD) : dst.owner ? 0.6 : 1
   }
   const s = aura(dst, 'shield')
   if (s && !o.dot) {

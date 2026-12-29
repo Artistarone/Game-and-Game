@@ -78,7 +78,7 @@ export class Icons {
   kind(id: ItemId): string {
     // Things that are always made of something are shown in a plain version.
     const plain: Partial<Record<ItemId, ItemId[]>> = {
-      axe: ['stone', 'oak', 'fiber'], pick: ['stone', 'oak', 'fiber'], spear: ['stone', 'oak', 'fiber'], sword: ['iron', 'oak', 'fiber'], twin: ['crystal', 'oak', 'fiber'], hammer: ['stone', 'oak', 'fiber'],
+      axe: ['stone', 'oak', 'fiber'], pick: ['stone', 'oak', 'fiber'], spear: ['stone', 'oak', 'fiber'], sword: ['iron', 'oak', 'fiber'], twin: ['crystal', 'oak', 'fiber'], bow: ['oak', 'flint', 'fiber'], staff: ['crystal', 'oak', 'fiber'], hammer: ['stone', 'oak', 'fiber'],
       torch: ['oak', 'fiber'], skewer: ['meat', 'mushroom'], leather: ['hideDeer', 'fiber'], hood: ['hideDeer', 'fiber'], pack: ['hideDeer', 'fiber'], cape: ['hideWolf', 'fiber'], fur: ['hideWolf', 'bone', 'fiber'], skull: ['hideWolf', 'bone', 'fiber'],
       plate: ['iron', 'hideDeer', 'fiber'], helm: ['iron', 'hideDeer', 'fiber'], grass: ['fiber'], hat: ['fiber'],
     }

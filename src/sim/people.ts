@@ -30,7 +30,7 @@ export interface Person {
 
 export const RAIDERS: Person[] = [
   {
-    id: 'r-mugyeom', name: '검은 갈퀴 무겸', band: 'raider', job: 'chief', look: [2, 2, 0, 1, 2], max: 330, skill: 42, nerve: 0.75, post: [3.5, -4],
+    id: 'r-mugyeom', name: '검은 갈퀴 무겸', band: 'raider', job: 'chief', look: [2, 2, 0, 1, 2], max: 290, skill: 42, nerve: 0.75, post: [3.5, -4],
     gear: { hand: ['axe', ['iron', 'oak', 'hideWolf'], 2], body: ['fur', ['hideBear', 'bone', 'fiber'], 2], head: ['skull', ['hideWolf', 'bone', 'fiber'], 2], back: ['cape', ['hideWolf', 'fiber'], 1] },
   },
   {
@@ -60,7 +60,7 @@ export const RAIDERS: Person[] = [
 ]
 
 /** What they call out. One is picked by chance. */
-export const LINES: Record<Band, Partial<Record<'see' | 'hurt' | 'help' | 'win' | 'fall' | 'idle' | 'lost', string[]>>> = {
+export const LINES: Record<Band, Partial<Record<'see' | 'hurt' | 'help' | 'win' | 'fall' | 'idle' | 'lost' | 'chief', string[]>>> = {
   free: {},
   settler: {},
   raider: {
@@ -70,6 +70,7 @@ export const LINES: Record<Band, Partial<Record<'see' | 'hurt' | 'help' | 'win' 
     win: ['맨몸으로 왔다 맨몸으로 가는군.', '다음엔 더 좋은 걸 들고 와라.', '오늘 저녁은 고기다.'],
     fall: ['이 섬은… 다시… 깨어나게 하지…', '두고… 보자…', '두령이… 가만있지 않을…'],
     lost: ['쳇, 놓쳤군.', '발은 빠르네.'],
+    chief: ['쓸모없는 것들. 비켜라, 내가 한다.', '여기까지 온 건 네가 처음이다.'],
     idle: ['오늘은 바다가 뭘 토해 냈을까.', '돌지기가 밤마다 움직인다던데.', '두령이 고기 태우면 가만 안 둔댔어.', '별돌 하나면 배도 살 수 있다더라.', '마을 놈들 장작 쌓아 둔 것 봤나?', '무기는 손에 익은 게 최고지.'],
   },
 }

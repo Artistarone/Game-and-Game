@@ -25,9 +25,9 @@ export class Crowd {
   constructor(w: World) {
     this.w = w
   }
-  /** Makes the bodies of everybody who is close, before anything is shown. */
-  *build(x: number, z: number): Generator<number> {
-    const near = this.w.players.filter((p) => p.mind && Math.hypot(p.x - x, p.z - z) < 45)
+  /** Makes everybody's body before anything is shown, or on a small machine only of those who are close. */
+  *build(x: number, z: number, all: boolean): Generator<number> {
+    const near = this.w.players.filter((p) => p.mind && (all || Math.hypot(p.x - x, p.z - z) < 45))
     for (let i = 0; i < near.length; i++) {
       this.make(near[i])
       yield (i + 1) / near.length

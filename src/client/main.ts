@@ -133,7 +133,7 @@ class Game {
     this.bang = new Bang(this.w, this.fx)
     this.crowd = new Crowd(this.w)
     const at = this.me ?? SPAWN
-    for (const p of this.crowd.build(at.x, at.z)) await progress(0.89 + p * 0.03)
+    for (const p of this.crowd.build(at.x, at.z, !coarse)) await progress(0.89 + p * 0.03)
     this.crowd.onStep = (p) => {
       const s = this.surface(p.x, p.z)
       this.sound.step(s, p.x, p.z)
@@ -461,7 +461,8 @@ class Game {
   /** Whether a plain click on them is meant to hurt. */
   private harm(b: Body): boolean {
     const { w, me } = this
-    if (this.keys.has('ControlLeft') || this.keys.has('ControlRight')) return true
+    // Not Ctrl: together with W it would close the page.
+    if (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) return true
     if (isPerson(b)) return hostile(w, me!, b)
     return b.owner !== me!.id && !w.treat(me!, b)
   }
@@ -563,7 +564,6 @@ class Game {
     if (!this.playing || this.taken || !ui || !this.me) return
     if (e.target instanceof HTMLInputElement && e.target.type !== 'range') return
     const code = e.code
-    if (code.startsWith('Control')) this.keys.add(code)
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(code) && !(e.target instanceof HTMLButtonElement && code === 'Tab')) e.preventDefault()
     if (e.repeat) return
@@ -767,9 +767,12 @@ class Game {
       }
       case 'title':
         if (!mine) break
-        ui.news(e.title, '이제 그렇게 불릴 만합니다')
-        sound.rankUp()
-        fx.sparkle(me.x, me.y + 1.2, me.z, 18, C(0xffe9a0), 0.7)
+        // A new name can wait until the fight is over.
+        this.later = () => {
+          ui.news(titleOf(me.skills), '이제 그렇게 불릴 만합니다')
+          sound.rankUp()
+          fx.sparkle(me.x, me.y + 1.2, me.z, 18, C(0xffe9a0), 0.7)
+        }
         break
       case 'say':
         if (mine) this.refuse(e.text)
@@ -938,6 +941,7 @@ class Game {
     }
   }
   private asleep = false
+  private later: (() => void) | null = null
   /** Close enough to be seen or heard. */
   private near(x: number, z: number) {
     return Math.hypot(x - this.stage.focus.x, z - this.stage.focus.z) < this.stage.radius + 6
@@ -1062,6 +1066,10 @@ class Game {
       this.control()
       for (let left = dt; left > 1e-4; left -= 0.034) w.tick(Math.min(left, 0.034))
       for (const e of w.events.splice(0)) this.happen(e)
+      if (this.later && me.heat <= 0 && me.dead <= 0) {
+        this.later()
+        this.later = null
+      }
     }
 
     // The person.

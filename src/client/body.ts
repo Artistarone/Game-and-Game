@@ -32,7 +32,7 @@ export function wearOf(s: Stack | null): Wear | null {
   const of = s.make ? s.make.parts[0] : s.id
   const base = C(s.id === 'hat' ? 0xdcb866 : item(of).color)
   const dyed = s.make?.dye !== undefined
-  return { id: s.id, main: dyed ? C(s.make!.dye!) : base, trim: dyed ? base : ramp(base, 0.24), dyed, fur: !!s.make && ['hideWolf', 'hideRabbit', 'hideBoar', 'hideMoose'].includes(of), of }
+  return { id: s.id, main: dyed ? C(s.make!.dye!) : base, trim: dyed ? base : ramp(base, 0.24), dyed, fur: !!s.make && ['hideWolf', 'hideRabbit', 'hideBoar', 'hideMoose', 'hideBear'].includes(of), of }
 }
 
 export interface Outfit {
@@ -65,7 +65,8 @@ export function buildBody(o: Outfit): THREE.BufferGeometry {
     if (o.look.hair !== 4) hair(f, o.look, o.head)
   }
   if (o.look.beard) beard(f, o.look, o.head)
-  if (!o.body || o.body.id === 'grass' || o.body.id === 'fur') rags(f, sh, w, o.body?.id ?? null)
+  // Nobody goes without: only a whole outfit takes the place of the torn breeches.
+  if (o.body?.id !== 'leather' && o.body?.id !== 'plate') rags(f, sh, w, o.body?.id ?? null)
   if (o.body) gearBody(f, sh, w, o.body, !!o.back)
   if (o.back) gearBack(f, sh, o.back, o.body?.id === 'plate')
   if (o.pack) gearPack(f, sh, o.pack)

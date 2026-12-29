@@ -2,7 +2,8 @@
 import { World } from '../src/sim/world.ts'
 import { SPECIES, type Species } from '../src/sim/data.ts'
 
-export const KINDS = Object.keys(SPECIES) as Species[]
+/** Everything that lives off the land; the old stones do not. */
+export const KINDS = (Object.keys(SPECIES) as Species[]).filter((s) => SPECIES[s].cap > 0)
 export function island(seed = 7) {
   const w = new World(seed)
   const p = w.addPlayer('me', '시험', { skin: 0, hair: 0, hairColor: 0, build: 0 })
