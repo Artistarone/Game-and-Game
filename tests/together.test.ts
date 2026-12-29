@@ -337,3 +337,32 @@ test('a fair fight between two who play, and an unfair one', async () => {
   g.run(1)
   assert.ok(v.me.dead > 0)
 })
+
+test('shown the door, and an island that is full', async () => {
+  const t = new Two()
+  const v = await t.join('e')
+  t.hearth.bar('v-e')
+  t.run(1)
+  assert.equal(v.state, 'gone')
+  assert.equal(v.why, 'barred')
+  assert.equal(t.w.players.filter((p) => !p.mind).length, 1)
+  // Somebody else may come, the same person may not.
+  const knock = (soul: string) => {
+    const q = new Visit(t.hall.enter('w-1', `again-${soul}`) as Lobby, 'host', 't', { soul, name: soul, look: LOOK })
+    t.visits.push(q)
+    return q
+  }
+  const [same, other] = [knock('e'), knock('f')]
+  t.run(1.5)
+  assert.deepEqual([same.state, same.why], ['gone', 'barred'])
+  assert.equal(other.state, 'fetch')
+  for (const s of ['g', 'h', 'i', 'j', 'k', 'l']) knock(s)
+  t.run(1.5)
+  assert.equal(t.hearth.guests.size, 7)
+  const late = knock('m')
+  t.run(1.5)
+  assert.deepEqual([late.state, late.why], ['gone', 'full'])
+  // They come by another name and with other hair the next time: it is still them.
+  const g = [...t.hearth.guests.values()][0]
+  assert.equal(g.p.name, 'f')
+})

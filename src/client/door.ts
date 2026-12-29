@@ -33,6 +33,8 @@ export class Door {
   private due = 0
   /** Whether it is known by now if anyone can be met here at all. */
   known = false
+  /** Why the last way over came to nothing, if that is known. */
+  why: Visit['why'] = null
   /** One's own island, as long as others can come to it. */
   hearth: Hearth | null = null
 
@@ -137,6 +139,7 @@ export class Door {
     await this.until(() => v.part >= 1 || v.state === 'gone', 60, enough)
     if (v.part >= 1 && (await v.unpack().catch(() => false))) return v
     clearInterval(beat)
+    this.why = v.why
     v.leave()
     return null
   }

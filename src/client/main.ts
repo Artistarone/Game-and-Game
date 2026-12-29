@@ -31,7 +31,7 @@ import { Ghost, HouseView } from './houses.ts'
 import { Icons } from './icons.ts'
 import { levelAt } from './level.ts'
 import { NodeView } from './nodes.ts'
-import { and, company, rank, WANTED, type Circle } from './others.ts'
+import { and, company, rank, shutOut, WANTED, type Circle } from './others.ts'
 import { PersonView } from './person.ts'
 import { buildHit, groundHit, structHit, targetHit, turns, USEFUL, type Found } from './pick.ts'
 import { Pins } from './pins.ts'
@@ -222,7 +222,7 @@ class Game {
     else st.gl.compile(st.scene, st.camera)
     await progress(0.98)
     this.frame(performance.now(), true)
-    if (this.visit && !(await this.arrive(this.visit))) return this.leave({ note: '섬에 닿지 못했습니다. 잠시 뒤에 다시 건너가 보세요.' })
+    if (this.visit && !(await this.arrive(this.visit))) return this.leave({ note: shutOut(this.from.visit!.name, this.visit.why) })
     await progress(1)
     document.getElementById('boot')!.classList.add('off')
     setTimeout(() => document.getElementById('boot')?.remove(), 1000)
@@ -1248,6 +1248,7 @@ class Game {
         const won = e.a === me.id
         if (!won && e.b !== me.id) break
         const name = this.nameOf(won ? e.b : e.a)
+        if (e.on && ui.meet.page === 'mate') ui.meet.close()
         if (e.on) ui.news(`${name}${josa(name, '과', '와')} 겨루기`, '먼저 무릎 꿇는 쪽이 집니다. 죽지는 않습니다')
         else ui.news(won ? '이겼습니다' : '졌습니다', won ? `${name}${josa(name, '이', '가')} 손을 내밉니다` : `${name}의 솜씨가 한 수 위였습니다`)
         if (!e.on) this.foe = null
@@ -1645,16 +1646,17 @@ class Game {
     this.taken = true
     this.sound.suspend(true)
     const { id, name } = this.from.visit!
-    const again = h('button', { class: 'go', onclick: () => this.leave({ ...this.hand() }) }, '다시 건너가기')
+    const barred = this.visit!.why === 'barred'
+    const again = h('button', { class: 'go', hidden: barred, onclick: () => this.leave(this.hand()) }, '다시 건너가기')
     const text = h('p')
     const look = () => {
       const open = this.door.isles().some((i) => i.id === id)
       again.disabled = !open
-      text.textContent = open ? '섬은 아직 열려 있습니다.' : `${and(name)} 섬을 닫았거나 연결이 끊어졌습니다. 다시 열리면 건너갈 수 있습니다.`
+      text.textContent = barred ? '가진 것과 익힌 것은 그 섬에 남아 있습니다.' : open ? '섬은 아직 열려 있습니다.' : `${and(name)} 섬을 닫았거나 연결이 끊어졌습니다. 다시 열리면 건너갈 수 있습니다.`
     }
     look()
     setInterval(look, 700)
-    document.getElementById('app')!.append(h('div', { id: 'taken' }, h('b', null, `${name}의 섬에서 멀어졌습니다`), text, h('div', { class: 'line' }, again, h('button', { class: 'soft', onclick: () => this.leave({ on: true }) }, '내 섬으로 돌아가기'))))
+    document.getElementById('app')!.append(h('div', { id: 'taken' }, h('b', null, barred ? `${and(name)} 당신을 섬에서 내보냈습니다` : `${name}의 섬에서 멀어졌습니다`), text, h('div', { class: 'line' }, again, h('button', { class: barred ? 'go' : 'soft', onclick: () => this.leave({ on: true }) }, '내 섬으로 돌아가기'))))
   }
   private frame(t: number, first: boolean) {
     const dt = this.last ? clamp((t - this.last) / 1000, 0, 0.12) : 0.016
@@ -1758,7 +1760,7 @@ class Game {
       const lies = p.act.k === 'sleep' && p.act.t > p.act.len + 0.4
       if (lies !== this.lies) {
         this.lies = lies
-        if (lies) this.ui!.veil(true, '누워서 쉽니다', '깨어 있는 사람이 있어 밤이 그대로 흐릅니다. 아무 데나 누르면 일어납니다.', true)
+        if (lies) this.ui!.veil(true, '누워서 쉽니다', '깨어 있는 사람이 있어 밤이 그대로 흐릅니다. 아무 데나 누르면 일어납니다.')
       }
       if (this.asleep && p.dead <= 0 && p.act.k !== 'sleep') {
         this.asleep = false
@@ -1949,7 +1951,7 @@ async function start(from: Next) {
     const v = await cross(door, from)
     if (v) return show(new Game(v.w, settings, from, door, v))
     const { name } = from.visit
-    from = { note: `${name}의 섬에 닿지 못했습니다. 그 섬이 열려 있을 때 다시 건너갈 수 있습니다.` }
+    from = { note: shutOut(name, door.why) }
   }
   let w: World
   try {

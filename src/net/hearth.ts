@@ -102,6 +102,8 @@ export class Hearth {
   private events: Ev[] = []
   /** Whom this person does not want back today. */
   private readonly barred = new Set<string>()
+  /** Windows that have knocked and are not let in: 3 is not wanted, for 4 there is no room. */
+  private readonly turned = new Map<string, 3 | 4>()
 
   constructor(w: World, me: Player, link: Link, build: string) {
     this.w = w
@@ -137,6 +139,7 @@ export class Hearth {
       this.listen(g, c)
     }
     for (const g of [...this.guests.values()]) if (!here.has(g.peer) || this.clock - g.heard > (g.st === 1 ? LOST * 6 : LOST)) this.depart(g)
+    for (const peer of this.turned.keys()) if (!here.has(peer)) this.turned.delete(peer)
     if (this.guests.size) this.lines.read(Math.min(...[...this.guests.values()].map((g) => g.read)))
     else {
       this.lines.clear()
@@ -150,11 +153,19 @@ export class Hearth {
   }
   private admit(peer: string, by: string | null, c: GuestCard): Guest | null {
     const soul = (by ?? word(c.s, 24)).replace(/[^\w-]/g, '').slice(0, 40)
-    if (!soul || c.v !== this.build || this.guests.size >= MOST) return null
+    if (!soul || c.v !== this.build) return null
     const id = `v-${soul}`
-    if (this.barred.has(id)) return null
     // The same person in a newer window.
     for (const g of [...this.guests.values()]) if (g.id === id) this.depart(g)
+    const no = this.barred.has(id) ? 3 : this.guests.size >= MOST ? 4 : 0
+    if (no) {
+      if (this.turned.get(peer) !== no) {
+        this.turned.set(peer, no)
+        this.link.show({ k: this.nods() })
+      }
+      return null
+    }
+    this.turned.delete(peer)
     const { w } = this
     let p = w.away.find((q) => q.id === id)
     const fresh = !p
@@ -164,6 +175,10 @@ export class Hearth {
       Object.assign(p, { x: x + (w.rng() - 0.5) * 3, z: z + (w.rng() - 0.5) * 2 })
       p.y = w.groundY(p.x, p.z)
       w.away.push(p)
+    } else {
+      // The same person, by whatever name and with whatever hair they come this time.
+      p.name = word(c.n, 12).trim() || p.name
+      if (Array.isArray(c.lk)) p.look = look(c.lk)
     }
     w.changes ??= { nodes: new Set(), structs: new Set() }
     const g: Guest = { peer, id, p, st: 1, sheets: null, held: [], got: 0, from: 0, read: 0, done: 0, told: 0, results: [], card: null, heard: this.clock, own: new Told(), open: 0, inside: new Told(), fresh }
@@ -240,11 +255,16 @@ export class Hearth {
     w.players = w.players.filter((q) => q !== p)
     w.away.push(p)
     w.emit({ t: 'came', who: p.id, name: p.name, on: false })
+    // Maybe nobody is left who would be told anything else.
+    this.link.show({ k: this.nods() })
   }
   /** Shows somebody the door. */
   bar(id: string) {
     this.barred.add(id)
-    for (const g of [...this.guests.values()]) if (g.id === id) this.depart(g)
+    for (const g of [...this.guests.values()]) if (g.id === id) {
+      this.turned.set(g.peer, 3)
+      this.depart(g)
+    }
   }
   close() {
     for (const g of [...this.guests.values()]) this.depart(g)
@@ -273,7 +293,7 @@ export class Hearth {
     this.link.show({ ...card, l })
   }
   private nods(): Nod[] {
-    return [...this.guests.values()].map((g) => [g.peer, g.st, g.done, g.p.led?.hop ?? 0, round(g.p.x), round(g.p.z), g.from])
+    return [...[...this.guests.values()].map((g): Nod => [g.peer, g.st, g.done, g.p.led?.hop ?? 0, round(g.p.x), round(g.p.z), g.from]), ...[...this.turned].slice(0, 8).map(([peer, no]): Nod => [peer, no, 0, 0, 0, 0, 0])]
   }
   /** The next sheet of an island for somebody who still waits for it. */
   private sheet(): Piece | null {

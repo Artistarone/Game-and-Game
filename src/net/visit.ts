@@ -39,6 +39,8 @@ export type State = 'knock' | 'fetch' | 'wait' | 'in' | 'gone'
 
 export class Visit {
   state: State = 'knock'
+  /** Why one is not there: not wanted, or no room. */
+  why: 'barred' | 'full' | null = null
   w!: World
   me!: Player
   /** Has never been there before. */
@@ -106,6 +108,11 @@ export class Visit {
   private listen(c: HostCard) {
     const me = this.self
     const nod = Array.isArray(c.k) ? c.k.find((k) => Array.isArray(k) && k[0] === me) : undefined
+    if (nod && num(nod[1]) > 2) {
+      this.why = nod[1] === 4 ? 'full' : 'barred'
+      this.state = 'gone'
+      return
+    }
     if (nod) {
       if (this.state === 'knock') this.state = 'fetch'
       this.reader ??= new Reader(num(nod[6], 1))
@@ -269,7 +276,10 @@ export class Visit {
       me.x += off.x
       me.z += off.z
       if (me.ride) Object.assign(me.ride, { x: me.x, z: me.z })
-    } else off.x = off.z = 0
+    } else {
+      off.x = off.z = 0
+      me.swim = false
+    }
     // The hands are busy with something: one faces it.
     const a = me.act
     const to = a.k === 'work' ? w.nodes.get(a.id) : a.k === 'swing' ? w.body(a.id) : a.k === 'fish' ? a : null

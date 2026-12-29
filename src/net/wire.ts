@@ -27,7 +27,7 @@ export type Line = [string, ...unknown[]]
 /** Lines in a row, after the number of the first. */
 export type Run = [number, ...Line[]]
 /** What the world says to one visitor: whether they are in, how many orders are done, how often it has moved them, where they are, and the first line they need. */
-export type Nod = [peer: string, state: 1 | 2, done: number, hop: number, x: number, z: number, from: number]
+export type Nod = [peer: string, state: 1 | 2 | 3 | 4, done: number, hop: number, x: number, z: number, from: number]
 /** A piece of an island on its way to somebody: whose, which, of how many. */
 export type Piece = [peer: string, i: number, n: number, ...text: string[]]
 

@@ -20,6 +20,8 @@ interface Held {
   text: string
   /** How many of its lines there was room for. */
   lines: number
+  /** How far it is held above its place, because another one is there already. */
+  up: number
 }
 
 export class Pins {
@@ -49,20 +51,21 @@ export class Pins {
   }
   /** Keeps a label in place for as long as it is asked for every frame. */
   hold(key: string, cls: string, x: number, y: number, z: number, text: string, bar?: number) {
-    const [sx, sy, ok] = this.at(x, y, z)
+    let [sx, sy, ok] = this.at(x, y, z)
     let p = this.held.get(key)
     if (!ok) return
     if (!p) {
       const el = h('div', { class: `pin ${cls}` }, bar === undefined ? null : h('span'))
       this.root.append(el)
-      p = { el, used: true, text: '\u0000', lines: 2 }
+      p = { el, used: true, text: '\u0000', lines: 2, up: 0 }
       this.held.set(key, p)
     }
     p.used = true
     if (cls.startsWith('tag')) {
-      const room = this.fit(p, text, sx, sy, key === 'me' || cls !== 'tag')
+      const room = cls.includes('mate') ? this.above(p, text, sx, sy) : this.fit(p, text, sx, sy, key === 'me' || cls !== 'tag')
       p.el.classList.toggle('dim', !room)
       text = room || p.text
+      sy -= p.up
     }
     if (bar !== undefined) (p.el.firstChild as HTMLElement).style.width = `${Math.max(0, Math.min(1, bar)) * 100}%`
     else if (p.text !== text) {
@@ -71,6 +74,20 @@ export class Pins {
       p.el.replaceChildren(a, ...(b ? [h('i', null, b)] : []))
     }
     p.el.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px) translate(-50%, -100%)`
+  }
+  /** Whoever plays is always named: if need be above the others. */
+  private above(p: Held, text: string, x: number, y: number): string {
+    const lines = text.split('\n')
+    const w = Math.max(...lines.map((l) => l.length * 6.6))
+    let up = 0
+    for (let i = 0; i < 6; i++) {
+      const hit = this.taken.find(([l, t, r, b]) => x - w < r && x + w > l && y - up - lines.length * 17 < b && y - up > t)
+      if (!hit) break
+      up = y - hit[1] + 2
+    }
+    p.up += (up - p.up) * 0.22
+    this.taken.push([x - w, y - up - lines.length * 17, x + w, y - up])
+    return text
   }
   /** In a crowd names give way to each other: first the second line goes, then the name. */
   private fit(p: Held, text: string, x: number, y: number, sure: boolean): string {

@@ -38,6 +38,8 @@ function where(w: World, p: Player): string {
   const at = placeAt(w, p.x, p.z)
   return seaAt(w, p.x, p.z) ?? (at ? PLACES[at].name : '')
 }
+/** What one is told who cannot get to an island, or not back to it. */
+export const shutOut = (name: string, why: 'barred' | 'full' | null) => why === 'barred' ? `${and(name)} 지금은 맞이하지 않습니다.` : why === 'full' ? `${name}의 섬은 사람으로 가득합니다. 누가 떠나면 다시 건너갈 수 있습니다.` : `${name}의 섬에 닿지 못했습니다. 그 섬이 열려 있을 때 다시 건너갈 수 있습니다.`
 export const isleText = (i: Isle) => `${i.people}명이 있습니다. ${i.day}일째`
 
 /** Everything the window shows, in short. */
