@@ -117,6 +117,10 @@ export const HOLES = [{ x: -27, z: 30 }, { x: -42, z: 21 }, { x: -46, z: 35 }]
 export const SPRING = { x: 47, z: 27, rx: 9.5, rz: 7 }
 /** Where the white giant sits. */
 export const HALL = { x: 2, z: -68, r: 15 }
+/** The seat at the back of the hall. */
+export const THRONE = { x: HALL.x, z: HALL.z - 10.8 }
+/** Jaws of a whale, set up where the path leaves the shore. */
+export const JAWS = [{ x: 7.2, z: 84 }, { x: 12.8, z: 84 }]
 const SNOW_PATHS: Line[] = [
   smooth([[8, 90], [12, 76], [18, 66], [12, 48], [8, 26], [8, 4], [12, -14], [26, -32], [31, -48], [20, -60], [6, -67]]),
   smooth([[12, 48], [-4, 38], [-18, 32], [-27, 30]]),
@@ -132,7 +136,7 @@ export const ICE_TEETH: { x: number; z: number; r: number; h: number }[] = Array
 })
 
 export class Snow extends Land {
-  override readonly things = ICE_TEETH.map((t): [number, number, number] => [t.x, t.z, 0.85])
+  override readonly things = [...ICE_TEETH.map((t): [number, number, number] => [t.x, t.z, 0.85]), [THRONE.x, THRONE.z, 1.7], ...JAWS.map((t): [number, number, number] => [t.x, t.z, 0.4])] as [number, number, number][]
   constructor(seed: number) {
     super('snow', -90, -520, seed)
   }

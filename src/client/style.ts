@@ -23,14 +23,16 @@ function floorMask() {
   t.needsUpdate = true
   return t
 }
-/** Clears plants away from under what is built. */
-export function markFloors(tiles: Iterable<string>) {
+/** Clears plants away from under what is built. The mask lies over one island, `at` its middle. */
+export function markFloors(tiles: Iterable<string>, at: { ox: number; oz: number } = { ox: 0, oz: 0 }) {
   const t = U.uBuilt.value
   const d = t.image.data as Uint8Array
   d.fill(0)
   for (const k of tiles) {
-    const [x, z] = k.split(',').map(Number)
-    d[(z + 64) * 128 + x + 64] = 255
+    const c = k.indexOf(',')
+    const x = Number(k.slice(0, c)) - at.ox / 2 + 64
+    const z = Number(k.slice(c + 1)) - at.oz / 2 + 64
+    if (x >= 0 && z >= 0 && x < 128 && z < 128) d[z * 128 + x] = 255
   }
   t.needsUpdate = true
 }

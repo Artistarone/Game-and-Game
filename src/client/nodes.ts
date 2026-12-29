@@ -3,8 +3,9 @@
 import * as THREE from 'three'
 import type { World, Node } from '../sim/world.ts'
 import type { NodeKind } from '../sim/data.ts'
+import type { LandId } from '../sim/land.ts'
 import { NODES } from '../sim/data.ts'
-import { modelOf, VARIANTS } from './flora.ts'
+import { LOCAL, modelOf, SINGLE, VARIANTS } from './flora.ts'
 import { Batch } from './batch.ts'
 import { lambert, stylize, U } from './style.ts'
 
@@ -25,6 +26,8 @@ export class NodeView {
   private readonly world: World
   dirty = true
   hover = -1
+  /** Height of the water. */
+  readonly level = { value: 0 }
   private readonly m = new THREE.Matrix4()
   private readonly q = new THREE.Quaternion()
   private readonly q2 = new THREE.Quaternion()
@@ -41,15 +44,24 @@ export class NodeView {
   *build(): Generator<number> {
     const tall = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, fx: true, hole: true, gloss: true, rim: 0.4 })
     const small = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, fx: true, rim: 0.3 })
+    // What drifts rides on the water by itself.
+    const sea = stylize(lambert({ side: THREE.DoubleSide }), {
+      sway: true, fx: true, rim: 0.3, key: 'adrift', uniforms: { uLevel: this.level },
+      edit: (e) => {
+        e.vertexShader = e.vertexShader.replace('#include <common>', '#include <common>\nuniform float uLevel;').replace('styled = modelMatrix * styled;', `styled = modelMatrix * styled;
+          float ride = uTime * 1.15 + instanceMatrix[ 3 ].x * 0.7;
+          styled.y += uLevel + sin( ride ) * 0.07 + ( styled.x - instanceMatrix[ 3 ].x ) * sin( ride * 0.83 + 1.0 ) * 0.09 + ( styled.z - instanceMatrix[ 3 ].z ) * cos( ride * 0.71 ) * 0.07;`)
+      },
+    })
     const kinds = Object.keys(NODES) as NodeKind[]
     let done = 0
     for (const kind of kinds) {
-      for (let v = 0; v < VARIANTS; v++) for (const gone of [false, true]) {
-        if ((kind === 'crate' || kind === 'bottle') && v > 0) continue
-        const g = modelOf(kind, v, gone)
+      for (const land of ['home' as LandId, ...(LOCAL[kind] ?? [])]) for (let v = 0; v < VARIANTS; v++) for (const gone of [false, true]) {
+        if (SINGLE.includes(kind) && v > 0) continue
+        const g = modelOf(kind, v, gone, land)
         if (!g) continue
-        const b = new Batch(g.build(), NODES[kind].solid > 0 && !gone ? tall : small, true)
-        this.batches.set(kind + v + (gone ? 'x' : ''), b)
+        const b = new Batch(g.build(), NODES[kind].afloat ? sea : NODES[kind].solid > 0 && !gone ? tall : small, true)
+        this.batches.set(kind + v + (gone ? 'x' : '') + (land === 'home' ? '' : land), b)
         this.group.add(b.mesh)
       }
       yield ++done / kinds.length
@@ -84,10 +96,11 @@ export class NodeView {
     const w = this.world
     for (const b of this.batches.values()) b.n = 0
     for (const n of w.nodesNear(focus.x, focus.z, radius)) {
-      const one = n.kind === 'crate' || n.kind === 'bottle'
-      const b = this.batches.get(n.kind + (one ? 0 : n.v) + (n.gone ? 'x' : ''))
+      const own = LOCAL[n.kind]
+      const land = own && w.terrain.over(n.x, n.z)?.id
+      const b = this.batches.get(n.kind + (SINGLE.includes(n.kind) ? 0 : n.v) + (n.gone ? 'x' : '') + (land && own.includes(land) ? land : ''))
       if (!b) continue
-      const y = w.groundY(n.x, n.z) - (n.kind === 'driftwood' ? 0.02 : 0)
+      const y = NODES[n.kind].afloat ? 0 : (n.kind === 'coral' ? w.terrain.h(n.x, n.z) : w.groundY(n.x, n.z)) - (n.kind === 'driftwood' ? 0.02 : 0)
       const g = this.rising.get(n.id)
       const s = n.s * (g === undefined ? 1 : Math.min(1, g) ** 0.5 * (1 + Math.sin(Math.min(1, g) * Math.PI) * 0.18))
       this.q.setFromAxisAngle(this.up, n.r)

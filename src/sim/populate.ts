@@ -152,7 +152,7 @@ const SORTS: Partial<Record<LandId, Sort[]>> = {
     { kind: 'iceRock', want: 40, gap: 4.4, where: (b, _x, _z, h) => (b === 'ice' && h > 2 ? 0.7 : b === 'beach' ? 0.25 : b === 'snow' ? 0.1 : b === 'ice' ? 0.12 : 0), size: [0.75, 1.5] },
     { kind: 'frostRock', want: 10, gap: 8, where: (b, _x, _z, h) => (b === 'ice' && h > 7 ? 1 : 0), size: [0.9, 1.15] },
     { kind: 'crystalRock', want: 5, gap: 9, where: (b, _x, _z, h) => (b === 'ice' && h > 8 ? 1 : 0), size: [0.9, 1.15] },
-    { kind: 'snowbush', want: 40, gap: 2.4, where: (b) => (b === 'taiga' ? 0.5 : b === 'snow' ? 0.4 : b === 'spring' ? 1 : 0) },
+    { kind: 'snowbush', want: 40, gap: 2.4, where: (b, _x, _z, h) => (b === 'taiga' ? 0.5 : b === 'snow' ? 0.4 : b === 'spring' && h > 0.3 ? 1 : 0) },
     { kind: 'frozenCrate', want: 9, gap: 22, where: (b) => (b === 'ice' ? 0.6 : b === 'beach' ? 1 : b === 'snow' ? 0.3 : 0), size: [0.95, 1.1] },
     { kind: 'dryGrass', want: 40, gap: 2, where: (b, _x, _z, h) => (b === 'snow' ? 0.5 : b === 'spring' && h > 0.3 ? 1 : b === 'taiga' ? 0.2 : 0) },
     { kind: 'flowerBlue', want: 16, gap: 1.5, where: (b, _x, _z, h) => (b === 'spring' && h > 0.2 ? 1 : 0) },

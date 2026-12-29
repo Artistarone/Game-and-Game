@@ -70,11 +70,11 @@ export class Hewn extends Geo {
 }
 
 /** A board, every one of a different tone. */
-function board(g: Geo, w: number, h: number, d: number, c: THREE.Color, r: Rng, b = 0.022) {
+export function board(g: Geo, w: number, h: number, d: number, c: THREE.Color, r: Rng, b = 0.022) {
   g.box(w, h, d, worn(mix(ramp(c, 0.32 + r() * 0.36), C(0x8d8590), r() * 0.14)), b, true)
 }
 /** Courses of big uneven blocks filling a rectangle in the xy plane. */
-function stones(g: Geo, x0: number, x1: number, y0: number, y1: number, depth: number, seed: number, row = 0.42) {
+export function stones(g: Geo, x0: number, x1: number, y0: number, y1: number, depth: number, seed: number, row = 0.42, tones = STONES) {
   const r = mulberry(seed)
   const rows = Math.max(1, Math.round((y1 - y0) / row))
   const h = (y1 - y0) / rows
@@ -83,7 +83,7 @@ function stones(g: Geo, x0: number, x1: number, y0: number, y1: number, depth: n
     while (x < x1 - 0.02) {
       let b = Math.min(x1, x + 0.36 + r() * 0.42)
       if (x1 - b < 0.24) b = x1
-      const c = ramp(STONES[Math.floor(r() * STONES.length)], 0.38 + r() * 0.24)
+      const c = ramp(tones[Math.floor(r() * tones.length)], 0.38 + r() * 0.24)
       const dz = depth * (0.9 + r() * 0.24)
       const w = b - x
       g.move((x + b) / 2, y0 + (j + 0.5) * h, 0, () => g.box(w - 0.014, h - 0.014, dz, c, 0.05, true), 0, 0, (r() - 0.5) * 0.03)

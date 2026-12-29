@@ -2,7 +2,8 @@
 
 import * as THREE from 'three'
 import { mulberry, range as span } from '../sim/rng.ts'
-import { WRECK, type Terrain } from '../sim/terrain.ts'
+import type { Land } from '../sim/land.ts'
+import { WRECK } from '../sim/terrain.ts'
 import { C, Geo, curve, lum, mix, ramp, type Paint, type V3 } from './geo.ts'
 import { Hewn } from './houses.ts'
 import { lambert, stylize } from './style.ts'
@@ -19,7 +20,7 @@ function skin(u: number, v: number, side: number, out = 0): V3 {
   return [u * LONG, keel(u) + (rail(u) - keel(u)) * (1 - Math.max(0, Math.cos(a)) ** 0.8) + past * 1.6 - out * (1 - Math.min(1, v)) * 0.6, side * w]
 }
 
-export function wreck(t: Terrain): THREE.Group {
+export function wreck(t: Land): THREE.Group {
   const rng = mulberry(31)
   const g = new Hewn()
   const cloth = new Geo()

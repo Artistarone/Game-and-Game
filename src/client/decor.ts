@@ -1,27 +1,28 @@
 // Scenery that cannot be used: grass, cliffs, reeds, shells, the waterfall, the ruins.
 
 import * as THREE from 'three'
+import { HALF, SIZE, type Land } from '../sim/land.ts'
 import { clamp, mulberry, noise2, polyDist, smoothstep, type Rng } from '../sim/rng.ts'
-import { HALF, LAKE, RIVER, RUINS, SIZE, STREAM, type Terrain } from '../sim/terrain.ts'
-import { RUIN_STONES } from '../sim/terrain.ts'
+import { LAKE, RIVER, RUINS, RUIN_STONES, STREAM } from '../sim/terrain.ts'
 import { C, Geo, lum, mix, ramp, type V3 } from './geo.ts'
 import { boulder, fan, ivy, stonePaint, stonePoints } from './flora.ts'
 import { lambert, stylize, U } from './style.ts'
-import { creepers, soilAt, type Ground } from './ground.ts'
+import { creepers, type Ground } from './ground.ts'
+import { paletteOf, soilAt, type Soil } from './soils.ts'
 import { bindweed, litter, seaweed, twigs, wreck } from './beach.ts'
 
-const span = (r: Rng, a: number, b: number) => a + (b - a) * r()
+export const span = (r: Rng, a: number, b: number) => a + (b - a) * r()
 const _m = new THREE.Matrix4()
 const _q = new THREE.Quaternion()
 const _e = new THREE.Euler()
 const _s = new THREE.Vector3()
 const _p = new THREE.Vector3()
-function place(x: number, y: number, z: number, ry: number, sx: number, sy = sx, sz = sx, rx = 0, rz = 0) {
+export function place(x: number, y: number, z: number, ry: number, sx: number, sy = sx, sz = sx, rx = 0, rz = 0) {
   return _m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ')), _s.set(sx, sy, sz)).clone()
 }
 
 const CHUNK = 16
-interface Bunch {
+export interface Bunch {
   geo: THREE.BufferGeometry
   mat: THREE.Material
   shadow: boolean
@@ -31,57 +32,125 @@ interface Bunch {
 /** Where the player stands, so that grass parts around them. */
 export const uFeet = { value: new THREE.Vector3(0, 0, 999) }
 
-export class Decor {
+/** The scenery of one island. Counts from the island's own middle and lies where the island lies. */
+export abstract class Decor {
   readonly group = new THREE.Group()
-  readonly fall: THREE.ShaderMaterial
-  readonly runes: THREE.MeshBasicMaterial
   /** Height of the water, for what floats on it. */
   readonly level = { value: 0 }
-  private readonly rng = mulberry(4242)
+  readonly land: Land
+  protected readonly ground: Ground
+  /** How much grass and small stuff there may be: 1 is all of it. */
+  protected readonly amount: number
+  protected readonly rng = mulberry(4242)
   private readonly bunches: Bunch[] = []
   private readonly chunks: { x: number; z: number; mesh: THREE.InstancedMesh }[] = []
 
-  constructor(readonlyTerrain: Terrain, ground: Ground, grassiness: number) {
-    const t = readonlyTerrain
-    this.grass(t, ground, grassiness)
-    this.cliffs(t)
-    this.shore(t)
-    this.small(t, grassiness)
-    this.group.add(wreck(t))
-    this.fall = this.waterfall(t)
-    this.runes = this.ruins(t)
-    this.bake()
+  constructor(land: Land, ground: Ground, amount: number) {
+    this.land = land
+    this.ground = ground
+    this.amount = amount
+    this.group.position.set(land.ox, 0, land.oz)
+  }
+  /** Makes it bit by bit. */
+  *build(): Generator<void> {
+    yield* this.dress()
+    yield* this.bake()
+  }
+  protected abstract dress(): Generator<void>
+  /** Follows the hour and the time. */
+  update(_dt: number, _light: THREE.Color, _dark: number, _hour: number) {}
+  dispose() {
+    this.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return
+      o.geometry.dispose()
+      for (const m of [o.material].flat() as THREE.Material[]) m.dispose()
+      if (o instanceof THREE.InstancedMesh) o.dispose()
+    })
+    this.group.clear()
   }
 
-  private bunch(geo: Geo, mat: THREE.Material, shadow = true): Bunch {
+  protected bunch(geo: Geo, mat: THREE.Material, shadow = true): Bunch {
     const b: Bunch = { geo: geo.build(), mat, shadow, at: new Map() }
     this.bunches.push(b)
     return b
   }
-  private put(b: Bunch, x: number, z: number, m: THREE.Matrix4) {
+  protected put(b: Bunch, x: number, z: number, m: THREE.Matrix4) {
     const k = Math.floor((x + HALF) / CHUNK) * 100 + Math.floor((z + HALF) / CHUNK)
     const l = b.at.get(k)
     if (l) l.push(m)
     else b.at.set(k, [m])
   }
-  private bake() {
-    for (const b of this.bunches) for (const [k, list] of b.at) {
-      const mesh = new THREE.InstancedMesh(b.geo, b.mat, list.length)
-      list.forEach((m, i) => mesh.setMatrixAt(i, m))
-      mesh.castShadow = b.shadow
-      mesh.receiveShadow = true
-      mesh.computeBoundingSphere()
-      this.group.add(mesh)
-      this.chunks.push({ x: Math.floor(k / 100) * CHUNK + CHUNK / 2 - HALF, z: (k % 100) * CHUNK + CHUNK / 2 - HALF, mesh })
-      b.at.delete(k)
+  private *bake(): Generator<void> {
+    for (const b of this.bunches) {
+      for (const [k, list] of b.at) {
+        const mesh = new THREE.InstancedMesh(b.geo, b.mat, list.length)
+        list.forEach((m, i) => mesh.setMatrixAt(i, m))
+        mesh.castShadow = b.shadow
+        mesh.receiveShadow = true
+        mesh.computeBoundingSphere()
+        this.group.add(mesh)
+        this.chunks.push({ x: Math.floor(k / 100) * CHUNK + CHUNK / 2 - HALF, z: (k % 100) * CHUNK + CHUNK / 2 - HALF, mesh })
+        b.at.delete(k)
+      }
+      yield
     }
+  }
+  /** Lies on the ground, however that leans. */
+  protected settle(x: number, z: number, turn: number, sx: number, sy = sx, sz = sx, sink = 0): THREE.Matrix4 {
+    const t = this.land
+    const n = _p.set(t.h(x - 0.6, z) - t.h(x + 0.6, z), 1.2, t.h(x, z - 0.6) - t.h(x, z + 0.6)).normalize().clone()
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n).multiply(_q.setFromEuler(_e.set(0, turn, 0)))
+    return new THREE.Matrix4().compose(new THREE.Vector3(x, t.h(x, z) - sink, z), q, new THREE.Vector3(sx, sy, sz))
+  }
+  /** Low heaps of what the ground itself is made of: one metre round, one high, and no edge to be seen. */
+  protected mound(): Bunch {
+    const g = new Geo()
+    const [R, S] = [6, 16]
+    const at = (i: number, k: number): [V3, V3] => {
+      const r = i / R
+      const a = (k / S) * 6.283
+      const slope = -4 * r * (1 - r * r)
+      const l = Math.hypot(slope, 1)
+      return [[Math.cos(a) * r, (1 - r * r) ** 2 - 0.05 * r * r, Math.sin(a) * r], [(-slope * Math.cos(a)) / l, 1 / l, (-slope * Math.sin(a)) / l]]
+    }
+    for (let i = 0; i < R; i++) for (let k = 0; k < S; k++) for (const [a, b] of [[i, k], [i + 1, k + 1], [i + 1, k], [i, k], [i, k + 1], [i + 1, k + 1]]) {
+      const [p, n] = at(a, b)
+      g.pos.push(...p)
+      g.nor.push(...n)
+      g.col.push(p[1], 0, 0)
+      g.sway.push(0)
+    }
+    return this.bunch(g, stylize(lambert(), {
+      rim: 0, key: 'mound', uniforms: { uPaint: { value: this.ground.painting.texture } },
+      edit: (s) => {
+        s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+          uniform sampler2D uPaint;`).replace('#include <color_vertex>', `#include <color_vertex>
+          vec4 lies = instanceMatrix * vec4( position, 1.0 );
+          vColor.rgb = pow( textureLod( uPaint, vec2( lies.x, - lies.z ) / ${SIZE.toFixed(1)} + 0.5, 2.0 ).rgb, vec3( 2.2 ) ) * ( 1.0 + max( 0.0, color.r ) * 0.16 );`)
+      },
+    }), false)
+  }
+  /** One large thing that is always there. */
+  protected stand(g: Geo, mat: THREE.Material, x = 0, y = 0, z = 0, shadow = true): THREE.Mesh {
+    const m = new THREE.Mesh(g.build(), mat)
+    m.position.set(x, y, z)
+    m.castShadow = shadow
+    m.receiveShadow = true
+    this.group.add(m)
+    return m
   }
   /** Only what is near the camera is considered at all. */
   see(x: number, z: number, r: number) {
+    x -= this.land.ox
+    z -= this.land.oz
     for (const c of this.chunks) c.mesh.visible = Math.abs(c.x - x) < r + CHUNK / 2 && Math.abs(c.z - z) < r + CHUNK / 2
   }
 
-  private grass(t: Terrain, ground: Ground, amount: number) {
+  /** Grass that takes its colour from the ground, with gravel and small flowers in it. `k` says how much of it there is. */
+  protected *grass(o: { k?: (q: Soil, x: number, z: number, h: number) => number; tall?: number; petals?: [number, number][]; pebbles?: [number, number]; from?: number } = {}): Generator<void> {
+    const t = this.land
+    const amount = this.amount
+    const pal = paletteOf(t)
     const rng = this.rng
     const tuft = (n: number, h0: number, h1: number, w: number, spread: number, lean: number) => {
       const g = new Geo()
@@ -120,15 +189,15 @@ export class Decor {
       return g
     }
     const mat = stylize(lambert({ side: THREE.DoubleSide }), {
-      sway: true, clear: true, rim: 0, key: 'grass', uniforms: { uPaint: { value: ground.painting.texture }, uFeet },
+      sway: true, clear: true, rim: 0, key: 'grass', uniforms: { uPaint: { value: this.ground.painting.texture }, uFeet, uTip: { value: new THREE.Vector3(...pal.tip) } },
       edit: (s) => {
         s.vertexShader = s.vertexShader
           .replace('#include <common>', `#include <common>
-            uniform sampler2D uPaint; uniform vec3 uFeet;`)
+            uniform sampler2D uPaint; uniform vec3 uFeet; uniform vec3 uTip;`)
           .replace('#include <color_vertex>', `#include <color_vertex>
             vec4 root = instanceMatrix[ 3 ];
             vec3 under = pow( textureLod( uPaint, vec2( root.x, - root.z ) / ${SIZE.toFixed(1)} + 0.5, 1.6 ).rgb, vec3( 2.2 ) );
-            vec3 tip = under * ( 1.3 + color.g * 0.5 ) + vec3( 0.095, 0.082, 0.01 );
+            vec3 tip = under * ( 1.3 + color.g * 0.5 ) + uTip;
             vColor.rgb = mix( under * vec3( 0.7, 0.72, 0.74 ), tip, color.r * color.r * 0.6 + color.r * 0.4 );`)
           .replace('styled = modelMatrix * styled;', `styled = modelMatrix * styled;
             vec2 off = styled.xz - uFeet.xy;
@@ -137,32 +206,34 @@ export class Decor {
             styled.y -= near * aSway * 0.45;`)
       },
     })
-    const short = this.bunch(tuft(7, 0.12, 0.27, 0.042, 0.22, 0.75), mat, false)
-    const tall = this.bunch(tuft(9, 0.26, 0.54, 0.05, 0.19, 0.7), mat, false)
-    const daisies = [[C(0xfff2ea), C(0xe8a83a)], [C(0xffd98a), C(0xb8622e)], [C(0xd9a8dc), C(0xf6d07a)]].map(([petal, eye]) => this.bunch(this.daisy(petal, eye), stylize(lambert({ side: THREE.DoubleSide }), { sway: true, clear: true, rim: 0 }), false))
+    const high = o.tall ?? 1
+    const short = this.bunch(tuft(7, 0.12 * high, 0.27 * high, 0.042, 0.22, 0.75), mat, false)
+    const tall = this.bunch(tuft(9, 0.26 * high, 0.54 * high, 0.05, 0.19, 0.7), mat, false)
+    const daisies = (o.petals ?? [[0xfff2ea, 0xe8a83a], [0xffd98a, 0xb8622e], [0xd9a8dc, 0xf6d07a]]).map(([petal, eye]) => this.bunch(this.daisy(C(petal), C(eye)), stylize(lambert({ side: THREE.DoubleSide }), { sway: true, clear: true, rim: 0 }), false))
     const gravel = [0, 1].map((v) => {
       const g = new Geo()
       for (let i = 0; i < 4; i++) {
         const s = span(rng, 0.04, 0.095)
-        g.hull(stonePoints(rng, [s, s * 0.6, s * 0.9], 9, 0.85).map((p) => [p[0] + Math.cos(i * 1.7 + v) * 0.22 * (i ? 1 : 0), p[1] + s * 0.3, p[2] + Math.sin(i * 1.7 + v) * 0.2 * (i ? 1 : 0)]), stonePaint(i % 2 ? 0xa89a90 : 0x8c8290))
+        g.hull(stonePoints(rng, [s, s * 0.6, s * 0.9], 9, 0.85).map((p) => [p[0] + Math.cos(i * 1.7 + v) * 0.22 * (i ? 1 : 0), p[1] + s * 0.3, p[2] + Math.sin(i * 1.7 + v) * 0.2 * (i ? 1 : 0)]), stonePaint((o.pebbles ?? [0x8c8290, 0xa89a90])[i % 2]))
       }
       return this.bunch(g, stylize(lambert(), { clear: true, rim: 0.2 }))
     })
     for (let i = 0; i < 118000 * amount; i++) {
+      if (i % 1500 === 1499) yield
       const x = span(rng, -106, 106)
       const z = span(rng, -106, 106)
       const h = t.h(x, z)
-      if (h < 0.55) continue
+      if (h < (o.from ?? 0.55)) continue
       const q = soilAt(t, x, z)
       const trail = t.trailAt(x, z)
       if (q.sand < 0.3 && trail < 2.3 && trail > 0.7 && rng() < 0.05) this.put(gravel[i % 2], x, z, place(x, h, z, rng() * 6.28, span(rng, 0.7, 1.5)))
       if (q.rock > 0.5 && rng() < 0.05) this.put(gravel[i % 2], x, z, place(x, h, z, rng() * 6.28, span(rng, 0.9, 2)))
       if (q.forest < 0.3 && q.dirt < 0.2 && q.sand < 0.1 && q.rock < 0.2) {
         const patch = noise2(x * 0.16, z * 0.16, 91)
-        if (patch > 0.42 && rng() < 0.3) this.put(daisies[Math.floor((noise2(x * 0.03, z * 0.03, 92) + 1) * 1.49)], x, z, place(x, h, z, rng() * 6.28, span(rng, 0.8, 1.3)))
+        if (patch > 0.42 && rng() < 0.3 && daisies.length) this.put(daisies[Math.floor((noise2(x * 0.03, z * 0.03, 92) + 1) * 0.497 * daisies.length)], x, z, place(x, h, z, rng() * 6.28, span(rng, 0.8, 1.3)))
       }
       const lush = noise2(x * 0.12, z * 0.12, 51) * 0.6 + noise2(x * 0.4, z * 0.4, 52) * 0.4
-      const k = (1 - q.sand * 1.5) * (1 - q.dirt * 1.7) * (1 - q.rock * 1.25) * (1 - q.forest * 0.62)
+      const k = o.k ? o.k(q, x, z, h) : (1 - q.sand * 1.5) * (1 - q.dirt * 1.7) * (1 - q.rock * 1.25) * (1 - q.forest * 0.62)
       if (rng() > k * smoothstep(-0.6, 0.25, lush)) continue
       const big = lush > 0.22 && rng() < 0.42
       this.put(big ? tall : short, x, z, place(x, h, z, rng() * 6.28, span(rng, 0.8, 1.35), span(rng, 0.8, 1.35) * (big ? 1 : 1.08)))
@@ -190,100 +261,9 @@ export class Decor {
     return g
   }
 
-  private cliffs(t: Terrain) {
+  protected reeds(sway: THREE.Material): Bunch[] {
     const rng = this.rng
-    const mat = stylize(lambert(), { hole: true, rim: 0.2 })
-    const blocks: Bunch[] = []
-    for (let v = 0; v < 6; v++) {
-      const g = new Geo()
-      const base = C([0x939096, 0x878699, 0x9f9894][v % 3])
-      const lit = mix(base, C(0xffe2be), 0.46)
-      const deep = C(0x46394e)
-      const rockface = (_x: number, y: number, _z: number, nx: number, ny: number, nz: number) => {
-        // Light spills over the edge, dusk gathers at the foot.
-        const side = mix(deep, base, 0.34 + clamp(y) * 0.5 + nx * 0.14 + nz * 0.1)
-        return ny > 0.35 ? mix(side, lit, (ny - 0.35) * 1.9) : ny < -0.1 ? mix(side, deep, 0.5) : side
-      }
-      // Upright buttresses with sharp ribs, one unit high, the tallest in the middle.
-      const rib = (cx: number, cz: number, w: number, d: number, h: number, n: number) => {
-        const pts: V3[] = []
-        const turn = rng() * 6
-        const lean = (rng() - 0.5) * 0.16
-        for (let i = 0; i < n; i++) {
-          const a = turn + ((i + (rng() - 0.5) * 0.55) / n) * 6.283
-          const k = span(rng, 0.84, 1.16)
-          const [x, z] = [Math.cos(a) * w * k, Math.sin(a) * d * k]
-          const top = h * span(rng, 0.9, 1.02)
-          pts.push([cx + x * 1.12, -0.1, cz + z * 1.12], [cx + x * 0.98, h * span(rng, 0.42, 0.6), cz + z * 0.98], [cx + x * 0.82 + lean, top * 0.93, cz + z * 0.82], [cx + x * 0.6 + lean, top, cz + z * 0.6])
-        }
-        g.hull(pts, rockface)
-      }
-      rib(0, -0.1, span(rng, 0.88, 1.1), 0.72, 1, 7)
-      rib(-0.62 + (v % 3) * 0.12, 0.24, span(rng, 0.42, 0.6), 0.46, span(rng, 0.56, 0.8), 6)
-      rib(0.64 - (v % 2) * 0.16, 0.3, span(rng, 0.36, 0.52), 0.42, span(rng, 0.34, 0.62), 6)
-      if (v % 2) rib(0.1, 0.62, 0.34, 0.3, span(rng, 0.16, 0.3), 5)
-      blocks.push(this.bunch(g, mat))
-    }
-    const taken: V3[] = []
-    const cells: V3[] = []
-    for (let j = 3; j < SIZE - 3; j++) for (let i = 3; i < SIZE - 3; i++) {
-      const x = i - HALF + 0.5
-      const z = j - HALF + 0.5
-      if (t.slope(x, z) > 1.15 && t.h(x, z) > 0.4) cells.push([x, 0, z])
-    }
-    cells.sort(() => rng() - 0.5)
-    for (const [x, , z] of cells) {
-      if (taken.some((p) => Math.hypot(p[0] - x, p[2] - z) < 1.5)) continue
-      // Water comes down here.
-      if (Math.abs(x - LAKE.x) < 1.3 && Math.abs(z + 17.5) < 2.4) continue
-      const gx = t.h(x + 0.8, z) - t.h(x - 0.8, z)
-      const gz = t.h(x, z + 0.8) - t.h(x, z - 0.8)
-      const l = Math.hypot(gx, gz) || 1
-      const ox = -gx / l
-      const oz = -gz / l
-      const lo = t.h(x + ox * 1.5, z + oz * 1.5)
-      const hi = t.h(x - ox * 1.5, z - oz * 1.5)
-      const H = hi - lo
-      if (H < 1.1) continue
-      taken.push([x, 0, z])
-      const b = blocks[Math.floor(rng() * blocks.length)]
-      const y0 = Math.min(lo, t.h(x + ox * 2, z + oz * 2)) - 0.25
-      this.put(b, x, z, place(x + ox * 0.12, y0, z + oz * 0.12, Math.atan2(ox, oz) + (rng() - 0.5) * 0.6, span(rng, 1.2, 1.7), (H + 0.25) * span(rng, 0.95, 1.12), span(rng, 1.05, 1.35)))
-    }
-    // Loose stones at the feet.
-    const small = [0, 1, 2].map((v) => {
-      const g = new Geo()
-      g.hull(boulder(rng, 0.52, 0.62, 0.46, 5 + v), stonePaint([0x9c8f8c, 0x8d8492, 0xa79a8e][v], 0.26, v + 9))
-      return this.bunch(g, mat)
-    })
-    for (const [x, , z] of taken) for (let k = 0; k < 2; k++) {
-      if (rng() < 0.45) continue
-      const a = rng() * 6.28
-      const px = x + Math.cos(a) * 2.2
-      const pz = z + Math.sin(a) * 2.2
-      if (t.slope(px, pz) > 0.5 || t.h(px, pz) < -0.4) continue
-      const s = span(rng, 0.35, 0.95)
-      this.put(small[k], px, pz, place(px, t.h(px, pz) - 0.05, pz, rng() * 6.28, s))
-    }
-    // Rocks standing in the sea.
-    for (let i = 0; i < 260; i++) {
-      const a = rng() * 6.28
-      const r = span(rng, 84, 122)
-      const x = Math.cos(a) * r
-      const z = Math.sin(a) * r
-      const h = t.h(x, z)
-      if (h > -0.12 || h < -1.6 || noise2(x * 0.06, z * 0.06, 61) < 0.12) continue
-      const s = span(rng, 0.7, 2.3)
-      this.put(small[i % 3], x, z, place(x, h - 0.1, z, rng() * 6.28, s, s * span(rng, 0.9, 1.7), s))
-    }
-  }
-
-  private shore(t: Terrain) {
-    const rng = this.rng
-    const sway = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, clear: true, rim: 0.2 })
-    const hard = stylize(lambert(), { clear: true, rim: 0.4 })
-    // Reeds.
-    const reeds = [0, 1].map(() => {
+    return [0, 1].map(() => {
       const g = new Geo()
       g.bend = (_x, y) => y * y * 0.11
       for (let i = 0; i < 15; i++) {
@@ -305,7 +285,18 @@ export class Decor {
       }
       return this.bunch(g, sway)
     })
-    // Lily pads.
+  }
+  /** Things that lie on the water and rise and fall with it. */
+  protected afloat(): THREE.Material {
+    return stylize(lambert({ side: THREE.DoubleSide }), {
+      rim: 0, key: 'float', uniforms: { uLevel: this.level },
+      edit: (e) => {
+        e.vertexShader = e.vertexShader.replace('#include <common>', '#include <common>\nuniform float uLevel;').replace('styled = modelMatrix * styled;', `styled = modelMatrix * styled;
+          styled.y += uLevel + sin( uTime * 1.1 + styled.x * 1.7 + styled.z ) * 0.012;`)
+      },
+    })
+  }
+  protected lilies(): Bunch {
     const lily = new Geo()
     for (const [x, z, s] of [[0, 0, 1], [0.62, 0.2, 0.7], [-0.3, 0.58, 0.55]] as V3[]) {
       const c = C(0x6f8f4a)
@@ -322,13 +313,160 @@ export class Decor {
       lily.leaf([q(0.02, 0, 0.05), q(0.1, 0.3, 0.1), q(0.17, 0, 0.15 + (i % 2) * 0.05), q(0.1, -0.3, 0.1)], [0, 1, 0], i % 2 ? C(0xffd9e6) : C(0xf7a9c4))
     }
     lily.blob([0, 0.09, 0], 0.035, C(0xf7d25a), { detail: 1 })
-    const pads = this.bunch(lily, stylize(lambert({ side: THREE.DoubleSide }), {
-      rim: 0, key: 'float', uniforms: { uLevel: this.level },
-      edit: (e) => {
-        e.vertexShader = e.vertexShader.replace('#include <common>', '#include <common>\nuniform float uLevel;').replace('styled = modelMatrix * styled;', `styled = modelMatrix * styled;
-          styled.y += uLevel + sin( uTime * 1.1 + styled.x * 1.7 + styled.z ) * 0.012;`)
-      },
-    }), false)
+    return this.bunch(lily, this.afloat(), false)
+  }
+  /** Upright buttresses with sharp ribs, one unit high, the tallest in the middle. */
+  protected ribs(tones: number[], light: number, dusk: number): Bunch[] {
+    const rng = this.rng
+    const mat = (this.hard ??= stylize(lambert(), { hole: true, rim: 0.2 }))
+    const blocks: Bunch[] = []
+    for (let v = 0; v < 6; v++) {
+      const g = new Geo()
+      const base = C(tones[v % tones.length])
+      const lit = mix(base, C(light), 0.46)
+      const deep = C(dusk)
+      const rockface = (_x: number, y: number, _z: number, nx: number, ny: number, nz: number) => {
+        // Light spills over the edge, dusk gathers at the foot.
+        const side = mix(deep, base, 0.34 + clamp(y) * 0.5 + nx * 0.14 + nz * 0.1)
+        return ny > 0.35 ? mix(side, lit, (ny - 0.35) * 1.9) : ny < -0.1 ? mix(side, deep, 0.5) : side
+      }
+      const rib = (cx: number, cz: number, w: number, d: number, h: number, n: number) => {
+        const pts: V3[] = []
+        const turn = rng() * 6
+        const lean = (rng() - 0.5) * 0.16
+        for (let i = 0; i < n; i++) {
+          const a = turn + ((i + (rng() - 0.5) * 0.55) / n) * 6.283
+          const k = span(rng, 0.84, 1.16)
+          const [x, z] = [Math.cos(a) * w * k, Math.sin(a) * d * k]
+          const top = h * span(rng, 0.9, 1.02)
+          pts.push([cx + x * 1.12, -0.1, cz + z * 1.12], [cx + x * 0.98, h * span(rng, 0.42, 0.6), cz + z * 0.98], [cx + x * 0.82 + lean, top * 0.93, cz + z * 0.82], [cx + x * 0.6 + lean, top, cz + z * 0.6])
+        }
+        g.hull(pts, rockface)
+      }
+      rib(0, -0.1, span(rng, 0.88, 1.1), 0.72, 1, 7)
+      rib(-0.62 + (v % 3) * 0.12, 0.24, span(rng, 0.42, 0.6), 0.46, span(rng, 0.56, 0.8), 6)
+      rib(0.64 - (v % 2) * 0.16, 0.3, span(rng, 0.36, 0.52), 0.42, span(rng, 0.34, 0.62), 6)
+      if (v % 2) rib(0.1, 0.62, 0.34, 0.3, span(rng, 0.16, 0.3), 5)
+      blocks.push(this.bunch(g, mat))
+    }
+    return blocks
+  }
+  /** What stands in the way of the view and gives way to it. */
+  protected hard: THREE.Material | null = null
+  protected stones(tones: number[], moss: number): Bunch[] {
+    const mat = (this.hard ??= stylize(lambert(), { hole: true, rim: 0.2 }))
+    return tones.map((c, v) => {
+      const g = new Geo()
+      g.hull(boulder(this.rng, 0.52, 0.62, 0.46, 5 + v), stonePaint(c, moss, v + 9))
+      return this.bunch(g, mat)
+    })
+  }
+  /** Stands blocks along every edge too steep to walk, with loose stones at their feet. */
+  protected *cliffs(blocks: Bunch[], stones: () => Bunch[], o: { skip?: (x: number, z: number) => boolean; wide?: [number, number]; deep?: [number, number]; top?: (e: Edge) => void } = {}): Generator<void> {
+    const t = this.land
+    const rng = this.rng
+    const cells: V3[] = []
+    for (let j = 3; j < SIZE - 3; j++) for (let i = 3; i < SIZE - 3; i++) {
+      const x = i - HALF + 0.5
+      const z = j - HALF + 0.5
+      if (t.slope(x, z) > 1.15 && t.h(x, z) > 0.4) cells.push([x, 0, z])
+    }
+    yield
+    cells.sort(() => rng() - 0.5)
+    const taken: V3[] = []
+    let n = 0
+    for (const [x, , z] of cells) {
+      if (++n % 400 === 0) yield
+      if (taken.some((p) => Math.hypot(p[0] - x, p[2] - z) < 1.5)) continue
+      if (o.skip?.(x, z)) continue
+      const gx = t.h(x + 0.8, z) - t.h(x - 0.8, z)
+      const gz = t.h(x, z + 0.8) - t.h(x, z - 0.8)
+      const l = Math.hypot(gx, gz) || 1
+      const ox = -gx / l
+      const oz = -gz / l
+      const lo = t.h(x + ox * 1.5, z + oz * 1.5)
+      const hi = t.h(x - ox * 1.5, z - oz * 1.5)
+      const H = hi - lo
+      if (H < 1.1) continue
+      taken.push([x, 0, z])
+      const b = blocks[Math.floor(rng() * blocks.length)]
+      const y0 = Math.min(lo, t.h(x + ox * 2, z + oz * 2)) - 0.25
+      this.put(b, x, z, place(x + ox * 0.12, y0, z + oz * 0.12, Math.atan2(ox, oz) + (rng() - 0.5) * 0.6, span(rng, ...(o.wide ?? [1.2, 1.7])), (H + 0.25) * span(rng, 0.95, 1.12), span(rng, ...(o.deep ?? [1.05, 1.35]))))
+      o.top?.({ x, z, ox, oz, lo, hi })
+    }
+    // Loose stones at the feet.
+    const small = stones()
+    for (const [x, , z] of taken) for (let k = 0; k < 2; k++) {
+      if (rng() < 0.45) continue
+      const a = rng() * 6.28
+      const px = x + Math.cos(a) * 2.2
+      const pz = z + Math.sin(a) * 2.2
+      if (t.slope(px, pz) > 0.5 || t.h(px, pz) < -0.4) continue
+      const s = span(rng, 0.35, 0.95)
+      this.put(small[k], px, pz, place(px, t.h(px, pz) - 0.05, pz, rng() * 6.28, s))
+    }
+    yield
+  }
+  /** Rocks standing in the sea, just where a hull would strike them. */
+  protected reefs(tones: number[], moss = 0) {
+    const rng = mulberry(this.land.seed + 71)
+    const mat = (this.hard ??= stylize(lambert(), { hole: true, rim: 0.2 }))
+    const models = [0, 1, 2].map((v) => {
+      const g = new Geo()
+      const paint = stonePaint(tones[v % tones.length], moss, v + 19)
+      // Dark where the water keeps it wet.
+      const wet: typeof paint = (x, y, z, nx, ny, nz) => ramp(paint(x, y, z, nx, ny, nz), 0.2 + clamp(y * 0.9) * 0.3)
+      g.hull(boulder(rng, 0.86, 1, 0.78, 6 + (v % 2)), wet)
+      g.hull(boulder(rng, 0.42, 0.62, 0.4, 5).map((p) => [p[0] + 0.62, p[1], p[2] + 0.34 - v * 0.3]), wet)
+      return this.bunch(g, mat)
+    })
+    let i = 0
+    for (const [x, z, s] of this.land.skerries()) {
+      const h = this.land.h(x, z)
+      this.put(models[i++ % 3], x, z, place(x, h - 0.12, z, rng() * 6.28, s * 0.94, s * span(rng, 0.75, 1.5) - h * 0.8, s * 0.94, (rng() - 0.5) * 0.16, (rng() - 0.5) * 0.16))
+    }
+  }
+}
+
+/** A place where the ground falls away: which way it faces, how low the foot and how high the top. */
+export interface Edge {
+  x: number
+  z: number
+  ox: number
+  oz: number
+  lo: number
+  hi: number
+}
+
+/** The island where people wake up. */
+export class HomeDecor extends Decor {
+  private fall!: THREE.ShaderMaterial
+  private runes!: THREE.MeshBasicMaterial
+
+  protected *dress(): Generator<void> {
+    const t = this.land
+    yield* this.grass()
+    // Water comes down beside the lake.
+    yield* this.cliffs(this.ribs([0x939096, 0x878699, 0x9f9894], 0xffe2be, 0x46394e), () => this.stones([0x9c8f8c, 0x8d8492, 0xa79a8e], 0.26), { skip: (x, z) => Math.abs(x - LAKE.x) < 1.3 && Math.abs(z + 17.5) < 2.4 })
+    this.reefs([0x9c8f8c, 0x8d8492, 0xa79a8e], 0.2)
+    yield* this.shore(t)
+    yield* this.small(t, this.amount)
+    this.group.add(wreck(t))
+    this.fall = this.waterfall(t)
+    this.runes = this.ruins(t)
+    yield
+  }
+  override update(_dt: number, light: THREE.Color, dark: number) {
+    this.fall.uniforms.uLight.value.copy(light)
+    this.runes.opacity = dark * 0.9
+  }
+
+  private *shore(t: Land): Generator<void> {
+    const rng = this.rng
+    const sway = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, clear: true, rim: 0.2 })
+    const hard = stylize(lambert(), { clear: true, rim: 0.4 })
+    const reeds = this.reeds(sway)
+    const pads = this.lilies()
     const lakeAt = (x: number, z: number) => Math.hypot((x - LAKE.x) / LAKE.rx, (z - LAKE.z) / LAKE.rz)
     for (let i = 0; i < 2600; i++) {
       const x = span(rng, -48, 6)
@@ -339,6 +477,7 @@ export class Decor {
       if (h > -0.4 && h < 0.4 && t.trailAt(x, z) > 2.6 && noise2(x * 0.14, z * 0.14, 71) > -0.02 && rng() < 0.55) this.put(reeds[i % 2], x, z, place(x, h, z, rng() * 6.28, span(rng, 0.75, 1.2)))
       if (h < -0.8 && lakeAt(x, z) < 0.95 && z > -12 && noise2(x * 0.17, z * 0.17, 72) > 0.22 && rng() < 0.3) this.put(pads, x, z, place(x, 0.0, z, rng() * 6.28, span(rng, 0.7, 1.15)))
     }
+    yield
     // Shells and starfish.
     const shell = new Geo()
     shell.blob([0, 0.03, 0], [0.1, 0.05, 0.085], (x, _y, z) => (Math.sin(Math.atan2(z + 0.08, x) * 14) > 0 ? C(0xfff0e0) : C(0xf2b8a2)), { detail: 2 })
@@ -354,6 +493,7 @@ export class Decor {
     // Ferns and fallen leaves under the trees.
     const ferns = [21, 22].map((v) => this.bunch(fan(v), sway))
     for (let i = 0; i < 9000; i++) {
+      if (i % 1500 === 1499) yield
       const x = span(rng, -106, 106)
       const z = span(rng, -106, 106)
       const h = t.h(x, z)
@@ -366,7 +506,7 @@ export class Decor {
   }
 
   /** Little things that keep the ground from looking swept. */
-  private small(t: Terrain, amount: number) {
+  private *small(t: Land, amount: number): Generator<void> {
     const rng = mulberry(808)
     const leaf = stylize(lambert({ side: THREE.DoubleSide }), { sway: true, clear: true, rim: 0.1 })
     const flat = stylize(lambert({ side: THREE.DoubleSide }), { clear: true, rim: 0.1 })
@@ -382,7 +522,9 @@ export class Decor {
       if (amount < 1 && (i * 0.618) % 1 > amount) continue
       this.put(cover[c.soil][i % 2], c.x, c.z, place(c.x, t.h(c.x, c.z), c.z, rng() * 6.283, c.s))
     }
+    yield
     for (let i = 0; i < 30000 * amount; i++) {
+      if (i % 2000 === 1999) yield
       const x = span(rng, -106, 106)
       const z = span(rng, -106, 106)
       const h = t.h(x, z)
@@ -405,7 +547,7 @@ export class Decor {
     }
   }
 
-  private waterfall(t: Terrain) {
+  private waterfall(t: Land) {
     const pts: V3[] = []
     const top = STREAM.filter((p) => p[1] < -19)
     for (const [x, z] of top) pts.push([x, t.h(x, z) + 0.34, z])
@@ -469,7 +611,7 @@ export class Decor {
     return mat
   }
 
-  private ruins(t: Terrain) {
+  private ruins(t: Land) {
     const rng = mulberry(99)
     const y = t.h(RUINS.x, RUINS.z)
     const g = new Geo()

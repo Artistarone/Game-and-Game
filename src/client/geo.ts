@@ -335,22 +335,26 @@ export class Geo {
   }
 
   /** Smooth tube through rings lying in the xz plane by default, or facing along the path. */
-  loft(rings: Ring[], seg: number, paint: Paint, opt: { along?: boolean; flat?: boolean; close?: boolean; twist?: number } = {}) {
+  loft(rings: Ring[], seg: number, paint: Paint, opt: { along?: boolean; flat?: boolean; close?: boolean; twist?: number; carry?: boolean } = {}) {
     const n = rings.length
     const P: THREE.Vector3[][] = []
     const up = new THREE.Vector3(0, 1, 0)
     const side = new THREE.Vector3(1, 0, 0)
     const fwd = new THREE.Vector3(0, 0, 1)
     const cen = rings.map((r) => new THREE.Vector3(...r.p))
+    let held = side
     for (let i = 0; i < n; i++) {
       const [rx, rz] = typeof rings[i].r === 'number' ? [rings[i].r as number, rings[i].r as number] : (rings[i].r as [number, number])
       let a = side
       let b = fwd
       if (opt.along) {
         const t = cen[Math.min(n - 1, i + 1)].clone().sub(cen[Math.max(0, i - 1)]).normalize()
-        a = Math.abs(t.y) > 0.92 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3().crossVectors(up, t).normalize()
+        // Carried along from the ring before, a tube never turns over on itself.
+        if (opt.carry && i) a = held.addScaledVector(t, -held.dot(t)).normalize()
+        else a = Math.abs(t.y) > 0.92 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3().crossVectors(up, t).normalize()
         b = new THREE.Vector3().crossVectors(t, a).normalize()
         a = new THREE.Vector3().crossVectors(b, t).normalize()
+        held = a.clone()
       }
       const row: THREE.Vector3[] = []
       for (let k = 0; k < seg; k++) {

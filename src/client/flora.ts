@@ -4,6 +4,8 @@
 import * as THREE from 'three'
 import { mulberry, noise2, type Rng } from '../sim/rng.ts'
 import type { NodeKind } from '../sim/data.ts'
+import type { LandId } from '../sim/land.ts'
+import { snowed, wildOf } from './wilds.ts'
 import { C, Geo, brushed, curve, lum, mix, ramp, type V3 } from './geo.ts'
 
 export interface Green {
@@ -16,6 +18,7 @@ export const green = (lit: number, top: number, mid: number, low: number): Green
 const OAK = [green(0xb3bf55, 0x7b913c, 0x4c6833, 0x2a3a30), green(0xa3b551, 0x6b873c, 0x435f35, 0x263631), green(0xc4bf55, 0x90963d, 0x5b6a33, 0x303d2f)]
 const BIRCH = [green(0xffd064, 0xe6a53a, 0xb7702c, 0x6a402c), green(0xffdc78, 0xedb846, 0xbf842f, 0x744b2c), green(0xf8ae54, 0xd97f35, 0x9f5230, 0x5b352f)]
 const PINE = [green(0x9cb06c, 0x5f8154, 0x3b594a, 0x213139), green(0x90a868, 0x557a52, 0x355249, 0x1f2d39), green(0xaab270, 0x6d885c, 0x455f4e, 0x26363b)]
+const FROSTED = [green(0x9fc0bc, 0x4f7a7e, 0x35566a, 0x232c4a), green(0x93b6b8, 0x476f7a, 0x304e66, 0x212946), green(0xa9c6bc, 0x598280, 0x3b5c6a, 0x26304c)]
 const BARK = { oak: C(0x6b4a3c), birch: C(0xe6d8c8), pine: C(0x6e4438), palm: C(0xc0886e) }
 
 const span = (r: Rng, a: number, b: number) => a + (b - a) * r()
@@ -71,7 +74,7 @@ export function clump(g: Geo, p: V3, r: V3, pal: Green, count: number, size: num
 }
 
 /** A limb in flat planes, thinner towards its end. */
-function limb(g: Geo, pts: V3[], r0: number, r1: number, c: THREE.Color, seg = 6, n = Math.max(3, pts.length)) {
+export function limb(g: Geo, pts: V3[], r0: number, r1: number, c: THREE.Color, seg = 6, n = Math.max(3, pts.length)) {
   const p = curve(pts, n)
   const rows = p.map((q, i): V3[] => {
     const t = i / n
@@ -91,7 +94,7 @@ function limb(g: Geo, pts: V3[], r0: number, r1: number, c: THREE.Color, seg = 6
   g.grid(rows, (i: number, k: number) => brushed(c, { k: 0.2, at: 0.42 + Math.min(0.12, i * 0.03) + (k % 2) * 0.05 }), { loop: true, cells: true, cap: [false, true] })
 }
 /** Toes of a trunk, gripping the ground. */
-function roots(g: Geo, r: number, n: number, c: THREE.Color, rng: Rng) {
+export function roots(g: Geo, r: number, n: number, c: THREE.Color, rng: Rng) {
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + rng() * 0.6
     const L = r * span(rng, 2, 2.8)
@@ -168,11 +171,12 @@ function birch(v: number): Geo {
   return g
 }
 
-function pine(v: number): Geo {
+/** `snow` lies on its branches, if there is any. */
+export function pine(v: number, snow: THREE.Color | null = null): Geo {
   const rng = mulberry(300 + v)
   const g = new Geo()
-  const c = BARK.pine
-  const pal = PINE[v % 3]
+  const c = snow ? C(0x5a4458) : BARK.pine
+  const pal = snow ? FROSTED[v % 3] : PINE[v % 3]
   const H = 5.4 + v * 0.4
   limb(g, [[0, -0.1, 0], [0, 1.4, 0], [0, 3, 0], [0, H - 0.6, 0]], 0.33, 0.06, c, 6, 4)
   roots(g, 0.25, 5, c, rng)
@@ -206,21 +210,28 @@ function pine(v: number): Geo {
         const e1 = at(r * 0.7, w * 0.62 * s, y - drop * 0.56)
         const e2 = at(r * 0.76, w * 0.32 * s, y - drop * 0.34)
         const tone = s > 0 ? base : ramp(base, 0.36)
-        g.leaf([root, e0, ridge], nl(s, 0.75), mix(pal.mid, tone, 0.55))
+        g.leaf([root, e0, ridge], nl(s, 0.75), snow ? mix(tone, snow, 0.82) : mix(pal.mid, tone, 0.55))
         g.leaf([ridge, e0, e1, e2], nl(s, 0.65), tone)
         g.leaf([ridge, e2, tip], nl(s, 0.7), ramp(tone, 0.56))
+        // Snow rests on the shoulders and hangs over them.
+        if (snow && (i + t) % 4 !== 3) {
+          const k = 0.7 + rng() * 0.35
+          const lift = (p: V3): V3 => [p[0], p[1] + 0.07, p[2]]
+          g.leaf([lift(at(r * 0.3, 0, y + 0.5)), lift(at(r * 0.44, w * 0.4 * s * k, y + 0.1)), lift(at(r * 0.68, w * 0.36 * s * k, y - drop * 0.36)), lift(at(r * (0.72 + k * 0.16), 0, y - drop * 0.42)), lift(ridge)], nl(s * 0.6, 0.95), s > 0 ? snow : mix(snow, C(0x8f94dc), 0.42))
+        }
       }
+      if (snow) continue
       // Light along the ridge.
       g.leaf([at(r * 0.4, 0.03, y + 0.42), at(r * 0.62, w * 0.14, y + 0.17), at(r * 1.01, 0, y - drop * 0.84), at(r * 0.62, -w * 0.14, y + 0.17), at(r * 0.4, -0.03, y + 0.42)], nrm([ca * 0.5, 0.9, sa * 0.5]), mix(pal.top, pal.lit, 0.12 + rng() * 0.36))
     }
   }
-  g.loft([{ p: [0, H - 0.8, 0], r: 0.24, c: pal.top }, { p: [0, H + 0.2, 0], r: 0.012, c: pal.lit }], 5, pal.top, { flat: true })
+  g.loft([{ p: [0, H - 0.8, 0], r: 0.24, c: snow ? mix(pal.top, snow, 0.7) : pal.top }, { p: [0, H + 0.2, 0], r: 0.012, c: snow ?? pal.lit }], 5, pal.top, { flat: true })
   g.bend = () => 0
   return g
 }
 
 /** A broad frond with a torn edge, folded along its rib. */
-function frond(g: Geo, root: V3, a: number, L: number, lift: number, drop: number, W: number, c0: THREE.Color, c1: THREE.Color, rng: Rng, S = 9) {
+export function frond(g: Geo, root: V3, a: number, L: number, lift: number, drop: number, W: number, c0: THREE.Color, c1: THREE.Color, rng: Rng, S = 9) {
   const [ca, sa] = [Math.cos(a), Math.sin(a)]
   const rib = (t: number): V3 => [root[0] + ca * L * t, root[1] + lift * Math.sin(Math.min(1, t * 1.12) * Math.PI * 0.62) - t * t * t * drop, root[2] + sa * L * t]
   for (let k = 0; k < S; k++) {
@@ -269,12 +280,12 @@ function palm(v: number): Geo {
   return g
 }
 
-function stump(kind: NodeKind, v: number): Geo {
+export function stump(kind: NodeKind, v: number): Geo {
   const g = new Geo()
   const rng = mulberry(500 + v)
-  const [c, r, cut] = kind === 'oak' ? [BARK.oak, 0.38, C(0xdca46c)] : kind === 'birch' ? [BARK.birch, 0.2, C(0xf2d0a0)] : kind === 'pine' ? [BARK.pine, 0.27, C(0xdd9464)] : [BARK.palm, 0.25, C(0xe6bc8c)]
+  const [c, r, cut] = kind === 'cactus' ? [C(0x5c7f4e), 0.24, C(0xcfe09a)] : kind === 'snowpine' ? [C(0x5a4458), 0.29, C(0xd0a08c)] : kind === 'datepalm' ? [C(0xa8644a), 0.36, C(0xe6b07c)] : kind === 'oak' ? [BARK.oak, 0.38, C(0xdca46c)] : kind === 'birch' ? [BARK.birch, 0.2, C(0xf2d0a0)] : kind === 'pine' ? [BARK.pine, 0.27, C(0xdd9464)] : [BARK.palm, 0.25, C(0xe6bc8c)]
   limb(g, [[0, -0.1, 0], [0, 0.18, 0], [0.01, 0.4, 0]], r * 1.15, r * 0.95, c, 7, 2)
-  if (kind !== 'palm') roots(g, r, 5, c, rng)
+  if (kind !== 'palm' && kind !== 'cactus' && kind !== 'datepalm') roots(g, r, 5, c, rng)
   for (const [k, q] of [[0.9, 0.55], [0.62, 0.42], [0.36, 0.6]] as const) g.loft([{ p: [0, 0.39 + (1 - k) * 0.012, 0], r: r * k }, { p: [0, 0.408 + (1 - k) * 0.022, 0], r: r * k }], 7, ramp(cut, q), { flat: true })
   // A splinter left by the fall.
   g.hull([[r * 0.35, 0.38, -0.06], [r * 0.8, 0.36, -0.05], [r * 0.7, 0.36, 0.1], [r * 0.4, 0.38, 0.08], [r * 0.66, 0.66, 0.02], [r * 0.5, 0.56, 0.05]], brushed(cut, { k: 0.3, at: 0.45 }))
@@ -307,7 +318,7 @@ export function stonePaint(base: number, moss = 0, seed = 1) {
     return q
   }
 }
-const offset = (p: V3[], x: number, y: number, z: number) => p.map((q) => [q[0] + x, q[1] + y, q[2] + z] as V3)
+export const offset = (p: V3[], x: number, y: number, z: number) => p.map((q) => [q[0] + x, q[1] + y, q[2] + z] as V3)
 
 /** A block with a few big faces, standing on y = 0: corners in plan, cut back at the top. */
 export function boulder(rng: Rng, w: number, h: number, d: number, sides = 6): V3[] {
@@ -324,7 +335,7 @@ export function boulder(rng: Rng, w: number, h: number, d: number, sides = 6): V
   return out
 }
 
-function rock(v: number, tone = 0x989092, moss = 0.3): Geo {
+export function rock(v: number, tone = 0x989092, moss = 0.3): Geo {
   const rng = mulberry(600 + v)
   const g = new Geo()
   const paint = stonePaint(tone, moss, v + 3)
@@ -334,7 +345,7 @@ function rock(v: number, tone = 0x989092, moss = 0.3): Geo {
   return g
 }
 /** A rock with veins of something better in it. */
-function veined(v: number, tone: number, ores: number[], shine: number): Geo {
+export function veined(v: number, tone: number, ores: number[], shine: number): Geo {
   const g = rock(v + 3, tone, 0)
   const rng = mulberry(650 + v)
   g.finish(shine, 0, () => {
@@ -359,7 +370,7 @@ function shard(g: Geo, h: number, r: number, c: THREE.Color, lit: THREE.Color, r
   g.hull(p, (_x, y, _z, nx, ny, nz) => mix(ramp(c, 0.42), lit, Math.max(0, ny * 0.6 + nx * 0.34 + nz * 0.16) + (y / h) * 0.12))
 }
 /** Spikes in a ring round the tallest one. */
-function spikes(v: number, c: number, lit: number, foot: number, shine: number, glow: number): Geo {
+export function spikes(v: number, c: number, lit: number, foot: number, shine: number, glow: number): Geo {
   const rng = mulberry(700 + v)
   const g = new Geo()
   g.finish(shine, glow, () => {
@@ -376,10 +387,9 @@ function spikes(v: number, c: number, lit: number, foot: number, shine: number, 
   return g
 }
 
-function bush(v: number, full: boolean): Geo {
+export function bush(v: number, full: boolean, pal = green(0xa9b752, 0x6b8a3c, 0x436035, 0x263730), fruit: [number, number] = [0xa3182e, 0xff6a5c]): Geo {
   const rng = mulberry(800 + v)
   const g = new Geo()
-  const pal = green(0xa9b752, 0x6b8a3c, 0x436035, 0x263730)
   g.bend = (_x, y) => y * 0.035
   const lumps: [V3, V3, number][] = [[[0, 0.44, 0], [0.6, 0.46, 0.58], 34], [[0.44, 0.3, 0.24], [0.4, 0.32, 0.4], 22], [[-0.44, 0.32, 0.14], [0.42, 0.34, 0.4], 22], [[0.06, 0.26, -0.44], [0.4, 0.3, 0.36], 18]]
   for (const [p, r, n] of lumps) clump(g, p, r, pal, n, 0.34, rng, { wide: 0.42, from: 1.5 })
@@ -389,7 +399,7 @@ function bush(v: number, full: boolean): Geo {
     const y = span(rng, -0.1, 0.9)
     const s = Math.sqrt(1 - y * y)
     const q: V3 = [p[0] + Math.cos(a) * s * r[0] * 1.14, p[1] + y * r[1] * 1.22, p[2] + Math.sin(a) * s * r[2] * 1.14]
-    g.blob(q, 0.076, (_x, yy) => mix(C(0xa3182e), C(0xff6a5c), (yy - q[1]) * 7 + 0.4), { detail: 0 })
+    g.blob(q, 0.076, (_x, yy) => mix(C(fruit[0]), C(fruit[1]), (yy - q[1]) * 7 + 0.4), { detail: 0 })
     g.leaf([[q[0] - 0.05, q[1] + 0.07, q[2]], [q[0] + 0.05, q[1] + 0.07, q[2]], [q[0], q[1] + 0.1, q[2] + 0.07]], [0, 1, 0], pal.lit)
   }
   g.bend = () => 0
@@ -409,7 +419,7 @@ function blade(g: Geo, x: number, z: number, h: number, w: number, a: number, le
     g.leaf([at(0.5, 0), at(0.5, s), at(1, 0)], n, ramp(mix(m, hi, 0.8), d))
   }
 }
-function fiber(v: number, full: boolean): Geo {
+export function fiber(v: number, full: boolean, tone: [number, number, number] = [0x74752e, 0xd6bf5a, 0xffe9a6]): Geo {
   const rng = mulberry(900 + v)
   const g = new Geo()
   g.bend = (_x, y) => y * y * 0.16
@@ -418,7 +428,7 @@ function fiber(v: number, full: boolean): Geo {
     const a = (i / n) * 6.28 + rng() * 0.4
     const d = rng() * 0.16
     const h = full ? span(rng, 0.62, 1.15) : span(rng, 0.14, 0.26)
-    blade(g, Math.cos(a) * d, Math.sin(a) * d, h, 0.05, a, full ? span(rng, 0.25, 0.7) : 0.08, C(0x74752e), mix(C(0xd6bf5a), C(0xffe9a6), rng()))
+    blade(g, Math.cos(a) * d, Math.sin(a) * d, h, 0.05, a, full ? span(rng, 0.25, 0.7) : 0.08, C(tone[0]), mix(C(tone[1]), C(tone[2]), rng()))
   }
   if (full) for (let i = 0; i < 5; i++) {
     const a = rng() * 6.28
@@ -479,11 +489,11 @@ function flower(v: number, hue: 'red' | 'blue' | 'yellow'): Geo {
   return g
 }
 
-function pebble(v: number): Geo {
+function pebble(v: number, tones = [0x7f7384, 0xb7a298]): Geo {
   const rng = mulberry(1200 + v)
   const g = new Geo()
   for (const [x, z, s] of [[0, 0, 1], [0.3, 0.1, 0.66], [-0.17, 0.26, 0.54]] as V3[]) {
-    g.hull(offset(boulder(rng, 0.23 * s, 0.24 * s, 0.2 * s, 5), x, 0, z), stonePaint(s < 0.6 ? 0x7f7384 : 0xb7a298))
+    g.hull(offset(boulder(rng, 0.23 * s, 0.24 * s, 0.2 * s, 5), x, 0, z), stonePaint(tones[s < 0.6 ? 0 : 1]))
   }
   return g
 }
@@ -500,7 +510,7 @@ function driftwood(v: number): Geo {
   return g
 }
 
-function crate(): Geo {
+export function crate(): Geo {
   const g = new Geo()
   const c = C(0xa87850)
   g.move(0, -0.06, 0, () => {
@@ -529,13 +539,13 @@ function bottle(): Geo {
   return g
 }
 
-function rubble(v: number): Geo {
+export function rubble(v: number, tone = 0x989092): Geo {
   const rng = mulberry(1400 + v)
   const g = new Geo()
   for (let i = 0; i < 6; i++) {
     const a = i * 1.05 + rng()
     const s = span(rng, 0.14, 0.28)
-    g.hull(offset(boulder(rng, s, s * 0.8, s, 5), Math.cos(a) * 0.52, 0, Math.sin(a) * 0.46), stonePaint(0x989092))
+    g.hull(offset(boulder(rng, s, s * 0.8, s, 5), Math.cos(a) * 0.52, 0, Math.sin(a) * 0.46), stonePaint(tone))
   }
   return g
 }
@@ -584,8 +594,22 @@ export function fan(seed: number, size = 1): Geo {
 }
 
 export const VARIANTS = 3
+/** What comes in one shape only. */
+export const SINGLE: NodeKind[] = ['crate', 'bottle', 'frozenCrate', 'cross', 'sunken']
+/** Things of home that take on the colours of the island they lie on. */
+export const LOCAL: Partial<Record<NodeKind, LandId[]>> = { rock: ['snow'], crystalRock: ['snow'], copperRock: ['red'], pebble: ['red', 'snow'], driftwood: ['snow'] }
 /** The model of a thing, whole or worked out. Null when nothing is left. */
-export function modelOf(kind: NodeKind, v: number, gone: boolean): Geo | null {
+export function modelOf(kind: NodeKind, v: number, gone: boolean, land: LandId = 'home'): Geo | null {
+  if (land === 'red') switch (kind) {
+    case 'copperRock': return gone ? rubble(v, 0xa85c46) : veined(v, 0xa0584a, [0xe8843e, 0xf0a050, 0x4fae98], 0.5)
+    case 'pebble': return gone ? null : pebble(v, [0x8e4a40, 0xc4785a])
+  }
+  if (land === 'snow') switch (kind) {
+    case 'rock': return gone ? rubble(v, 0x7a749c) : snowed(rock(v, 0x746d98, 0))
+    case 'crystalRock': return gone ? rubble(v, 0x7a749c) : snowed(spikes(v + 7, 0x1786c8, 0x9cf4ff, 0x746d98, 0.4, 0.75), 0.93)
+    case 'pebble': return gone ? null : snowed(pebble(v, [0x6b6490, 0x8f89ae]), 0.8)
+    case 'driftwood': return gone ? null : snowed(driftwood(v), 0.75)
+  }
   switch (kind) {
     case 'oak': return gone ? stump(kind, v) : oak(v)
     case 'birch': return gone ? stump(kind, v) : birch(v)
@@ -606,5 +630,6 @@ export function modelOf(kind: NodeKind, v: number, gone: boolean): Geo | null {
     case 'driftwood': return gone ? null : driftwood(v)
     case 'crate': return gone ? null : crate()
     case 'bottle': return gone ? null : bottle()
+    default: return wildOf(kind, v, gone)
   }
 }
