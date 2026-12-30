@@ -49,9 +49,9 @@ float h3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yx
 vec3 night(vec3 d) {
 	float a = 0.0; vec3 band = normalize(vec3(0.62, 0.30, -0.72)); float milk = exp(-pow(dot(d, band) * 3.4, 2.0));
 	for (int k = 0; k < 3; k++) {
-		vec3 q = d * (k == 0 ? 34.0 : (k == 1 ? 74.0 : 150.0)), i = floor(q), f = fract(q) - 0.5; float h = h3(i + float(k) * 17.0), many = k == 0 ? 0.965 : (k == 1 ? 0.955 - milk * 0.05 : 0.985 - milk * 0.16);
+		vec3 q = d * (k == 0 ? 34.0 : (k == 1 ? 74.0 : 150.0)), i = floor(q), f = fract(q) - 0.5; float h = h3(i + float(k) * 17.0), many = k == 0 ? 0.930 : (k == 1 ? 0.925 - milk * 0.06 : 0.972 - milk * 0.17);
 		if (h < many) continue;
-		vec3 o = (vec3(h3(i + 3.0), h3(i + 5.0), h3(i + 9.0)) - 0.5) * 0.6; f -= o; float m = length(f), size = (k == 0 ? 0.050 : (k == 1 ? 0.070 : 0.105)) * (0.6 + 0.8 * h3(i + 11.0)), blink = 0.72 + 0.28 * sin(now * (1.0 + 2.0 * h3(i + 13.0)) + h * 90.0);
+		vec3 o = (vec3(h3(i + 3.0), h3(i + 5.0), h3(i + 9.0)) - 0.5) * 0.6; f -= o; float m = length(f), size = (k == 0 ? 0.075 : (k == 1 ? 0.105 : 0.150)) * (0.6 + 0.8 * h3(i + 11.0)), blink = 0.72 + 0.28 * sin(now * (1.0 + 2.0 * h3(i + 13.0)) + h * 90.0);
 		a = max(a, smoothstep(size, size * 0.45, m) * blink * (k == 2 ? 0.55 : 1.0));
 		if (k == 0) { vec3 r = normalize(cross(d, vec3(0.0, 1.0, 0.0))), u = cross(r, d); vec2 g = abs(vec2(dot(f, r), dot(f, u))); a = max(a, smoothstep(0.020, 0.0, min(g.x, g.y)) * smoothstep(0.24, 0.02, max(g.x, g.y)) * blink * 0.8 * step(0.45, h3(i + 21.0))); }
 	}

@@ -145,7 +145,7 @@ func sheet(cells: int, size: float, skirt: float) -> ArrayMesh:
 	var mesh := ArrayMesh.new(); mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a); return mesh
 
 func ground():
-	var mat := ShaderMaterial.new(); mat.shader = load("res://shaders/land.gdshader"); mat.set_shader_parameter("heights", tex)
+	var mat := ShaderMaterial.new(); mat.shader = load("res://shaders/land.gdshader"); mat.set_shader_parameter("heights", tex); land_ = mat
 	var size := 64.0
 	var lod := [[sheet(32, size, 1.0), 0.0, 150.0], [sheet(12, size, 4.0), 150.0, 420.0], [sheet(5, size, 14.0), 420.0, 0.0]]
 	var n := int(SPAN / size)
@@ -158,7 +158,7 @@ func ground():
 					var h := high(c.x + (a / 8.0 - 0.5) * size, c.z + (b / 8.0 - 0.5) * size); lo = minf(lo, h); hi = maxf(hi, h)
 			for l in lod:
 				var m := MeshInstance3D.new(); m.mesh = l[0]; m.material_override = mat; m.position = c
-				m.custom_aabb = AABB(Vector3(-size * 0.5, lo - 4.0, -size * 0.5), Vector3(size, hi - lo + 8.0, size))
+				m.custom_aabb = AABB(Vector3(-size * 0.5, lo - (4.0 if maxf(absf(c.x), absf(c.z)) < 740.0 else 300.0), -size * 0.5), Vector3(size, hi - lo + (8.0 if maxf(absf(c.x), absf(c.z)) < 740.0 else 304.0), size))
 				m.visibility_range_begin = l[1]; m.visibility_range_end = l[2]
 				m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				add_child(m)
@@ -182,7 +182,15 @@ func things():
 			var t := Transform3D(Basis(Vector3.UP, q[3]).scaled(Vector3.ONE * q[2]), p)
 			var n := [put(near, t, 0.0, 85.0 if tree else (260.0 if k.begins_with("bush") or k.begins_with("rock") else 700.0))]
 			if far: n.append(put(far, t, 85.0, 700.0))
-			stand[Vector2(q[0], q[1])] = {"n": n, "at": [Vector2(q[0], q[1])], "size": q[2], "kind": k}
+			stand[Vector2(q[0], q[1])] = {"n": n, "at": [Vector2(q[0], q[1])], "size": q[2], "kind": k}; if maxf(absf(q[0]), absf(q[1])) > 780.0: rim.append_array(n)
+
+var rim: Array = []                              # what stands near the end of the land
+var land_: ShaderMaterial
+var sunk := -1.0
+func sea(k: float):
+	# when the clouds have closed the end of the land sinks below them
+	if absf(k - sunk) < 0.01 and k < 1.0 or k == sunk: return
+	sunk = k; land_.set_shader_parameter("sunk", k); for m in rim: m.visible = k < 0.5
 
 var pic: Image
 func dent(at: Vector3, r: float, deep: float):

@@ -40,7 +40,7 @@ func think(dt: float):
 		return
 	match h.state:
 		Hero.CROWN: if absf(h.tilt) > 0.1: w.move = Vector2(-signf(h.pull) if h.pull != 0.0 and signf(h.tilt) != signf(h.pull) else signf(h.tilt) * 0.6, 0)
-		Hero.RULE: if h.going > 10.0: w.move = Vector2(0.35 if fmod(h.going, 50.0) > 30.0 else 0.0, 1.0); w.run = fmod(h.going, 40.0) > 22.0; w.leap = fmod(h.going, 23.0) < dt
+		Hero.RULE: if h.going > 28.0: w.move = Vector2(0.35 if fmod(h.going, 50.0) > 30.0 else 0.0, 1.0); w.run = fmod(h.going, 40.0) > 22.0; w.leap = fmod(h.going, 23.0) < dt
 		Hero.WAKE: if t > 1.6: w.move = Vector2(0, 1)
 		Hero.FOOT:
 			var best: Wild = null

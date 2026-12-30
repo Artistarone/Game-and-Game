@@ -239,4 +239,4 @@ if __name__ == '__main__':
     pickle.dump(got, open(keep, 'wb'))
     if 'heights' in do:
         H = sheet([got['body'], got['head']], X0, X1, Z0, Z1); H.astype('<f4').tofile(f'{OUT}/hill.f32'); say('heights', H.shape, H.max()); grows(H); A = sheet([got['body'], got['head']] + folded(got), -214, 214, -240, 200)[::2, ::2]; A.astype('<f4').tofile(f'{OUT}/asleep.f32'); say('asleep', A.shape)
-        limbs(got); json.dump({k: skin_of(got[k]['foot'], -ANKLE, 5) for k in ('front', 'hind')}, open(f'{OUT}/legs.json', 'w')); say('legs')
+        limbs(got); json.dump({k: skin_of(got[k]['foot'], -ANKLE, 23) for k in ('front', 'hind')}, open(f'{OUT}/legs.json', 'w')); say('legs')

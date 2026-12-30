@@ -77,7 +77,8 @@ func think(dt: float, game):
 			if lead and lead.tame and lead.herd == herd: mode = ALONG; return
 			fear = 0.0 if far_ < 30.0 else fear + dt
 			if fear > 3.0 and far_ > 34.0: mode = GRAZE; home = p; goal = p; wait = 1.0 + rng.randf() * 3.0; return
-			var away := d.normalized(); var on := Vector3(World.way(p.z + 30.0) - p.x, 0, 30.0).normalized()          # down the valley, towards the mountain
+			var away := d.normalized(); var on := Vector3(World.way(p.z + 30.0) - p.x, 0, 30.0).normalized()          # down the valley, towards the mountain; on its back, towards its head
+			if World.aloft: on = Giant.upwards(p, 20.0) - p; on.y = 0.0; on = on.normalized() * 1.5 if on.length() > 1.0 else Vector3.ZERO
 			var dir: Vector3 = (away * clampf(1.4 - far_ / 22.0, 0.15, 1.2) + on * 0.9 + game.together(self) * 0.9).normalized()
 			dir = dir.rotated(Vector3.UP, 0.22 * sin(game.w * 0.9 + rng.seed))
 			var want := 8.0 + 0.6 * sin(game.w * 0.7 + rng.seed)
@@ -127,7 +128,7 @@ func run(dir: Vector3, want: float, dt: float):
 	heading(clear(dir, 5.0 + speed), dt, 0.8 if big else 2.0); speed = move_toward(speed, want, dt * ((3.2 if big else 9.0) if want > speed else 5.0)); b.eat = move_toward(b.eat, 0.0, dt * 4.0)
 	b.bend = lerpf(b.bend, clampf(spin * 0.35, -0.5, 0.5), 1.0 - exp(-dt * 6.0))
 	if not air and speed > 5.0 and gap_ahead():
-		if big: speed = move_toward(speed, 0.0, dt * 22.0); spin += dt * 3.0 * (1.0 if rng.seed % 2 == 0 else -1.0)
+		if big or World.aloft: speed = move_toward(speed, 0.0, dt * 22.0); spin += dt * 3.0 * (1.0 if rng.seed % 2 == 0 else -1.0)
 		else: speed = maxf(speed, 9.5); hop(7.6)
 	step(dt)
 

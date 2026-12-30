@@ -4,13 +4,14 @@ render_mode cull_back, ambient_light_disabled, specular_disabled;
 #include "land.gdshaderinc"
 global uniform mat4 to_valley;     // from where things are drawn to where they are in the valley, and back
 global uniform mat4 from_valley;
+uniform float sunk = 0.0;          // the end of the land lies below the clouds
 varying vec3 w;
 varying float veil;
 
 void vertex() {
 	vec4 p = to_valley * (MODEL_MATRIX * vec4(VERTEX.x, 0.0, VERTEX.z, 1.0));
 	w = vec3(p.x, high(p.xz), p.z);
-	VERTEX = vec3(VERTEX.x, w.y + VERTEX.y, VERTEX.z);             // y in the mesh: how far the skirt hangs down
+	VERTEX = vec3(VERTEX.x, w.y + VERTEX.y - sunk * 280.0 * smoothstep(770.0, 1010.0, max(abs(w.x), abs(w.z))), VERTEX.z);             // y in the mesh: how far the skirt hangs down
 }
 
 void fragment() {

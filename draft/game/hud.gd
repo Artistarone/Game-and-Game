@@ -20,6 +20,8 @@ var gpu := 0.0
 var scale3 := 1.0
 var pad := false
 var warm := 0
+var title: ImageTexture
+var title_t := -1.0
 var note: Label                                  # how fast it runs here, for telling
 var stars: Array = []                            # where a blow has landed: place, how long ago
 var saved := ConfigFile.new()                    # what the person has set
@@ -28,7 +30,7 @@ const INK := Color(0.20, 0.15, 0.13)
 const PAPER := Color(0.965, 0.925, 0.835)
 
 func _init():
-	layer = 10; font = SystemFont.new(); font.font_names = PackedStringArray(["Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR", "WenQuanYi Zen Hei"]); font.font_weight = 600
+	layer = 10;  font = SystemFont.new(); font.font_names = PackedStringArray(["Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", "Noto Sans KR", "WenQuanYi Zen Hei"]); font.font_weight = 600
 	page = Control.new(); page.set_anchors_preset(Control.PRESET_FULL_RECT); page.mouse_filter = Control.MOUSE_FILTER_IGNORE; add_child(page); page.draw.connect(paint)
 
 func _ready():
@@ -77,8 +79,10 @@ func go(dt: float):
 			if h.spring < dt * 1.5: done["SPRING"] = done.get("SPRING", 0) + 1
 		Hero.CROWN: if absf(h.pull) > 0.0 and h.held > 2.6: k = "A" if h.pull > 0.0 else "D"; hint_side = -h.pull
 		Hero.RULE:
-			if h.going > 9.0 and done.get("STEER", 0) < 1: k = "W"
-			elif h.going > 26.0 and done.get("POUND", 0) < 1: k = "SPACE"
+			if h.going > 24.0 and done.get("STEER", 0) < 1: k = "W"
+			elif h.going > 34.0 and done.get("WHEEL", 0) < 1: k = "WHEEL"
+			elif h.going > 44.0 and done.get("POUND", 0) < 1: k = "SPACE"
+			if h.game.eye.by_hand or h.going > 50.0: done["WHEEL"] = 1
 			if h.game.giant.speed > 6.0: done["STEER"] = 1
 			if not h.game.giant.pound.is_empty(): done["POUND"] = 1
 		Hero.WAKE: if since > 2.4 and h.going == 0.0: k = "W"
@@ -108,6 +112,8 @@ func go(dt: float):
 			if h.mount.b.act == "rear": done["STAMP"] = 1
 			if not h.blow.is_empty() and h.blow.t < dt * 1.5: done["CLICK"] = done.get("CLICK", 0) + 1
 	if k != "" and k == hint or show_ <= 0.02: hint = k if k != "" else hint
+	if game.won_at > 0.0 and game.w > game.won_at + 12.5: if title == null: var im := Image.new(); im.load_png_from_buffer(Raw.bytes("res://land/title.png")); im.generate_mipmaps(); title = ImageTexture.create_from_image(im); title_t = 0.0
+	if title_t >= 0.0: title_t += dt
 	for e in stars: e[1] += dt
 	stars = stars.filter(func(e): return e[1] < STAR)
 	show_ = move_toward(show_, 1.0 if k != "" and k == hint else 0.0, dt * 6.0); page.queue_redraw()
@@ -116,7 +122,12 @@ func paint():
 	var s := page.size; var u := s.y / 860.0
 	if veil > 0.0: page.draw_rect(Rect2(Vector2.ZERO, s), Color(PAPER, smoothstep(0.0, 1.0, veil)))
 	rush(s); for e in stars: flash(e, u)
+	if title_t > 0.0 and title_t < 9.5: var a := smoothstep(0.0, 1.6, title_t) * smoothstep(9.5, 7.6, title_t); var tw := s.y * 1.12; var r := Rect2(Vector2(s.x - tw, s.y * 0.085 - 8.0 * (1.0 - a)) * Vector2(0.5, 1.0), Vector2(tw, tw * 0.28)); page.draw_texture_rect(title, r, false, Color(1, 1, 1, a))
+	if title_t > 96.0 and title_t < 106.0: line_(s, u, "10분 초안은 여기까지입니다.  산은 계속 타고 다닐 수 있습니다.", smoothstep(96.0, 97.5, title_t) * smoothstep(106.0, 104.0, title_t))
 	if show_ > 0.01 and hint != "" and not open: key(Vector2(s.x * (0.5 + 0.13 * signf(hint_side)), s.y * (0.80 if hint_side == 0.0 else 0.62)), hint, u, show_)
+
+func line_(s: Vector2, u: float, text: String, a: float):
+	var fs := int(25 * u); var z := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs); var p := Vector2((s.x - z.x) * 0.5, s.y * 0.915); page.draw_string_outline(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, int(8 * u), Color(INK, a)); page.draw_string(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(PAPER, a))
 
 func rush(s: Vector2):
 	# strokes of the pen that fly past when it goes fast; they change twelve times a second, like drawn ones
@@ -140,16 +151,17 @@ func flash(e: Array, u: float):
 		var a: float = e[2] * 1.7 + TAU * i / 5.0 + 0.3 * sin(i * 3.7 + e[2]); var d := Vector2(cos(a), sin(a) * 0.86); var p := c + d * r * (1.25 + 0.35 * k); var q := c + d * r * (1.75 + 0.75 * sqrt(k)); var w := Vector2(-d.y, d.x) * 2.6 * u * near * (1.0 - k)
 		page.draw_colored_polygon(PackedVector2Array([p + w, q, p - w]), Color(1.0, 0.985, 0.92, 1.0 - k))
 
-func mouse(c: Vector2, u: float, a: float):
+func mouse(c: Vector2, u: float, a: float, wheel := false):
 	# the mouse, its left button red
 	var press := maxf(0.0, sin(t * 7.0)); var w := 50.0 * u; var h := 72.0 * u; var r := Rect2(c - Vector2(w, h) * 0.5, Vector2(w, h)); var body := StyleBoxFlat.new(); body.bg_color = Color(PAPER, a); body.border_color = Color(INK, a); body.set_border_width_all(int(3 * u)); body.set_corner_radius_all(int(24 * u)); page.draw_style_box(body, r)
+	if wheel: var z := StyleBoxFlat.new(); z.bg_color = Color(0.80, 0.28, 0.22, a); z.border_color = Color(INK, a); z.set_border_width_all(int(3 * u)); z.set_corner_radius_all(int(7 * u)); page.draw_line(r.position + Vector2(0, h * 0.44), r.position + Vector2(w, h * 0.44), Color(INK, a), 3.0 * u); page.draw_style_box(z, Rect2(c + Vector2(-7, -27 + 5.0 * sin(t * 5.0)) * u, Vector2(14, 26) * u)); return
 	var b := StyleBoxFlat.new(); b.bg_color = Color(Color(0.80, 0.28, 0.22).lerp(PAPER, 0.55 * (1.0 - press)), a); b.border_color = Color(INK, a); b.set_border_width_all(int(3 * u)); b.corner_radius_top_left = int(24 * u); page.draw_style_box(b, Rect2(r.position, Vector2(w * 0.5 + 1.5 * u, h * 0.44)))
 	page.draw_line(r.position + Vector2(0, h * 0.44), r.position + Vector2(w, h * 0.44), Color(INK, a), 3.0 * u)
 
 func key(c: Vector2, k: String, u: float, a: float):
 	# a key as if drawn with the pen
-	if k == "CLICK" and not pad: mouse(c, u, a); return
-	var n := k; if pad: n = {"SPACE": "A", "SHIFT": "RT", "W": "L", "A": "L", "D": "L", "E": "B", "CLICK": "X"}.get(k, k)
+	if k in ["CLICK", "WHEEL"] and not pad: mouse(c, u, a, k == "WHEEL"); return
+	var n := k; if pad: n = {"SPACE": "A", "SHIFT": "RT", "W": "L", "A": "L", "D": "L", "E": "B", "CLICK": "X", "WHEEL": "+"}.get(k, k)
 	var w := (62.0 if n.length() == 1 else (190.0 if n == "SPACE" else 124.0)) * u; var h := 62.0 * u; var press := maxf(0.0, sin(t * 5.2)) * 5.0 * u; var r := Rect2(c - Vector2(w, h) * 0.5 + Vector2(0, press), Vector2(w, h))
 	page.draw_style_box(cap(Color(INK, a * 0.85), u, 0), Rect2(c - Vector2(w, h) * 0.5 + Vector2(0, 7.0 * u), Vector2(w, h))); page.draw_style_box(cap(Color(PAPER, a), u, 3), r)
 	var fs := int((30 if n.length() == 1 else 22) * u); var sz := font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, fs); page.draw_string(font, r.get_center() + Vector2(-sz.x * 0.5, sz.y * 0.30), n, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(INK, a))

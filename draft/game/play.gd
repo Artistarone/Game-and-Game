@@ -31,6 +31,7 @@ var giant: Giant
 var down: Array[Wild] = []                       # the animals of the valley, while he is on the mountain
 var day := Day.new()
 var clouds: Clouds
+var night: Night
 var later: Array = []                            # what is to happen after a while: when, what
 var freeze := 0.0                                # the moment stands still when a blow lands
 
@@ -44,7 +45,7 @@ func _ready():
 	puffs = Puffs.new(); add_child(puffs); birds = Birds.new(); add_child(birds); ear = Ear.new(); add_child(ear); hud = Hud.new(); hud.game = self; add_child(hud)
 	var z := float(OS.get_environment("START")) if OS.has_environment("START") else start; var y0 := atan2(World.way(z + 46.0) + 6.0 - World.way(z), 46.0); hero = Hero.new(self, Vector3(World.way(z), 0, z), y0); add_child(hero.man); eye.yaw = y0
 	herd("stag", 0, Vector3(World.way(-554.0) + 6.0, 0, -554.0), 1, 6); herd("stag", 1, Vector3(World.way(-385.0) - 14.0, 0, -385.0), 1, 5); giants(2, z + 1.0 if OS.has_environment("ON") else -118.0)
-	logs_(); pack = Pack.new(self, 3); world.broke = broken; clouds = Clouds.new(); world.add_child(clouds)
+	logs_(); pack = Pack.new(self, 3); world.broke = broken; clouds = Clouds.new(); world.add_child(clouds); night = Night.new(giant); world.add_child(night); flock()
 	if OS.has_environment("ON"):
 		var m: Wild = herds[2][0]; m.b.yaw = y0; m.put(0.0); m.mode = Wild.HELD; m.tame = true; hero.mount = m; hero.yaw = y0; hero.cz = m.b.seat.z; hero.ca = 0.0; hero.weights = {"top_sit": 1.0}; hero.firsts = {"top": true, "climb": true}; hero.to(Hero.TOP); hero.jolt = false; hud.veil = 0.0
 		if OS.get_environment("PACK") == "over": pack.state = Pack.OVER
@@ -75,6 +76,23 @@ func giants(n: int, z: float):
 		var b := Beast.new("res://models/mammoth.glb", sizes[i]); world.add_child(b); var q := Vector3(World.way(z) + places[i].x, 0, z + places[i].y); q.y = World.high(q.x, q.z)
 		var x := Wild.new(b, "mammoth", n, q, n * 20 + i); x.home = Vector3(q.x, 0, z); x.slot = places[i]; b.yaw = 0.15 * sin(i * 2.1); x.put(0.0); list.append(x); all.append(x)
 	herds.append(list); middle.append(Vector3(World.way(z), 0, z))
+
+func flock():
+	# deer that live on the mountain; they know the way to its head
+	World.aloft = true; var valley := Things.grid; Things.grid = giant.grid
+	for f in [[Vector3(60, 0, -22), 0], [Vector3(-60, 0, -30), 1]]:
+		var list: Array[Wild] = []; var n := herds.size()
+		for i in 5:
+			var b := Beast.new("res://models/%s.glb" % ("stag" if i < 1 else "doe"), 1.06 if i < 1 else 0.90 + 0.08 * fposmod(i * 0.618, 1.0)); giant.add_child(b); var q: Vector3 = f[0] + Vector3(cos(i * 2.4 + n) * 3.0, 0, sin(i * 2.4 + n) * (4.0 + 1.6 * i)); q.y = World.high(q.x, q.z)
+			var x := Wild.new(b, "stag" if i < 1 else "doe", n, q, n * 20 + i); x.slot = [Vector2.ZERO, Vector2(-3.0, -2.4), Vector2(3.2, -3.5), Vector2(-3.6, -6.0), Vector2(2.6, -8.5)][i]; list.append(x); high_up.append(x); b.visible = false
+		herds.append(list); middle.append(f[0])
+	World.aloft = false; Things.grid = valley
+
+func below(dt: float):
+	# those who have run with him keep near the feet of the mountain while he is up there
+	World.aloft = false; var up_ := Things.grid; Things.grid = giant.grid; var more: Array = Things.more; Things.more = giant.circles(); var was := hero.p; var state_ := hero.state; hero.p = giant.at - giant.ahead() * 30.0; hero.p.y = World.ground_(hero.p.x, hero.p.z); hero.state = Hero.TOP
+	for x in down: if x.tame and x.b.visible and x.mode == Wild.FOLLOW: x.think(dt, self)
+	hero.p = was; hero.state = state_; Things.more = more; Things.grid = up_; World.aloft = true
 
 func logs_():
 	# trunks that lie across the valley
@@ -131,7 +149,9 @@ func step(real: float):
 	later = later.filter(func(e): return w < e[0])
 	giant.go(dt, self); hero.go(dt, eye.yaw); if not World.aloft: pack.go(dt)
 	world.go(dt); if World.aloft: world.below(giant.M)
-	day.go(dt, self); if clouds: clouds.go(dt, self)
+	day.go(dt, self); clouds.go(dt, self); night.go(dt, self); if World.aloft and frames % 3 == 0: below(dt * 3.0)
+	if logs and OS.has_environment("CLIMBS") and hero.state == Hero.CLIMB and fmod(T, 0.5) < real: var o_ := giant.M.affine_inverse() * cam.global_position; var c_ := giant.on_axis(hero.leg, hero.lu, true); var hp_ := giant.M.affine_inverse() * hero.p; print("%.2f lu %.1f la %.2f  he %s  camera %s  from axis: he %.1f camera %.1f  out %.1f  dist %.1f  leg %s" % [T, hero.lu, hero.la, hp_.round(), o_.round(), Vector2(hp_.x - c_.x, hp_.z - c_.z).length(), Vector2(o_.x - c_.x, o_.z - c_.z).length(), eye.out_, eye.dist, hero.leg.kind])
+	if logs and OS.has_environment("HOURS") and fmod(T, 2.0) < real: print("%.2f    hour %.2f light %.2f mist %.2f closed %.2f camera at %.0f lu %.0f" % [T, day.hour, world.sun.light_energy, day.mist, clouds.closed, in_valley(cam.global_position).y, hero.lu])
 	birds.go(dt); Things.more = giant.circles() if giant.state >= Giant.RISE and not World.aloft else []
 	for i in all.size():
 		var x := all[i]
@@ -285,7 +305,7 @@ func swap():
 	var g := Things.grid; Things.grid = giant.grid; giant.grid = g; var s := world.stand; world.stand = giant.stand; giant.stand = s; Things.more = []; world.clear_view(Vector3.ZERO, Vector3.ZERO)
 	var up := not World.aloft; if up: down = all; all = high_up
 	else: high_up = all; all = down; down = []
-	for x in high_up: x.b.visible = up
+	for x in (all if up else high_up): x.b.visible = up
 
 func pebbles(on: Transform3D, n: int): world.bits.burst("stone", on.origin, n, 0.20, -on.basis.z * 2.4, 2.2)
 
@@ -306,8 +326,13 @@ func awake(m: Giant):
 func rises(m: Giant):
 	# it gets up; whoever is on it goes along or falls off
 	if logs: print("%.2f  it gets up" % T)
-	World.S_on = false; ear.play("quake", m.at + Vector3.UP * 20.0, 0.9, 1.4, 6.0); later.append([w + 6.0, func(): ear.play("quake", m.at + Vector3.UP * 40.0, 0.8, 1.4, 6.0)]); later.append([w + 3.0, func(): ear.play("grind", m.face(), 0.8, 1.2, 6.0)]); later.append([w + 9.0, func(): ear.play("grind", m.at + Vector3.UP * 60.0, 0.7, 1.2, 6.0)])
-	eye.show(m.at + Vector3(0, 110, -150), 15.0); for i in 3: if middle[i].distance_to(hero.p) < 260.0: alarm(i)
+	var q := m.M.affine_inverse() * hero.p; var on_it := false; World.aloft = true; on_it = World.high(q.x, q.z) > -20.0 and hero.p.y > World.ground_(hero.p.x, hero.p.z) + 9.0; World.aloft = false; World.S_on = false
+	if on_it:                                                                       # he is on its back already
+		if hero.mount: var b := hero.mount; b.mode = Wild.FOLLOW if b.tame else Wild.GRAZE; b.b.buck = 0.0; hero.p = hero.hips - Vector3.UP * 0.8; hero.mount = null; hero.rage = 0.0; hero.blow = {}
+		hero.leg = {}; hero.vel = Vector3.UP * 2.0; board(); hero.to(Hero.AIR)
+	ear.play("quake", m.at + Vector3.UP * 20.0, 0.9, 1.4, 6.0); later.append([w + 6.0, func(): ear.play("quake", m.at + Vector3.UP * 40.0, 0.8, 1.4, 6.0)]); later.append([w + 3.0, func(): ear.play("grind", m.face(), 0.8, 1.2, 6.0)]); later.append([w + 9.0, func(): ear.play("grind", m.at + Vector3.UP * 60.0, 0.7, 1.2, 6.0)])
+	if not on_it: eye.show(m.at + Vector3(0, 110, -150), 15.0)
+	for i in 3: if middle[i].distance_to(hero.p) < 260.0: alarm(i)
 	for k in 6: birds.up(m.at + Vector3(randf_range(-110, 110), 0, randf_range(-160, -60)), 9, 20.0, m.at)
 	for k in 14: later.append([w + k * 1.1, func(): var a := randf() * TAU; puffs.burst(m.at + Vector3(sin(a) * 118.0, 0, cos(a) * 150.0), 34.0, 6, 5.0, 14.0)])
 

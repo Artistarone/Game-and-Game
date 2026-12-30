@@ -151,8 +151,8 @@ func line(l: Dictionary, u: float) -> Array:
 func spot(l: Dictionary, u: float, a: float) -> Vector3:
 	# a place on the rock, in its own space
 	var m := a if l.s > 0.0 else -a; var d := Vector3(sin(a), 0, cos(a)); var k: String = l.kind; var p := Vector3.ZERO
-	if u > 13.0: var q := line(l, u); p = q[0] + q[1] * d * far(k, q[2], u, m)
-	if u < 24.0: var y := u - ANKLE; p = (l.foot.transform * (d * sole(k, y, m) + Vector3(0, y, 0))).lerp(p, smoothstep(13.0, 24.0, u))
+	var y := u - ANKLE; var rf := sole(k, y, m) if y < 22.5 else 0.0; if u < 23.0 + ANKLE: p = l.foot.transform * (d * rf + Vector3(0, y, 0))
+	if u > 12.0: var q := line(l, u); var rs := far(k, q[2], u, m); p = p.lerp(q[0] + q[1] * d * rs, smoothstep(-1.6, 1.6, rs - rf) * smoothstep(12.0, 16.0, u)) if rf > 0.0 else q[0] + q[1] * d * rs
 	return p
 
 func on(l: Dictionary, u: float, a: float) -> Transform3D:
@@ -167,6 +167,12 @@ func on_axis(l: Dictionary, u: float, own: bool) -> Vector3:
 func round_at(l: Dictionary, p: Vector3, u: float) -> float:
 	# round which side of a leg a place lies; p in its own space
 	var q: Vector3 = l.foot.transform.affine_inverse() * p if u < 18.0 else (line(l, u)[1] as Basis).inverse() * (p - line(l, u)[0]); return atan2(q.x, q.z)
+
+func outside(l: Dictionary, p: Vector3, guess: float, room: float, own: bool) -> float:
+	# how far a place would have to go outwards so that it is not in the rock of a leg
+	var o := p if own else M.affine_inverse() * p; var u := guess; var y := Vector3.UP; var c := o
+	for k in 4: var q := line(l, u); y = (q[1] as Basis).y if u > 16.0 else (l.foot.transform.basis as Basis).y; c = on_axis(l, u, true); u = clampf(u + (o - c).dot(y), 0.5, 149.0)
+	c = on_axis(l, u, true); var d := o - c; d -= y * d.dot(y); return maxf(0.0, (spot(l, u, round_at(l, o, u)) - c).length() + room - d.length())
 
 func leg_near(p: Vector3, dir: Vector3, reach: float) -> Dictionary:
 	# the leg that a leap from p (in the valley) would reach, if there is one

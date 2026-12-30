@@ -53,8 +53,8 @@ func go(dt: float, hero: Hero, world: World):
 		Hero.RULE:
 			if hero.a < dt * 0.5: by_hand = hero.firsts.has("ruled"); alone = not by_hand; tour = 0.0; yaw0 = yaw; hero.firsts["ruled"] = true
 			tour += dt; if tour > 3.0 and (quiet < 0.3 or hero.want.move.length() > 0.3): alone = false
-			if not by_hand: afar = lerpf(8.0, 400.0, pow(smoothstep(2.5, 22.0, tour), 1.5))
-			if alone: yaw = wrapf(yaw0 + wrapf(PI - yaw0, -PI, PI) * smoothstep(0.0, 4.0, tour) + TAU * smoothstep(3.0, 36.0, tour), -PI, PI); tip = lerpf(tip, 0.13, 1.0 - exp(-dt * 0.8)); if tour > 36.0: alone = false
+			if not by_hand: afar = lerpf(lerpf(8.0, 390.0, pow(smoothstep(2.0, 15.0, tour), 1.5)), 34.0, smoothstep(20.0, 29.5, tour))
+			if alone: yaw = wrapf(yaw0 + wrapf(PI - yaw0, -PI, PI) * smoothstep(0.0, 4.0, tour) + TAU * smoothstep(2.0, 27.0, tour), -PI, PI); tip = lerpf(tip, 0.10, 1.0 - exp(-dt * 0.8)); if tour > 27.0: alone = false
 			want = afar; up = 1.7; wide = 58.0; s = 0.0
 	if on and hero.mount.air: want *= 1.10
 	if on and hero.mount.b.act == "call": want *= 0.86; up *= 0.80
@@ -62,7 +62,7 @@ func go(dt: float, hero: Hero, world: World):
 	elif hero.state == Hero.GRAB and hero.a < 0.05: swing_to = 1.0 if world.sun.transform.basis.z.dot(Vector3(-cos(yaw), 0, sin(yaw))) > 0.0 else -1.0          # to the side the light comes from
 	var aim := swing_to * (1.05 if not hero.firsts.has("grab") else 0.6) if hero.state == Hero.GRAB else 0.0; var k_ := 26.0 if hero.state == Hero.GRAB else 7.0
 	swinging += ((aim - swing) * k_ - swinging * 2.0 * sqrt(k_)) * dt; swing += swinging * dt
-	var p := hero.p + Vector3.UP * up; if hero.state == Hero.RULE: p = p.lerp(Vector3(0, 30, -36), smoothstep(30.0, 240.0, dist))
+	var p := hero.p + Vector3.UP * up; if hero.state == Hero.RULE: title_ = move_toward(title_, 1.0 if alone and tour > 7.0 and tour < 21.0 else 0.0, dt / 5.0); p = p.lerp(Vector3(0, 30 + 58.0 * smoothstep(0.0, 1.0, title_), -36), smoothstep(30.0, 240.0, dist))
 	if first: at = p; first = false; dist = want
 	var stiff := Vector3(14.0, 7.0, 14.0); if hero.state == Hero.GRAB: stiff = Vector3(9.0, 6.0, 9.0)
 	at.x = lerpf(at.x, p.x, 1.0 - exp(-dt * stiff.x)); at.z = lerpf(at.z, p.z, 1.0 - exp(-dt * stiff.z)); at.y = lerpf(at.y, p.y, 1.0 - exp(-dt * stiff.y))
@@ -75,8 +75,11 @@ func go(dt: float, hero: Hero, world: World):
 	if show_t > 0.0 and quiet > 0.8:
 		var d := show_at - at; var k := 1.0 - exp(-dt * 1.5 * minf((quiet - 0.8) * 1.5, 1.0)); yaw = wrapf(yaw + wrapf(atan2(d.x, d.z) - yaw, -PI, PI) * k, -PI, PI); tip = lerpf(tip, clampf(-atan2(d.y, Vector2(d.x, d.z).length()) + 0.10, -0.62, 0.3), k)
 	var yw := yaw + swing; var f := Vector3(sin(yw) * cos(tip), -sin(tip), cos(yw) * cos(tip)); var r := Vector3(-cos(yw), 0, sin(yw)); var eye := at - f * dist + r * side
-	if hero.state in [Hero.CLIMB, Hero.GRASP] and not hero.leg.is_empty():               # never inside the leg
-		var ax: Vector3 = hero.game.giant.on_axis(hero.leg, hero.lu, World.aloft); var e := eye - ax; e.y = 0.0; var far: float = (hero.p - ax).length() + 1.6; if e.length() < far: e = e.normalized() * far; eye.x = ax.x + e.x; eye.z = ax.z + e.z
+	if hero.state in [Hero.CLIMB, Hero.GRASP] and not hero.leg.is_empty():               # never inside the leg, and nothing of it between
+		var g_: Giant = hero.game.giant; var ax: Vector3 = g_.on_axis(hero.leg, hero.lu, World.aloft); var o := hero.p - ax; o.y = 0.0; o = o.normalized(); var need := 0.0
+		for f_ in [0.4, 0.7, 1.0]: need = maxf(need, g_.outside(hero.leg, at.lerp(eye, f_), hero.lu, 1.5 * f_, World.aloft) / f_)
+		out_ = maxf(need, lerpf(out_, need, 1.0 - exp(-dt * 2.0))); eye += o * out_
+	else: out_ = 0.0
 	if hero.state == Hero.RULE and dist > 12.0: eye = clear_of(eye, dt)
 	var g := World.high(eye.x, eye.z) + 0.40; if eye.y < g: eye.y = g
 	var over_ := 0.0
@@ -93,6 +96,8 @@ func go(dt: float, hero: Hero, world: World):
 	world.look(cam)
 
 var lift := 0.0
+var title_ := 0.0                                # it looks higher while the title stands above the mountain
+var out_ := 0.0
 func clear_of(e: Vector3, dt: float) -> Vector3:
 	# from far: over the peaks of the one he rides, and never under the land below
 	var need := 0.0; for k in range(1, 9): var q := at.lerp(e, k / 8.0); need = maxf(need, (World.high(q.x, q.z) + 7.0 - q.y) * (1.0 if k == 8 else 8.0 / k * (0.5 + 0.5 * k / 8.0) * smoothstep(170.0, 70.0, dist)))
