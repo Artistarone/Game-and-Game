@@ -13,6 +13,7 @@
   {"name": "call", "from": 141.17, "bars": 2, "loops": {"wind": 0.11}, "fx": 0.85},
   {"name": "grasp", "from": 157.79, "bars": 2, "loops": {"wind": 0.11, "rush": 0.2}},
   {"name": "climb", "from": 163.2, "bars": 2, "loops": {"wind": 0.09, "gale": 0.12}},
+  {"name": "hop", "from": 167.9, "bars": 2, "notes": "notes3", "loops": {"wind": 0.09, "gale": 0.15}},
   {"name": "climb2", "from": 190.1, "bars": 2, "loops": {"gale": 0.25}},
   {"name": "meadow", "from": 217.3, "bars": 2, "loops": {"gale": 0.12, "crickets": 0.45}, "fx": 0.6},
   {"name": "oak", "from": 230.1, "bars": 2, "loops": {"gale": 0.3}, "fx": 0.7},
@@ -25,8 +26,8 @@
   {"bar": 6, "bars": 4, "loop": 0, "layers": {"ride": 0.9, "gallop": 0.85, "horn": 0.95}},
   {"bar": 10, "bars": 4, "loop": 4, "layers": {"giant": 0.95, "pack": 0.8, "beat": 0.5}},
   {"bar": 16, "bars": 8, "loop": 0, "layers": {"climb": [0.05, 1.0], "beat": [0.0, 0.4]}},
-  {"bar": 24, "bars": 6, "loop": 0, "layers": {"climb": 1.0, "beat": 0.4, "high": [0.0, 1.0]}},
-  {"bar": 30, "bars": 2, "loop": 0, "layers": {"night": 1.1}},
-  {"bar": 32, "bars": 2, "loop": 6, "layers": {"crown": 0.95, "beat": 0.4}},
-  {"bar": 34, "bars": 5, "loop": 0, "round": false, "ring": 2.5, "layers": {"swell": 1.5}},
-  {"bar": 39, "bars": 16, "loop": 0, "ring": 2.6, "layers": {"dawn": 1.85}}]}
+  {"bar": 24, "bars": 8, "loop": 0, "layers": {"climb": 1.0, "beat": 0.4, "high": [0.0, 1.0]}},
+  {"bar": 32, "bars": 2, "loop": 0, "layers": {"night": 1.1}},
+  {"bar": 34, "bars": 2, "loop": 6, "layers": {"crown": 0.95, "beat": 0.4}},
+  {"bar": 36, "bars": 5, "loop": 0, "round": false, "ring": 2.5, "layers": {"swell": 1.5}},
+  {"bar": 41, "bars": 16, "loop": 0, "ring": 2.6, "layers": {"dawn": 1.85}}]}

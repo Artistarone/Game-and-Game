@@ -46,6 +46,9 @@ The game (from 2026-12-30 evening; all three stages of the draft: deer, mammoth,
     Two spaces: until he is on the mountain's back everything stands in the valley. Up there the mountain's own space is the world (World.aloft) and the valley is moved
     past below it, so that he, the deer and the trees up there stand still while it walks. World.high() answers for whichever of the two holds.
 
+    The climb: Giant.cling lays him along the rock of a leg as its meshes are now (the table legs.f32 only says where to look), Hero.leaps carries him over gaps and over
+    steps higher than Giant.LEDGE, and Eye.free_side looks ahead for the nearest direction from which nothing of the mountain hides him (Giant.sight).
+
     Environment of the game for checks: START=<z> wakes further down the valley (-190: before the mammoths), ON=mammoth begins on its back (PACK=over: no wolves any more),
     UP=back|oak|ride begins on the mountain (at the shoulders, at the tree on its head, accepted by it), HOUR=<0..7> holds the hour, EASE=<1..3> draws less grass and shorter shadows as the game does by itself on a slow machine, SLOW=<ms> tells which steps take longer, SEED, AGAIN=<z> tries the menu's new beginning, ROBOT=1|clumsy|wild|falls|deer|still plays by itself, OUT=<folder> AT=3,5.5 takes pictures, TO=<seconds> ends it, LOG=1, TRACE=<csv>, RECORD=<wav>, FPS, SCALE; FILM=<s> keeps every picture from there on (EVERY=<n>: every so many), NOTES=<file> writes down every sound that is played, BARE=1 leaves the keys out of the picture,
     SPOT=<x>,<z>,<degrees> places the mountain for UP, AFAR=<m> how far back the camera stands on it, CAM=<s>,<x>,<height>,<z>,<to x>,<to y>,<to z>,<fov>;… a camera of its own in the valley, HEAR=1 and HOURS=1 log the layers of the music and the hour.
