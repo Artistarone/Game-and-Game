@@ -1,6 +1,6 @@
 # hands.py <program> <out folder> <w> <h> : starts the program on its own screen, presses real keys, moves a real mouse, takes pictures of the screen
 import os, subprocess, sys, time
-prog, out, w, h = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]); os.makedirs(out, exist_ok=True); D = ':77'
+prog, out, w, h = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]); os.makedirs(out, exist_ok=True); D = os.environ.get('SCREEN', ':77')
 x = subprocess.Popen(['Xvfb', D, '-screen', '0', f'{w}x{h}x24', '-nolisten', 'tcp'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1.2)
 env = dict(os.environ, DISPLAY=D, VK_ICD_FILENAMES='/usr/share/vulkan/icd.d/lvp_icd.json', HOME='/home/user/film/home', LOG='1')
 for k in ('ROBOT', 'OUT', 'AT'): env.pop(k, None)

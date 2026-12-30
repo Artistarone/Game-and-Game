@@ -43,7 +43,7 @@ vec2 heap(vec2 p, float cells, float row) {
 		}
 	}
 	vec2 l = (s - centre / all) / max(size / all, 0.05);
-	return vec2(d, dot(l, normalize(vec2(-0.55, 0.85))) + 0.30 + (n2p(p * 4.0, cells * 4.0) - 0.5) * 0.45);
+	return vec2(d, dot(l, normalize(vec2(-0.55, 0.85))) + 0.36 + (n2p(p * 4.0, cells * 4.0) - 0.5) * 0.22);
 }
 
 float h3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }

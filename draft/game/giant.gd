@@ -245,10 +245,10 @@ func land(l: Dictionary, hard := 1.0):
 
 func circles() -> Array:
 	# where its feet are, for those who run about between them: x, z, how wide, how high
-	var o: Array = []
+	var o: Array = []; var all := smoothstep(0.0, 3.2, t) if state == RISE else 1.0          # when it gets up they push softly at first
 	for l in legs:
 		var s: float = l.u / (1.0 - DUTY) if l.swing else 1.0; if s < 0.72: continue
-		var p: Vector3 = l.to if l.swing else l.p; o.append(Vector4(p.x, p.z, 33.0 * size * (smoothstep(0.72, 0.98, s) if l.swing else 1.0), 99.0))
+		var p: Vector3 = l.to if l.swing else l.p; o.append(Vector4(p.x, p.z, 33.0 * size * all * (smoothstep(0.72, 0.98, s) if l.swing else 1.0), 99.0))
 	return o
 
 # ---- how it lives
