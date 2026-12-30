@@ -50,7 +50,7 @@ func go(dt: float, hero: Hero, world: World):
 		Hero.CLING: want = 8.4; up = 3.3 * hero.mount.b.size; wide = 56.0; s = 0.0
 		Hero.TOP: var k := hero.mount.b.size; want = (8.6 + v * 0.20 - 2.7 * hero.rage) * k; up = (4.75 + 0.10 * hero.rage) * k; wide = 56.0 + v * 1.0; s = 0.0
 		Hero.GRASP: want = 9.5; up = 2.0; wide = 56.0; s = 0.0
-		Hero.CLIMB: want = lerpf(9.0, 13.0, smoothstep(10.0, 90.0, hero.lu)); up = 1.7; wide = 60.0; s = 0.0
+		Hero.CLIMB: want = lerpf(9.5, 16.0, smoothstep(6.0, 60.0, hero.lu)); up = 1.7; wide = 62.0; s = 0.0
 		Hero.VAULT: want = 7.5; up = 1.6; wide = 56.0; s = 0.3
 		Hero.CROWN: want = 9.0; up = 2.2; wide = 60.0; s = 0.0
 		Hero.RULE:
@@ -80,7 +80,7 @@ func go(dt: float, hero: Hero, world: World):
 	at.x = lerpf(at.x, p.x, 1.0 - exp(-dt * stiff.x)); at.z = lerpf(at.z, p.z, 1.0 - exp(-dt * stiff.z)); at.y = lerpf(at.y, p.y, 1.0 - exp(-dt * stiff.y))
 	dist = lerpf(dist, want, 1.0 - exp(-dt * 3.0)); fov = lerpf(fov, wide, 1.0 - exp(-dt * 3.0)); side = lerpf(side, s, 1.0 - exp(-dt * 2.0))
 	if quiet > (0.7 if on else 1.4) and (v > 2.0 and hero.state in [Hero.FOOT, Hero.RIDE, Hero.BUCK, Hero.GRAB, Hero.TOP] or hero.state in [Hero.CLING, Hero.CLIMB, Hero.GRASP]):                 # comes round behind him; while he climbs, to the side where he hangs
-		var aside: float = signf(hero.ca) * 0.95 if hero.state == Hero.CLING or hero.state == Hero.GRAB and hero.mount.big else (0.62 * hero.leg.get("s", 1.0) if hero.state in [Hero.CLIMB, Hero.GRASP] else 0.0); var d := wrapf(hero.yaw - yaw - aside, -PI, PI); var k := clampf((quiet - 0.7) * 1.2, 0.0, 1.0) * (1.9 if on else 1.0)
+		var aside: float = signf(hero.ca) * 0.95 if hero.state == Hero.CLING or hero.state == Hero.GRAB and hero.mount.big else (lerpf(0.62, 0.80, smoothstep(8.0, 50.0, hero.lu)) * hero.leg.get("s", 1.0) if hero.state in [Hero.CLIMB, Hero.GRASP] else 0.0); var d := wrapf(hero.yaw - yaw - aside, -PI, PI); var k := clampf((quiet - 0.7) * 1.2, 0.0, 1.0) * (1.9 if on else 1.0)
 		if absf(d) < 2.5 or hero.state in [Hero.CLING, Hero.CLIMB, Hero.GRASP]: yaw = wrapf(yaw + d * (1.0 - exp(-dt * k)), -PI, PI)
 		tip = lerpf(tip, 0.15 + (0.27 * hero.rage + 0.05 if hero.state == Hero.TOP else (-0.02 if hero.state in [Hero.CLIMB, Hero.GRASP] else 0.0)), 1.0 - exp(-dt * k * 0.6))
 	show_t -= dt

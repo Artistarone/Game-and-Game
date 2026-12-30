@@ -30,25 +30,25 @@ float cover(vec2 c, float r) {
 	return k;
 }
 
-vec2 domes(vec2 p, float cell, float seed, float tall) {
-	// the highest heap at p, and how far the next one lies below it
-	vec2 b = floor(p / cell); float h = -1.0, second = -1.0;
+vec3 domes(vec2 p, float cell, float seed, float tall) {
+	// the highest heap at p, how far the next one lies below it, and how far it is to the edge of the heaps
+	vec2 b = floor(p / cell); float h = -1.0, second = -1.0, in_ = 0.0;
 	for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
 		vec2 c = b + vec2(float(i), float(j)); float a = h2(c + seed), e = h2(c * 1.7 + seed + 9.0), z = h2(c + seed + 31.0);
 		vec2 o = (c + 0.5 + (vec2(a, e) - 0.5) * 0.70) * cell; if (distance(p, o) > cell * 1.05) continue;          // too far for even the largest
 		float r = cell * (0.56 + 0.44 * z) * cover(o - vec2(now * 2.4, now * 0.9), a) * (1.0 + 0.05 * sin(now * 0.21 + a * 40.0));
-		float d = distance(p, o) / max(r, 0.01), y = d < 1.0 ? r * tall * sqrt(1.0 - d * d) : -1.0; if (y > h) { second = h; h = y; } else second = max(second, y);
+		float d = distance(p, o) / max(r, 0.01), y = d < 1.0 ? r * tall * sqrt(1.0 - d * d) : -1.0; in_ = max(in_, r * (1.0 - d)); if (y > h) { second = h; h = y; } else second = max(second, y);
 	}
-	return vec2(h, h - max(second, 0.0));
+	return vec3(h, h - max(second, 0.0), in_);
 }
 
 vec2 height(vec2 p0, float far) {
 	// how high the clouds stand, and how near one is to where two heaps meet
-	vec2 p = p0 + vec2(now * 2.4, now * 0.9), big = domes(p, 118.0, 3.0, 0.36); float least = cover(p0, 0.45) > 0.55 ? 0.0 : -1.0, h = max(big.x, least); if (h < 0.0) return vec2(-1.0, 0.0);
-	float seam = smoothstep(9.0, 0.0, big.y) * 0.8, on = smoothstep(0.0, 9.0, h + 6.0 * step(0.0, least));
-	h += max((n2(p / 260.0) - 0.4) * 22.0, 0.0) * smoothstep(0.0, 12.0, h + 12.0 * step(0.0, least));
-	if (far < 1700.0) { vec2 s = domes(p, 42.0, 47.0, 0.62); float k = on * smoothstep(1700.0, 800.0, far); h += max(s.x, 0.0) * 0.95 * k; seam = max(seam, smoothstep(5.0, 0.0, s.y) * k); }
-	if (far < 620.0) { vec2 s = domes(p, 15.5, 91.0, 0.62); float k = on * smoothstep(620.0, 240.0, far); h += max(s.x, 0.0) * 0.85 * k; seam = max(seam, smoothstep(2.2, 0.0, s.y) * k * 0.8); }
+	vec2 p = p0 + vec2(now * 2.4, now * 0.9); vec3 big = domes(p, 118.0, 3.0, 0.36); float cv = cover(p0, 0.45), h = max(big.x, cv > 0.55 ? 0.0 : -1.0); if (h < 0.0) return vec2(-1.0, 0.0);
+	float seam = smoothstep(9.0, 0.0, big.y) * 0.8, on = max(smoothstep(0.0, 34.0, big.z), smoothstep(0.55, 0.92, cv) * 0.9);          // where the sea ends the heaps grow small
+	h *= mix(0.45 + 0.55 * smoothstep(0.0, 22.0, big.z), 1.0, smoothstep(0.55, 0.92, cv)); h += max((n2(p / 260.0) - 0.4) * 22.0, 0.0) * on;
+	if (far < 1700.0) { vec3 s = domes(p, 42.0, 47.0, 0.62); float k = on * smoothstep(1700.0, 800.0, far); h += max(s.x, 0.0) * 0.95 * k; seam = max(seam, smoothstep(5.0, 0.0, s.y) * k); }
+	if (far < 620.0) { vec3 s = domes(p, 15.5, 91.0, 0.62); float k = on * smoothstep(620.0, 240.0, far); h += max(s.x, 0.0) * 0.85 * k; seam = max(seam, smoothstep(2.2, 0.0, s.y) * k * 0.8); }
 	return vec2(h, seam);
 }
 

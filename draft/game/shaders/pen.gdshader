@@ -19,6 +19,7 @@ uniform vec3 haze : source_color = vec3(0.925, 0.885, 0.775);
 uniform vec3 blaze : source_color = vec3(0.925, 0.885, 0.775);       // the haze where the sun stands
 uniform vec3 to_sun = vec3(0.0, 0.0, -1.0);
 uniform vec4 fog = vec4(30.0, 1150.0, 0.62, 0.86);                   // begins, ends, how it grows, how thick
+uniform vec4 lamp = vec4(0.0);        // where the knight is, and how much he is lifted out of the dark
 void vertex() { POSITION = vec4(VERTEX.xy, 1.0, 1.0); }
 float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -80,6 +81,10 @@ void fragment() {
 	if (!sky) {
 		vec3 own = max(col - 1.35, 0.0); col = min(col, 1.35); if (id < 124.0) col = pow(max(col, vec3(0.0)), vec3(ease)); float l = dot(col, vec3(0.30, 0.59, 0.11));
 		col = (id > 124.0 ? col : mix(vec3(l), col, full) * mix(dim, lit, smoothstep(0.03, 0.42, l))) + own;                // clouds know their own colours
+		if (lamp.w > 0.0 && !puff) {                              // in the dark he and what is next to him stay readable, as if he carried a small light
+			float by = smoothstep(4.6, 0.5, length(p - (VIEW_MATRIX * vec4(lamp.xyz, 1.0)).xyz)) * lamp.w * (id < 0.5 || abs(id - 66.0) < 0.4 ? 0.34 : 1.0);
+			float b = max(dot(col, vec3(0.30, 0.59, 0.11)), 0.004); col = mix(col, col * vec3(1.10, 0.98, 0.88) * (pow(b, 0.66) + 0.012) / b, by);
+		}
 		float s = max(dot(normalize(p), to_sun), 0.0); col = mix(col, mix(haze, blaze, s * s * s), pow(smoothstep(fog.x, fog.y, length(p)), fog.z) * fog.w);
 	}
 	col = mix(col, min(col * 1.55 + 0.03, vec3(1.0)), bright * 0.5 * close);
