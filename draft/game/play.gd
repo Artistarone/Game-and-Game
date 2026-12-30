@@ -107,7 +107,7 @@ func below(dt: float):
 
 func logs_():
 	# trunks that lie across the valley
-	for z in [-490.0, -432.0, -330.0, -205.0, -20.0]:
+	for z in [-456.0, -408.0, -330.0, -205.0, -20.0]:
 		var x := World.way(z) + 3.0 * sin(z); var yaw := 0.25 * sin(z * 1.7); var m := world.put(World.solid("res://land/log.glb"), Transform3D(Basis(Vector3.UP, yaw), Vector3(x, World.high(x, z) - 0.06, z))); var spots := []
 		for i in range(-2, 3): spots.append(Vector2(x + cos(yaw) * i * 0.95, z - sin(yaw) * i * 0.95)); Things.add(spots[-1].x, spots[-1].y, 0.50, 0.75)
 		for q in spots: world.stand[q] = {"n": [m], "at": spots, "size": 1.0, "kind": "log"}
