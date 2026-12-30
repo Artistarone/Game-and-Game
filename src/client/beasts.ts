@@ -3,10 +3,12 @@
 import * as THREE from 'three'
 import { clamp, lerp, mulberry, smoothstep, turn } from '../sim/rng.ts'
 import { SPECIES, type Species } from '../sim/data.ts'
-import type { Animal, Keeper, World } from '../sim/world.ts'
+import { RIDES } from '../sim/rides.ts'
+import type { Act, Animal, Keeper, World } from '../sim/world.ts'
 import { BUILD, FRAMES, buildKeeper } from './creatures.ts'
 import { birdPose, giantArt, giantRest, scorpionPose, sealPose, sharkPose, via, wormPose, zero, type Angles } from './gaits.ts'
 import { CRADLE, Orb, foxSit, hartPose, stumpPose } from './shades.ts'
+import { artPose, brakePose, buckPose, downPose, gait, leapPose, likeWild, paceFor, roundOf, type Going } from './mounts.ts'
 import { NAMES, type Bone } from './skin.ts'
 import { C, type V3 } from './geo.ts'
 import type { Light } from './houses.ts'
@@ -345,6 +347,12 @@ export interface Seat {
   roll: number
   /** How much further apart the legs go than on the great deer. */
   spread: number
+  /** Where in the round its feet are, and how much of its going is a trot and a gallop. */
+  phase: number
+  trot: number
+  run: number
+  /** How hard it is being pulled up. */
+  brake: number
 }
 /** Those that stand on two legs like a person, and those that are made of loose parts. */
 const upright = (sp: Species) => sp === 'golem' || sp === 'sprite' || sp === 'giant'
@@ -371,6 +379,10 @@ class Beast {
   private awake = 0
   /** The sun, for the one that carries it. */
   readonly orb: Orb | null = null
+  /** How fast it was a moment ago, how hard it is being held back, and which gait it goes in. */
+  private fast = 0
+  private brake = 0
+  private gait: [number, number] = [0, 0]
   /** Falling over after the last blow. */
   gone = 0
   steps = 0
@@ -397,9 +409,10 @@ class Beast {
   seat(): Seat {
     const { now, y } = this.body
     const F = FRAMES[this.sp]
-    const pitch = now.body[0]
+    const [pitch, yaw, roll] = now.body
     const [up, ahead, spread] = F.sit ?? [0.56, -0.04, 0]
-    return { x: this.x, z: this.z, y: this.y + this.scale * (F.h + y + up * Math.cos(pitch)), off: this.scale * (up * Math.sin(pitch) + ahead), dir: this.dir, pitch, roll: now.body[2], spread }
+    const side = -this.scale * up * Math.sin(roll)
+    return { x: this.x + Math.cos(this.dir) * side, z: this.z - Math.sin(this.dir) * side, y: this.y + this.lift + this.scale * (F.h + y + up * Math.cos(pitch) * Math.cos(roll)), off: this.scale * (up * Math.sin(pitch) + ahead), dir: this.dir + yaw, pitch, roll, spread, phase: this.phase, trot: this.gait[0], run: this.gait[1], brake: this.brake }
   }
   /** The space between its antlers. */
   cradle(): THREE.Vector3 {
@@ -421,8 +434,9 @@ class Beast {
     this.body.mesh.skeleton.dispose()
     this.orb?.dispose()
   }
-  /** `exact` is for one that is ridden: it has to be where its rider is. */
-  update(dt: number, a: Animal | null, y: number, hover: boolean, exact = false) {
+  /** `on` is for one that is ridden: it has to be where its rider is, and does what the two of them are doing. */
+  update(dt: number, a: Animal | null, y: number, hover: boolean, on?: Going) {
+    const exact = !!on
     this.clock += dt
     const g = this.group
     if (!a) {
@@ -476,7 +490,7 @@ class Beast {
     this.z = lerp(this.z, a.z, f)
     this.y = lerp(this.y, y, far || exact ? 1 : 1 - Math.exp(-dt * 14))
     const spin = turn(this.dir, a.dir)
-    this.dir += spin * (1 - Math.exp(-dt * 10))
+    this.dir += spin * (1 - Math.exp(-dt * (on ? 16 : 10)))
     this.scale = lerp(0.48, 1, a.age) * (0.95 + a.tint * 0.1) * (a.big ?? 1)
     const p = zero()
     const F = FRAMES[a.sp]
@@ -492,12 +506,18 @@ class Beast {
       this.phase += (dt * a.speed * Math.PI * 2) / metres
       if (Math.floor(was / Math.PI) !== Math.floor(this.phase / Math.PI)) this.steps++
     }
+    const act = on?.act
+    // What a wild one does by itself it also does for whoever sits on it.
+    const like = act && likeWild(act)
+    const as: Animal = like ? { ...a, cast: { ...(act as Extract<Act, { k: 'cast' }>), ...like } } : a
+    const R = RIDES[a.sp]
+    this.gait = paceFor(a.speed, on && R ? R.trot : SPECIES[a.sp].speed * 0.62)
     if (a.sp === 'runner') {
-      if (a.speed > 0.1) pace(this.scale * lerp(1.7, 4.2, smoothstep(1.5, 7, a.speed)))
-      up = birdPose(p, a, this.phase, this.clock)
+      if (a.speed > 0.1) pace(this.scale * lerp(1.7, 4.2, smoothstep(1.5, 7, a.speed)) * lerp(1, 1.25, this.gait[1]))
+      up = birdPose(p, as, this.phase, this.clock, act)
     } else if (a.sp === 'scorpion') {
-      if (a.speed > 0.1) pace(this.scale * 1.15)
-      up = scorpionPose(p, a, this.phase, this.clock)
+      if (a.speed > 0.1) pace(this.scale * lerp(1.15, 1.9, this.gait[0]))
+      up = scorpionPose(p, as, this.phase, this.clock, act)
     } else if (a.sp === 'worm') up = wormPose(p, a, this.clock)
     else if (a.sp === 'seal') {
       if (a.speed > 0.1) pace(this.scale * 1.9)
@@ -536,42 +556,24 @@ class Beast {
       if (a.speed > 0.1) pace(a.sp === 'giant' ? 4.1 : a.sp === 'golem' ? 3.5 : 1)
       up = stonePose(p, a, a.sp !== 'sprite', this.phase, this.clock)
     } else {
-      const top = a.sp === 'deer' ? 7 : a.sp === 'wolf' || a.sp === 'frostwolf' ? 6.6 : a.sp === 'moose' ? 8 : a.sp === 'bear' ? 6.2 : a.sp === 'mammoth' ? 9.5 : a.sp === 'hart' ? 9 : a.sp === 'fox' ? 6 : 5.6
-      const run = smoothstep(2.4, top * 0.8, a.speed)
       if (a.speed > 0.15) {
-        const was = this.phase
-        this.phase += (dt * a.speed * Math.PI * 2) / (size * lerp(0.95, 2.1, run))
-        if (Math.floor(was / Math.PI) !== Math.floor(this.phase / Math.PI)) this.steps++
-        const step = (n: 'fl' | 'fr' | 'bl' | 'br', walkOff: number, runOff: number) => {
-          const ph = this.phase + lerp(walkOff, runOff, run)
-          const amp = lerp(0.42, 0.85, run)
-          const s = Math.sin(ph)
-          p[n] = [-s * amp, 0, 0]
-          const lift = Math.max(0, Math.cos(ph))
-          p[`${n}k`] = [(n[0] === 'f' ? 1 : -0.55) * lift * lerp(0.7, 1.25, run) + (n[0] === 'b' ? lift * 0.3 : 0), 0, 0]
-        }
-        step('fl', 0, 0)
-        step('fr', Math.PI, 0.55)
-        step('bl', Math.PI * 1.5, Math.PI * 0.9)
-        step('br', Math.PI * 0.5, Math.PI * 1.08)
-        const s = Math.sin(this.phase + 0.4)
-        up = lerp(Math.abs(Math.sin(this.phase * 2)) * 0.015, Math.max(0, s) * 0.16, run) * F.h
-        p.body[0] = -s * 0.13 * run
-        p.neck[0] += lerp(Math.sin(this.phase * 2) * 0.05, 0.22 + s * 0.12, run)
-        p.head[0] += -0.18 * run
-        p.tail[0] = a.sp === 'deer' ? -1.3 * run : a.sp === 'fox' ? 0.3 * run + s * 0.12 : 0.55 * run
+        pace(roundOf(this.gait, size))
+        up = gait(p, this.phase, this.gait, a.sp) * F.h
       }
       if (a.st === 'graze' || a.st === 'eat') {
         const chew = Math.sin(this.clock * 7) * 0.05
-        p.neck[0] = a.sp === 'deer' ? 1.55 : a.sp === 'hart' ? 1.42 : a.sp === 'boar' ? 0.5 : a.sp === 'moose' ? 0.86 : a.sp === 'bear' ? 0.7 : a.sp === 'mammoth' ? 0.24 : 0.95
+        p.neck[0] = a.sp === 'deer' ? 1.55 : a.sp === 'horse' ? 1.3 : a.sp === 'hart' ? 1.42 : a.sp === 'boar' ? 0.5 : a.sp === 'moose' ? 0.86 : a.sp === 'bear' ? 0.7 : a.sp === 'mammoth' ? 0.24 : 0.95
         p.head[0] = (a.sp === 'deer' ? 0.1 : a.sp === 'boar' ? 0.35 : a.sp === 'mammoth' ? -0.35 + Math.sin(this.clock * 0.9) * 0.4 : 0.2) + chew
         p.head[1] = Math.sin(this.clock * 1.3) * 0.2
-        if (a.sp === 'deer' || a.sp === 'hart') {
+        if (a.sp === 'deer' || a.sp === 'hart' || a.sp === 'horse') {
           p.fl = [-0.28, 0, 0.1]
           p.fr = [-0.1, 0, -0.1]
         }
       }
-      if (a.cast) up += fightPose(p, a.sp, a.cast.art, a.cast.t, F, this.clock)
+      if (as.cast) up += fightPose(p, a.sp, as.cast.art, as.cast.t, F, this.clock)
+      else if (act?.k === 'cast') up += artPose(p, act, this.clock) * F.h
+      else if (act?.k === 'leap') up += leapPose(p, a.sp, act, a.dir) * F.h
+      else if (act?.k === 'cling') up += buckPose(p, act, this.clock) * F.h
       if (a.st === 'recover') {
         p.neck[0] = 0.45
         p.head[0] = 0.15 + Math.sin(this.clock * 8) * 0.06
@@ -588,7 +590,18 @@ class Beast {
         if (a.sp === 'fox') up = foxSit(p, this.clock)
       }
       if (a.sp === 'hart') up = hartPose(p, a, this.clock) ?? up
+      if (a.down) up = downPose(p, F.h, F.wide, this.clock)
     }
+    if (on) {
+      // Held back hard it sits down on its haunches. Into a bend it leans.
+      this.brake = lerp(this.brake, act?.k === 'leap' || dt <= 0 ? 0 : smoothstep(5, 15, (this.fast - a.speed) / dt) * smoothstep(0.8, 3, a.speed), 1 - Math.exp(-dt * 9))
+      if (this.brake > 0.02 && a.sp !== 'runner' && a.sp !== 'scorpion' && act?.k !== 'cast') up += brakePose(p, this.brake) * F.h
+      const bend = clamp(spin * 5, -1, 1) * smoothstep(1.5, 9, a.speed)
+      p.body[2] -= bend * (a.sp === 'mammoth' || a.sp === 'scorpion' ? 0.1 : 0.27)
+      p.neck[1] += bend * 0.4
+      p.head[1] = bend * 0.25
+    }
+    this.fast = a.speed
     const big = a.sp === 'golem' || a.sp === 'giant' || a.sp === 'worm' || a.sp === 'mammoth' || a.sp === 'hart'
     if (a.hurt > 0 && !a.cast) {
       p.body[2] += a.hurt * (big ? 0.03 : 0.12)
@@ -609,7 +622,7 @@ class Beast {
       this.awake = lerp(this.awake, a.guise ? 0 : 1, 1 - Math.exp(-dt * 7))
       this.body.by.head.scale.setScalar(Math.max(0.001, this.awake))
     } else p.body[2] += clamp(-spin * 0.25, -0.2, 0.2)
-    if (!ice) this.body.set(p, up / this.scale, 1 - Math.exp(-dt * (a.cast ? (big ? 22 : 28) : big ? 9 : 18)))
+    if (!ice) this.body.set(p, up / this.scale, 1 - Math.exp(-dt * (as.cast || act?.k === 'cast' || act?.k === 'cling' ? (big ? 22 : 28) : act?.k === 'leap' ? 20 : big && !on ? 9 : 18)))
     if (a.sp === 'worm') {
       // Down into the sand slowly, up out of it like a bolt.
       this.sunk = a.under ? Math.min(BURIED, this.sunk + dt * 8.5) : lerp(this.sunk, 0, 1 - Math.exp(-dt * 15))
@@ -709,6 +722,10 @@ class KeeperView {
   }
 }
 
+/** Which of the looks of its kind this one has. */
+export const lookOfBeast = (a: Animal) => (a.sp === 'lurker' ? a.id % 3 : a.sp === 'horse' ? Math.min(4, Math.floor(a.tint * 5)) : 0)
+/** Kinds of which there are several looks. */
+const LOOKS: Partial<Record<Species, number[]>> = { lurker: [0, 1, 2], horse: [0, 1, 2, 3, 4] }
 export class BeastView {
   readonly group = new THREE.Group()
   private readonly geos = new Map<string, THREE.BufferGeometry>()
@@ -742,7 +759,7 @@ export class BeastView {
   }
   /** The rest, one after the other, while the game is already running. */
   *more(): Generator<void> {
-    for (const sp of Object.keys(BUILD) as Species[]) for (const tack of SPECIES[sp].mount ? [false, true] : [false]) for (const v of sp === 'lurker' ? [0, 1, 2] : [0]) if (!this.geos.has(sp + (tack ? '+' : '') + (v || ''))) {
+    for (const sp of Object.keys(BUILD) as Species[]) for (const tack of RIDES[sp] ? [false, true] : [false]) for (const v of LOOKS[sp] ?? [0]) if (!this.geos.has(sp + (tack ? '+' : '') + (v || ''))) {
       this.make(sp, tack, v)
       yield
     }
@@ -754,8 +771,8 @@ export class BeastView {
     return g
   }
   private shape(a: Animal) {
-    const tack = !!a.owner && !!SPECIES[a.sp].mount
-    const v = a.sp === 'lurker' ? a.id % 3 : 0
+    const tack = !!a.owner && !!RIDES[a.sp]
+    const v = lookOfBeast(a)
     return this.geos.get(a.sp + (tack ? '+' : '') + (v || '')) ?? this.make(a.sp, tack, v)
   }
   at(id: number): Beast | undefined {
@@ -789,9 +806,9 @@ export class BeastView {
     b.dispose()
   }
   /** Moves an animal together with whoever sits on it. */
-  carry(dt: number, a: Animal, y: number): Seat {
+  carry(dt: number, a: Animal, y: number, on: Going): Seat {
     const b = this.get(a, y)
-    b.update(dt, a, y, false, true)
+    b.update(dt, a, y, false, on)
     this.ridden.add(a.id)
     return b.seat()
   }

@@ -8,6 +8,7 @@ import { castLine, pull } from './field.ts'
 import { loot, pinch } from './law.ts'
 import { fasten, loosen, mine, shut, whose } from './locks.ts'
 import { across, hang, isId, lend, paint, PART, sketch, takeDown, TITLE, type On } from './pictures.ts'
+import { call, spoil } from './riding.ts'
 import { boatOf, haulOut, leaveBoat, mend } from './sea.ts'
 import { show } from './tastes.ts'
 import { choices, choose, greet, halted, hear, mime, post, type Answer, type Mime, type Topic } from './talk.ts'
@@ -23,6 +24,8 @@ const small: Check<number> = (v): v is number => int(v) && v >= 0 && v < 5000
 const word = (max: number): Check<string> => (v): v is string => typeof v === 'string' && v.length <= max
 const one = <T>(list: readonly T[]): Check<T> => (v): v is T => list.includes(v as T)
 const many = <T>(c: Check<T>, max: number): Check<T[]> => (v): v is T[] => Array.isArray(v) && v.length <= max && v.every(c)
+/** Left out, or a number. */
+const maybe: Check<number | null> = (v): v is number | null => v === null || num(v)
 const yes: Check<boolean> = (v): v is boolean => typeof v === 'boolean'
 /** Those who play from elsewhere have long names nobody ever sees. */
 const id = word(64)
@@ -75,7 +78,14 @@ export const ORDERS = {
   }, true),
   use: order([target], (w, p, t) => w.use(p, only(t)), true),
   halt: order([], (w, p) => w.halt(p), true),
-  roll: order([num, num], (w, p, x, z) => w.roll(p, x, z), true),
+  // In the saddle it is a leap, and it begins where one was on one's own screen.
+  roll: order([num, num, maybe, maybe], (w, p, x, z, ax, az) => w.roll(p, x, z, ax === null || az === null ? undefined : [ax, az]), true),
+  call: order([], (w, p) => call(w, p)),
+  spoil: order([], (w, p) => spoil(w, p)),
+  christen: order([int, word(12)], (w, p, n, name) => {
+    const a = p.ride?.id === n ? p.ride : w.animals.find((q) => q.id === n)
+    if (a?.owner === p.id) a.name = name.trim() || undefined
+  }),
   rise: order([], (w, p) => {
     if (p.act.k === 'sleep' && p.act.t > p.act.len) w.rise(p)
   }),

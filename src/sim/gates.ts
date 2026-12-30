@@ -171,7 +171,7 @@ function cross(w: World, p: Player, from: Door) {
   p.y = w.groundY(p.x, p.z)
   p.safe = Math.max(p.safe, 1.6)
   p.talking = null
-  if (p.act.k === 'roll') p.act = { k: 'idle' }
+  if (p.act.k === 'roll' || p.act.k === 'leap') p.act = { k: 'idle' }
   if (p.ride) Object.assign(p.ride, { x: p.x, z: p.z })
   fresh.set(p, to.n)
   let i = 1

@@ -1,7 +1,7 @@
 // How the animals across the sea move: on two legs, on eight, on none.
 
 import { clamp, lerp, smoothstep } from '../sim/rng.ts'
-import type { Animal } from '../sim/world.ts'
+import type { Act, Animal } from '../sim/world.ts'
 import type { V3 } from './geo.ts'
 import { NAMES, type Bone } from './skin.ts'
 
@@ -16,7 +16,7 @@ export const zero = (): Angles => Object.fromEntries(NAMES.map((n) => [n, [0, 0,
 const { sin, cos, PI, max, min, abs } = Math
 
 /** The running bird. Gives how far the body is raised. */
-export function birdPose(p: Angles, a: Animal, phase: number, clock: number): number {
+export function birdPose(p: Angles, a: Animal, phase: number, clock: number, act?: Act): number {
   const go = clamp(a.speed / 1.6)
   const run = smoothstep(2.2, 6.5, a.speed)
   const flap = sin(clock * 21) * 0.12 * run
@@ -69,11 +69,40 @@ export function birdPose(p: Angles, a: Animal, phase: number, clock: number): nu
     p.neck[0] = -0.2 * abs(q)
     return 0.05 * abs(q)
   }
+  if (act?.k === 'leap') {
+    // On spread wings, legs drawn up, and down again with both feet first.
+    const q = clamp(act.t / act.len)
+    const open = via(q, [0, 0.5], [0.16, 1], [0.8, 1], [1, 0.4])
+    const beat = sin(clock * 17) * 0.16 * open
+    p.fl = [0, -0.25, 1.35 * open + beat]
+    p.fr = [0, 0.25, -1.35 * open - beat]
+    p.flk = [0, -0.2, 0.35 * open + beat]
+    p.frk = [0, 0.2, -0.35 * open - beat]
+    for (const [i, n] of (['bl', 'br'] as const).entries()) {
+      p[n] = [via(q, [0, 0.9], [0.3, 0.55], [0.7, 0.3], [0.92, -0.75], [1, -0.4]) - i * 0.18, 0, 0]
+      p[`${n}k`] = [via(q, [0, -0.3], [0.3, -1.5], [0.7, -1.3], [0.92, -0.1], [1, -0.3]), 0, 0]
+    }
+    p.body[0] = via(q, [0, -0.2], [0.3, 0.1], [0.8, 0.14], [1, 0.3])
+    p.neck[0] = 0.42
+    p.head[0] = -0.45
+    p.tail[0] = 0.45
+    return 0
+  }
+  if (act?.k === 'cling') {
+    const s = sin(clock * 10)
+    p.fl = [0, -0.2, 0.7 + s * 0.55]
+    p.fr = [0, 0.2, -0.7 - s * 0.55]
+    p.body[0] += s * 0.22
+    p.body[2] += -act.side * 0.22 - act.tip * 0.14
+    p.neck = [0.2 + s * 0.45, act.side * 0.6, 0]
+    p.head[2] = sin(clock * 19) * 0.3
+    return up + max(0, s) * 0.12
+  }
   return up
 }
 
 /** Eight legs in two sets that take turns, two claws, and a tail with a will of its own. */
-export function scorpionPose(p: Angles, a: Animal, phase: number, clock: number): number {
+export function scorpionPose(p: Angles, a: Animal, phase: number, clock: number, act?: Act): number {
   const go = clamp(a.speed / 1.4)
   const s = sin(phase)
   const l = cos(phase)
@@ -114,6 +143,26 @@ export function scorpionPose(p: Angles, a: Animal, phase: number, clock: number)
     p.head = [-0.2, 0.3, 0]
     up = -0.13
   } else if (a.st === 'recover') p.neck[0] = -0.3
+  if (act) {
+    // With somebody on its back it carries the sting high above them, and brings it down wherever it is wanted.
+    const strike = c?.art === 'sting' ? via(c.t, [0, 0], [0.5, 0.2], [0.7, 1], [0.86, 0.95], [1.1, 0]) : 0
+    p.neck[0] -= 0.62 * (1 - strike)
+    p.head[0] -= 0.2 * (1 - strike)
+    if (c?.art === 'sting' && act.k === 'cast') {
+      let d = act.dir - a.dir
+      while (d > PI) d -= 2 * PI
+      while (d < -PI) d += 2 * PI
+      p.neck[1] = d * via(c.t, [0, 0], [0.4, 1], [0.9, 1], [1.1, 0])
+    }
+    if (act.k === 'cling') {
+      const s = sin(clock * 12)
+      p.body = [s * 0.14, s * 0.12, -act.side * 0.2 - act.tip * 0.12]
+      p.neck = [-0.6 + s * 0.22, act.side * 0.6, 0]
+      p.fl[1] = 0.4 + s * 0.4
+      p.fr[1] = -0.4 - s * 0.4
+      up += 0.05 + abs(s) * 0.05
+    } else if (act.k === 'leap') p.body[2] -= sin(Math.atan2(act.x - act.sx, act.z - act.sz) - a.dir) * 0.2
+  }
   return up
 }
 

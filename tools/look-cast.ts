@@ -2,7 +2,8 @@
 import * as THREE from 'three'
 import { Stage } from '../src/client/stage.ts'
 import { PersonView, type Doing } from '../src/client/person.ts'
-import type { GearSlot, ItemId, Stack } from '../src/sim/data.ts'
+import type { GearSlot, ItemId, Species, Stack } from '../src/sim/data.ts'
+import { RIDES, newRein } from '../src/sim/rides.ts'
 import type { Act } from '../src/sim/world.ts'
 import { stylize, U } from '../src/client/style.ts'
 import { BeastView } from '../src/client/beasts.ts'
@@ -28,6 +29,13 @@ interface Fig {
   busy?: boolean
   chair?: boolean
   ride?: string
+  tint?: number
+  /** Metres off the ground, and one pose after the other on the way there. */
+  y?: number
+  /** Goes on turning, in radians per second. */
+  bend?: number
+  /** From full speed to a halt in the last part of a second. */
+  halt?: number
 }
 const cast: PersonView[] = []
 const zoo = (list: { sp: string; x: number; z: number; dir: number; st?: string; speed?: number; age?: number; run?: number; hurt?: number; owner?: string; art?: [string, number] }[], keeper?: { x: number; z: number; dir: number; st: string; speed: number }, dark = 0, level = 0, hour = 10) => {
@@ -62,9 +70,26 @@ const look = (o: { zoo?: Parameters<typeof zoo>[0]; keeper?: Parameters<typeof z
     const d: Doing = { x: (i - (o.figs.length - 1) / 2) * gap, y: 0, z: 0, dir: f.dir ?? 0, speed: 0, act: { k: 'idle' }, gear, dead: f.dead ?? 0, wet: 0, hurt: f.hurt ?? 0, busy: f.busy, chair: f.chair }
     for (let k = 0; k < 40; k++) v.update(0.03, d)
     const act = f.act ?? d.act
-    const mount = f.ride ? { id: 900 + i, sp: f.ride, x: d.x, z: 0, dir: d.dir, tint: 0.5, age: 1, hurt: 0, st: 'walk', speed: f.speed ?? 0, owner: 'a', hp: 1, auras: [], cds: {}, cast: null } : null
-    if (mount) for (let k = 0; k < 40; k++) beasts!.carry(0.02, mount as never, 0)
-    for (let q = 0; q < (f.run ?? 0.6); q += 0.02) v.update(0.02, { ...d, speed: f.speed ?? 0, act, seat: mount ? beasts!.carry(0.02, mount as never, 0) : null })
+    const mount = f.ride ? { id: 900 + i, sp: f.ride, x: d.x, z: 0, dir: d.dir, tint: f.tint ?? 0.5, age: 1, big: RIDES[f.ride as Species]?.size, hurt: 0, st: 'walk', speed: f.speed ?? 0, owner: 'a', hp: 1, auras: [], cds: {}, cast: null } : null
+    if (mount) {
+      // What it does comes to its moment while it moves, as in the game.
+      const long = f.run ?? 0.6
+      const timed = act as { t?: number }
+      const at = timed.t ?? 0
+      const wait = Math.max(1.2, long)
+      for (let q = -wait; q < long; q += 0.02) {
+        const left = long - q
+        const now = { ...act, ...(timed.t === undefined ? {} : { t: at - left }) } as Act
+        const doing = timed.t !== undefined && left > at ? ({ k: 'idle' } as Act) : now
+        if (f.bend) mount.dir = d.dir + f.bend * (q - long)
+        if (f.halt && left < f.halt) mount.speed = Math.max(0, (f.speed ?? 0) * (left / f.halt))
+        const on = { act: doing, rein: newRein() }
+        const seat = beasts!.carry(0.02, mount as never, doing.k === 'leap' ? (f.y ?? 0) : 0, on)
+        v.update(0.02, { ...d, dir: mount.dir, speed: mount.speed, act: doing, seat, view: o.yaw ?? 0 })
+      }
+      return
+    }
+    for (let q = 0; q < (f.run ?? 0.6); q += 0.02) v.update(0.02, { ...d, speed: f.speed ?? 0, act, seat: null })
     if (act.k !== 'idle') for (let k = 0; k < 6; k++) v.update(0.012, { ...d, speed: 0, act })
   })
   U.uTime.value = 4

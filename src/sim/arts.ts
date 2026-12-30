@@ -1,12 +1,13 @@
 // What fighters can do. Nobody studies these: the thing in the hand and the things one wears carry them.
 // All names and texts of the arts live here. A number like 1.2 is a share of a plain blow.
 
-import { range } from './rng.ts'
 import { statsOf, type GearSlot, type ItemId, type Stack } from './data.ts'
 import {
   ahead, aura, breakCast, cone, disc, elementOf, fly, foesOf, heal, hit, hostile, isPerson, landing, line, mark, maxHp, off, power, put, rush, shoot, zone,
-  type Blow, type Body, type Cast, type Element, type Slot,
+  type Body, type Cast, type Element, type Slot,
 } from './fight.ts'
+import { SADDLE, saddleArt, type SaddleArt } from './saddle.ts'
+import { at, bump, calm, fx, scatterAt, stroke, sweepSteps } from './strokes.ts'
 import { wakeStones } from './animals.ts'
 import { boatOf, burnAt, gnaw, type BoatKind } from './sea.ts'
 import { shower, slap } from './whale.ts'
@@ -28,6 +29,8 @@ export type ArtId =
   | 'rootSnare' | 'rootLine' | 'trunkSlam' | 'hornSweep' | 'sunCharge' | 'sunfall' | 'daybreak' | 'noon'
   // Ships.
   | 'whaler' | 'fullSail' | 'firepots' | 'paddle' | 'spray' | 'surge' | 'fluke'
+  // In the saddle.
+  | SaddleArt
 
 export interface Art {
   name: string
@@ -40,6 +43,11 @@ export interface Art {
   len: number
   /** Share of the usual pace that is kept while it lasts. None means one stands still. */
   move?: number
+  /** The same for the animal under a rider, which goes on by itself unless it is told otherwise. */
+  ride?: number
+  /** The animal does it and not its rider, and it does it the way its nose points. */
+  beast?: boolean
+  nose?: boolean
   /** A bar shows until this moment, and a hard knock before it breaks the art off. */
   bar?: number
   /** Can be used while stunned. */
@@ -58,29 +66,8 @@ export interface Art {
   done?: (w: World, b: Body, c: Cast) => void
 }
 
-type FxOptions = { r?: number; n?: number; el?: Element; tx?: number; tz?: number; dir?: number; x?: number; z?: number; time?: number }
-const fx = (w: World, b: Body, k: string, o: FxOptions = {}) => w.emit({ t: 'fx', k, who: b.id, x: b.x, z: b.z, dir: b.dir, ...o })
-/** A stroke that can be seen: a crescent of the given reach and half angle. `n` turns it over. */
-const stroke = (w: World, b: Body, r: number, half: number, mul: number, blow: Blow = {}, n = 0) => {
-  fx(w, b, 'slash', { r, time: half, n, ...(blow.el && { el: blow.el }) })
-  return cone(w, b, r, half, mul, blow)
-}
-const calm = (b: Body, own: string) => {
-  for (const k in b.cds) if (k !== own) b.cds[k] *= 0.6
-}
-/** Spots around whoever stands near, for things that fall from above. */
-const scatterAt = (w: World, b: Body, n: number, r: number, f: (x: number, z: number, i: number) => void) => {
-  const list = [...foesOf(w, b, b.x, b.z, 17)].filter(isPerson)
-  for (let i = 0; i < n; i++) {
-    const q = list[i % Math.max(1, list.length)]
-    const a = w.rng() * 6.283
-    const d = i < list.length ? 0.3 : range(w.rng, 1.5, r)
-    const [x, z] = q ? [q.x + Math.sin(a) * d, q.z + Math.cos(a) * d] : [b.x + Math.sin(a) * range(w.rng, 3, 9), b.z + Math.cos(a) * range(w.rng, 3, 9)]
-    f(x, z, i)
-  }
-}
-
 export const ARTS: Record<ArtId, Art> = {
+  ...SADDLE,
   // ------------------------------------------------------------------------ sword
   cutIn: {
     name: '파고들기', text: '앞으로 파고들며 벱니다. 맞히면 기세가 하나 쌓입니다. 기세는 셋까지, 쌓일수록 손과 발이 빨라집니다.', cd: 3, aim: 'way', len: 0.42, use: [0, 4.4], tone: 'steel',
@@ -611,22 +598,6 @@ export const ARTS: Record<ArtId, Art> = {
     steps: [[0, (w, b) => fx(w, b, 'gust')], [0.95, (w, b) => { if (isPerson(b)) slap(w, b) }]],
   },
 }
-const at = ([x, z]: [number, number]) => ({ x, z })
-
-/** Checks again and again while a body rushes along. */
-function sweepSteps(from: number, to: number, n: number, f: (w: World, b: Body, c: Cast) => void): [number, (w: World, b: Body, c: Cast) => void][] {
-  return Array.from({ length: n }, (_, i) => [from + ((to - from) * i) / (n - 1), f])
-}
-/** Strikes whoever is run into, once. */
-function bump(w: World, b: Body, c: Cast, r: number, mul: number, o: Blow) {
-  const [x, z] = ahead(b, 0.5)
-  for (const q of [...foesOf(w, b, x, z, r)]) {
-    if (c.seen.includes(q.id)) continue
-    c.seen.push(q.id)
-    hit(w, b, q, power(w, b) * mul, o)
-  }
-}
-
 // ------------------------------------------------------------------------ who carries what
 
 const HAND: Partial<Record<ItemId, [ArtId, ArtId, ArtId]>> = {
@@ -652,8 +623,9 @@ export function artsOf(s: Stack | null): ArtId[] {
 }
 /** What a boat can do. Whoever has the helm uses this instead of what is in the hand. */
 const DECK: Record<BoatKind, [ArtId | null, ArtId | null, ArtId | null]> = { raft: [null, 'paddle', null], sail: ['whaler', 'fullSail', 'firepots'], whale: ['spray', 'surge', 'fluke'] }
-export function artAt(p: Pick<Player, 'gear'> & { helm?: BoatKind | null }, slot: Slot): ArtId | null {
+export function artAt(p: Pick<Player, 'gear'> & { helm?: BoatKind | null; ride?: Animal | null }, slot: Slot): ArtId | null {
   const g: Record<GearSlot, Stack | null> = p.gear
+  if (p.ride && (slot === 'q' || slot === 'w' || slot === 'e')) return saddleArt(p.ride, g.hand, slot)
   if (p.helm && (slot === 'q' || slot === 'w' || slot === 'e')) return DECK[p.helm][slot === 'q' ? 0 : slot === 'w' ? 1 : 2]
   if (slot === 'q' || slot === 'w' || slot === 'e') return artsOf(g.hand)[slot === 'q' ? 0 : slot === 'w' ? 1 : 2]
   if (slot === 'r') return g.body ? (WORN[g.body.id] ?? 'breathe') : 'breathe'

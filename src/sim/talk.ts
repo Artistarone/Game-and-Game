@@ -476,7 +476,7 @@ export function pinUp(w: World, pin: Pin) {
 export type Mime = 'dance' | 'bow' | 'wave' | 'cheer' | 'clap' | 'cower' | 'yield' | 'lie' | 'laugh'
 /** Shows something with the whole body, and those around take it as it is meant. */
 export function mime(w: World, p: Player, what: Mime | 'sit') {
-  if (p.dead || bound(p) || ['roll', 'cast', 'sleep', 'wake'].includes(p.act.k)) return
+  if (p.dead || bound(p) || ['roll', 'leap', 'cling', 'cast', 'sleep', 'wake'].includes(p.act.k)) return
   w.dismount(p)
   p.goal = null
   p.path = null

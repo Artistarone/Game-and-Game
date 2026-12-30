@@ -133,6 +133,16 @@ export const STROKES: Record<string, Move[]> = {
 /** How one stands while a fight is on. */
 export const READY: Record<string, Spec> = { sword: GUARD, torch: GUARD, axe: GUARD, twin: TWIN_GUARD, hammer: HEFT, pick: HEFT, spear: SPEAR, bow: NOCK, staff: CALM, hand: BOX }
 
+// ------------------------------------------------------------------- in the saddle
+
+/** Raised beside the head, swung down past the stirrup, and out behind. The other hand keeps the reins. */
+const REINS: Spec = { armL: [-0.72, 0, 0.16], foreL: [-0.8, 0, -0.34], handL: [0, 0, 0] }
+const SIDE_READY: Spec = { ...REINS, spine: [0.12, -0.08, 0], chest: [0.06, -0.1, 0], head: [-0.1, 0.12, 0], armR: [-0.4, 0, -0.42], foreR: [-1.05, 0, 0], handR: [0.4, 0, 0] }
+const SIDE_UP: Spec = { ...REINS, spine: [-0.04, -0.34, 0.06], chest: [-0.12, -0.4, 0], head: [0.08, 0.6, 0], armR: [-2.55, -0.35, -0.55], foreR: [-0.95, 0, 0], handR: [0.2, 0, 0] }
+const SIDE_CUT: Spec = { ...REINS, spine: [0.4, 0.02, -0.16], chest: [0.28, 0.1, -0.08], head: [-0.35, -0.08, 0.1], armR: [-1.05, -0.12, -0.42], foreR: [-0.08, 0, 0], handR: [1.28, 0, 0] }
+const SIDE_PAST: Spec = { ...REINS, spine: [0.32, 0.38, -0.08], chest: [0.2, 0.44, 0], head: [-0.25, -0.6, 0], armR: [-0.85, 0.85, 0], foreR: [-0.55, 0, 0], handR: [1.2, 0, 0] }
+const LANCE: Spec = { ...REINS, armL: [-0.95, 0, 0.12], foreL: [-0.6, 0, -0.3], spine: [0.42, -0.1, -0.05], chest: [0.18, -0.12, 0], head: [-0.44, 0.24, 0], armR: [-0.3, 0.05, -0.24], foreR: [-0.95, 0, 0], handR: [0.6, 0.1, 0], grip: 0 }
+
 const LOW: Spec = { ...LUNGE, y: -0.34, spine: [0.5, 0, 0], chest: [0.3, 0, 0], head: [-0.6, 0, 0] }
 const AIR: Spec = { ...TUCK, spine: [-0.25, 0, 0], chest: [-0.3, 0, 0], head: [0.25, 0, 0] }
 const LANDED: Spec = { ...SQUAT, y: -0.46, spine: [0.55, 0.1, 0], chest: [0.36, 0.14, 0], head: [-0.5, 0, 0], armR: [-0.95, 0.15, 0], foreR: [-0.15, 0, 0], handR: [0.9, 0, 0], armL: [0.7, 0, 0.7], foreL: [-0.5, 0, 0] }
@@ -175,6 +185,11 @@ export const MOVES: Partial<Record<ArtId, Move>> = {
   torchSwing: { wind: 0.08, keys: [[0, GUARD], [0.09, COCKED, 'o'], [0.18, ACROSS, 'i'], [0.3, PAST, 'o'], [0.46, GUARD]] },
   scatter: { wind: 0.09, keys: [[0, GUARD], [0.09, { ...CROSSED, y: -0.2 }, 'o'], [0.18, BACKHAND, 'i'], [0.3, OPENED, 'o'], [0.45, GUARD]] },
   flare: { wind: 0.1, keys: [[0, { ...GUARD, yaw: 0 }], [0.1, { ...COCKED, yaw: 0.8 }, 'o'], [0.32, { ...LUNGE, spine: [0.1, 0, 0], armR: [-1.6, -1.2, 0], foreR: [-0.1, 0, 0], handR: [1.1, 0, 0], armL: [-1.2, 1.2, 0], foreL: [-0.4, 0, 0], yaw: -5.6 }, 'l'], [0.4, { ...STAND, armR: [-2.6, -0.3, 0], foreR: [-0.2, 0, 0], handR: [1.0, 0, 0], yaw: -6.283 }, 'o'], [0.6, { ...GUARD, yaw: -6.283 }]] },
+
+  sideCut: { wind: 0.08, keys: [[0, SIDE_READY], [0.09, SIDE_UP, 'o'], [0.2, SIDE_CUT, 'i'], [0.33, SIDE_PAST, 'o'], [0.5, SIDE_READY]] },
+  rideSlam: { wind: 0.18, keys: [[0, { ...HEFT, spine: [0.1, -0.1, 0] }], [0.2, { ...TWO_UP, spine: [-0.18, -0.2, 0.1] }, 'o'], [0.31, { ...TWO_DOWN, spine: [0.56, 0.05, -0.24], chest: [0.4, 0.06, -0.1] }, 'i'], [0.48, { ...TWO_DOWN, spine: [0.5, 0.12, -0.2], chest: [0.36, 0.1, -0.1] }], [0.66, { ...HEFT, spine: [0.1, -0.1, 0] }]] },
+  couch: { wind: 0.1, keys: [[0, { ...LANCE, foreR: [-1.2, 0, 0], handR: [0.1, 0.1, 0], armR: [-0.1, 0, -0.34], spine: [0.2, -0.1, 0] }], [0.17, LANCE, 'o'], [1.72, LANCE], [1.9, { ...LANCE, foreR: [-1.2, 0, 0], handR: [0.1, 0.1, 0], armR: [-0.1, 0, -0.34], spine: [0.2, -0.1, 0] }]] },
+  turnShot: { wind: 0.12, keys: [[0, NOCK], [0.14, DRAWN, 'o'], [0.2, DRAWN], [0.25, LOOSED, 'o'], [0.34, NOCK], [0.45, DRAWN, 'o'], [0.5, DRAWN], [0.55, LOOSED, 'o'], [0.64, NOCK], [0.75, DRAWN, 'o'], [0.8, DRAWN], [0.86, LOOSED, 'o'], [1.02, NOCK]] },
 
   breathe: { wind: 0, keys: [[0, STAND], [0.35, { ...SQUAT, legR: [-0.2, 0, -0.14], shinR: [1.8, 0, 0], footR: [0.6, 0, 0], y: -0.47, spine: [0.3, 0, 0], chest: [0.18, 0, 0], head: [0.4, 0, 0], armR: [-0.7, 0, -0.1], foreR: [-1.2, 0, 0.3], armL: [-0.85, 0, 0.1], foreL: [-1.0, 0, -0.3], grip: 0 }, 'o'], [1.3, { ...SQUAT, legR: [-0.2, 0, -0.14], shinR: [1.8, 0, 0], footR: [0.6, 0, 0], y: -0.45, spine: [0.16, 0, 0], chest: [-0.02, 0, 0], head: [0.1, 0, 0], armR: [-0.7, 0, -0.16], foreR: [-1.2, 0, 0.3], armL: [-0.85, 0, 0.16], foreL: [-1.0, 0, -0.3], grip: 0 }], [2.35, { ...SQUAT, legR: [-0.2, 0, -0.14], shinR: [1.8, 0, 0], footR: [0.6, 0, 0], y: -0.47, spine: [0.3, 0, 0], chest: [0.18, 0, 0], head: [0.4, 0, 0], armR: [-0.7, 0, -0.1], foreR: [-1.2, 0, 0.3], armL: [-0.85, 0, 0.1], foreL: [-1.0, 0, -0.3], grip: 0 }], [2.6, STAND]] },
   hide: { wind: 0, keys: [[0, STAND], [0.22, { ...SQUAT, y: -0.5, spine: [0.6, 0, 0], chest: [0.4, 0, 0], head: [-0.5, 0, 0], armR: [-0.6, 0.4, 0], foreR: [-1.6, 0, 0], armL: [-0.6, -0.4, 0], foreL: [-1.6, 0, 0], grip: 0 }, 'o'], [0.5, { ...SQUAT, y: -0.42, spine: [0.5, 0, 0], head: [-0.4, 0, 0] }]] },

@@ -8,6 +8,7 @@ import type { Seat } from './beasts.ts'
 import { BONES, buildBody, faceGeometry, joints, paintFace, wearOf, type BoneName, type Mood } from './body.ts'
 import type { Helm } from './boats.ts'
 import { angling, HELD, miming, seated, toiling } from './daily.ts'
+import { via } from './gaits.ts'
 import { grip } from './figure.ts'
 import { CREST } from './gear.ts'
 import { Geo, mix, ramp, C, type V3 } from './geo.ts'
@@ -32,6 +33,8 @@ export interface Doing {
   busy?: boolean
   /** The saddle one sits in. */
   seat?: Seat | null
+  /** From where one looks on. Whoever slips on a wild back slips to the same side as the needle shows. */
+  view?: number
   /** A fight is going on. */
   ready?: boolean
   auras?: Aura[]
@@ -104,6 +107,10 @@ export class PersonView {
   private readonly was = new THREE.Vector3()
   private pace = 0
   private wound = false
+  /** On its way up into a saddle, or down from it. */
+  private hop: { t: number; x: number; y: number; z: number; dir: number; up: boolean } | null = null
+  private rides = false
+  private seen = false
   private hitWhite = 0
   private hurtWas = 0
   private frozen = 0
@@ -267,14 +274,28 @@ export class PersonView {
     this.was.set(d.x, d.y, d.z)
     if (dt > 0) this.pace = lerp(this.pace, gone > 3 ? 0 : Math.min(16, gone / dt), 1 - Math.exp(-dt * 18))
     const spin = turn(this.wasDir, d.dir)
-    const seat = d.seat
+    const seat = d.seat ?? null
+    const at = this.group.position
+    if (!!seat !== this.rides) {
+      this.rides = !!seat
+      const near = this.seen && Math.hypot(at.x - d.x, at.z - d.z) < 4.5 && Math.abs(at.y - d.y) < 5
+      this.hop = near ? { t: 0, x: at.x, y: at.y, z: at.z, dir: this.wasDir, up: !!seat } : null
+    }
+    this.seen = true
     if (seat) {
       this.wasDir = seat.dir
-      this.group.position.set(seat.x + Math.sin(seat.dir) * seat.off, seat.y - this.hip + 0.03, seat.z + Math.cos(seat.dir) * seat.off)
+      at.set(seat.x + Math.sin(seat.dir) * seat.off, seat.y - this.hip + 0.03, seat.z + Math.cos(seat.dir) * seat.off)
     } else {
       this.wasDir += spin * (1 - Math.exp(-dt * (d.act.k === 'roll' || d.act.k === 'cast' || d.act.k === 'swing' ? 30 : 13)))
-      this.group.position.set(d.x, d.y + this.now.lift, d.z)
+      at.set(d.x, d.y + this.now.lift, d.z)
     }
+    const hop = this.hop
+    if (hop && (hop.t += dt / (hop.up ? 0.36 : 0.3)) < 1) {
+      // Up and over in one leap, whether it stands or runs.
+      const q = hop.up ? 1 - (1 - hop.t) ** 1.7 : hop.t
+      at.set(lerp(hop.x, at.x, q), lerp(hop.y, at.y, hop.up ? q : hop.t ** 1.8) + Math.sin(hop.t * Math.PI) * (hop.up ? 0.5 : 0.12), lerp(hop.z, at.z, q))
+      this.wasDir = hop.dir + turn(hop.dir, this.wasDir) * q
+    } else this.hop = null
     this.high = this.now.lift
     this.group.rotation.y = this.wasDir
     this.lean = lerp(this.lean, clamp(spin * 0.6, -0.35, 0.35) * clamp(d.speed / 5), 1 - Math.exp(-dt * 8))
@@ -404,11 +425,21 @@ export class PersonView {
     this.take(p, s)
     p.k = k
   }
-  private act(p: Pose, m: Move, t: number) {
+  private act(p: Pose, m: Move, t: number, seat: Seat | null = null, dir = 0) {
     if (t < 0) this.wound = true
     const running = m.run && this.pace > 1
     const s = read(m, this.wound ? Math.max(t, m.wind) : t)
-    if (running) for (const k of ['legL', 'legR', 'shinL', 'shinR', 'footL', 'footR'] as const) delete s[k]
+    if (running || seat) for (const k of ['legL', 'legR', 'shinL', 'shinR', 'footL', 'footR'] as const) delete s[k]
+    if (seat) {
+      // The legs stay where they are, and all of the turning is done above the saddle.
+      const over = s.hips?.[1] ?? 0
+      const to = clamp(turn(seat.dir, dir), -2.2, 2.2)
+      for (const k of ['hips', 'y', 'z', 'pitch', 'yaw', 'lift'] as const) delete s[k]
+      const [x, y, z] = s.spine ?? p.a.spine
+      s.spine = [x - seat.pitch * 0.7, y + over * 0.8 + to * 0.42, z - seat.roll * 0.6]
+      const c = s.chest ?? p.a.chest
+      s.chest = [c[0], c[1] + to * 0.46, c[2] - seat.roll * 0.2]
+    }
     this.take(p, s)
     p.k = t < 0 ? 12 : 34
   }
@@ -466,7 +497,8 @@ export class PersonView {
     const rushing = d.act.k === 'cast' && MOVES[d.act.art]?.run
     const speed = rushing ? this.pace : d.speed
     const v = clamp(speed / 5.4)
-    if (d.seat) this.sit(p, d, d.seat)
+    const seat = d.seat ?? null
+    if (seat) this.sit(p, d, seat)
     else if (speed > 0.25 && d.act.k !== 'roll') {
       const wade = clamp(d.wet / 0.5)
       const stride = lerp(1.35, 2.75, v) * (1 - wade * 0.3)
@@ -530,11 +562,17 @@ export class PersonView {
       // The blow lands a little before the middle.
       const u = act.t / act.len
       const at = LANDS
-      this.act(p, list[act.n % list.length], u < at ? u / at : 1 + (u - at) / (1 - at))
+      this.act(p, list[act.n % list.length], u < at ? u / at : 1 + (u - at) / (1 - at), seat, d.dir)
       if (tool === 'staff' && act.n % 2 === 0) p.grip = 0
     } else if (act.k === 'cast') {
       const m = MOVES[act.art]
-      if (m) this.act(p, m, act.t)
+      if (m) this.act(p, m, act.t, seat, act.dir)
+      if (m && seat && act.art === 'kick') {
+        // Out of the stirrup and into whoever comes too close.
+        const q = bump(act.t, 0.06, 0.42)
+        p.a.legR = [lerp(p.a.legR[0], -1.05, q), lerp(p.a.legR[1], -0.5, q), lerp(p.a.legR[2], -1.15, q)]
+        p.a.shinR = [lerp(p.a.shinR[0], 0.1, q), 0, lerp(p.a.shinR[2], 0, q)]
+      }
     } else if (act.k === 'sit') {
       if (!d.chair) this.rest(p)
     } else if (act.k === 'toil') this.set(p, toiling(act.what, act.t, act.len, act.low), act.what === 'forge' || act.what === 'hoe' ? 26 : 15)
@@ -617,6 +655,14 @@ export class PersonView {
       this.take(p, { hips: [0, 0, Math.sin(w) * 0.05], spine: [0.3, 0, Math.sin(w) * 0.1], chest: [0.22, 0, Math.sin(w + 0.6) * 0.08], head: [0.35 + Math.sin(w * 0.9) * 0.12, Math.sin(w) * 0.3, Math.sin(w + 1) * 0.18], armL: [0.05, 0, 0.2], foreL: [-0.25, 0, 0], armR: [0.05, 0, -0.2], foreR: [-0.25, 0, 0], handR: [0.9, 0, 0], legL: [-0.45, 0, 0.14], shinL: [0.75, 0, 0], legR: [-0.05, 0, -0.16], shinR: [0.6, 0, 0], y: -0.1, grip: 0 })
       p.k = 10
     }
+    if (this.hop && d.dead <= 0) {
+      // One foot in the stirrup, the other leg swings over; and down again with both feet first.
+      const q = Math.sin(clamp(this.hop.t) * Math.PI) ** 0.7
+      this.take(p, this.hop.up
+        ? { spine: [0.42, 0, 0], chest: [0.2, 0, 0], head: [-0.3, 0, 0], armL: [-1.35, 0, 0.12], foreL: [-0.5, 0, 0], armR: [-1.1, 0, -0.3], foreR: [-0.6, 0, 0], legL: [-0.15, 0, 0.12], shinL: [0.35, 0, 0], legR: [0.25, 0, -1.25], shinR: [0.75, 0, 0] }
+        : { spine: [0.2, 0, 0], chest: [0.1, 0, 0], head: [-0.1, 0, 0], armL: [-0.5, 0, 0.75], foreL: [-0.5, 0, 0], armR: [-0.5, 0, -0.75], foreR: [-0.5, 0, 0], legL: [-0.5, 0, 0.14], shinL: [0.6, 0, 0], legR: [-0.2, 0, -0.2], shinR: [0.75, 0, 0] }, q)
+      p.k = 30
+    }
     if (d.dead > 0) {
       this.deadFor += dt
       const q = rest()
@@ -641,39 +687,75 @@ export class PersonView {
     return p
   }
 
-  /** In the saddle: knees out, back loose, one hand on the reins. */
+  /** In the saddle: knees out, back loose, one hand on the reins. Up and down with it at a trot, low over its neck at a gallop. */
   private sit(p: Pose, d: Doing, seat: Seat) {
     const a = p.a
-    const q = clamp(d.speed / 8)
+    const t = this.clock
     const tool = d.gear.hand?.id
-    a.hips = [0, 0, -seat.roll * 0.4]
-    a.spine = [0.06 + q * 0.2 - seat.pitch * 0.5, 0, 0]
-    a.chest = [0.04 + q * 0.1, 0, 0]
+    const { act } = d
+    const { run, pitch, roll, spread } = seat
+    const air = act.k === 'leap' ? clamp(act.t / act.len) : null
+    /** How far one is bent over its neck, and how far one stands up in the stirrups. */
+    let low = Math.max(run * 0.85, act.k === 'cast' && this.pace > 9 ? 0.8 : 0)
+    let up = Math.max(0, Math.sin(seat.phase)) * seat.trot * (1 - run) * 0.085 + run * (0.075 + Math.sin(seat.phase + 0.9) * 0.02)
+    if (act.k === 'leap' && air !== null) {
+      low = act.high ? via(air, [0, 0.95], [0.32, 1.1], [0.62, 0.5], [0.9, -0.35], [1, 0]) : 1.05
+      up = act.high ? via(air, [0, 0.06], [0.3, 0.16], [0.7, 0.13], [0.92, 0.01], [1, -0.03]) : 0.1
+    }
+    low -= seat.brake * 1.1
+    up -= seat.brake * 0.04
+    // The legs go with its flanks, the back stays above its feet.
+    a.hips = [pitch * 0.85 + low * 0.08, 0, roll]
+    a.spine = [0.06 + low * 0.4 - pitch * 0.72, 0, -roll * 0.62]
+    a.chest = [0.04 + low * 0.25 - pitch * 0.12, 0, -roll * 0.24]
     a.neck = [0, 0, 0]
-    a.head = [-0.06 - q * 0.2, Math.sin(this.clock * 0.37) * 0.22 * (1 - q) * Math.max(0, Math.sin(this.clock * 0.21)), 0]
+    a.head = [-0.06 - low * 0.55, Math.sin(t * 0.37) * 0.22 * (1 - clamp(low)) * Math.max(0, Math.sin(t * 0.21)), -roll * 0.1]
     for (const s of ['L', 'R'] as const) {
       const k = s === 'L' ? 1 : -1
-      a[`leg${s}`] = [-0.98 - q * 0.1 - seat.spread * 0.5, 0.3 * k, (0.74 + seat.spread) * k]
-      a[`shin${s}`] = [1.12 + q * 0.12 + seat.spread * 0.4, 0, -0.56 * k]
-      a[`foot${s}`] = [-0.24, 0, 0.1 * k]
+      a[`leg${s}`] = [-0.98 - spread * 0.5 + up * 2.2, 0.3 * k, (0.74 + spread - up * 0.9) * k]
+      a[`shin${s}`] = [1.12 + spread * 0.4 + low * 0.14 - up * 2.6, 0, -0.56 * k]
+      a[`foot${s}`] = [-0.24 - up * 0.6, 0, 0.1 * k]
     }
-    a.armL = [-0.62 - q * 0.12, 0, 0.16 + this.bulk * 0.6]
-    a.foreL = [-0.86, 0, -0.34]
+    p.y = up
+    // The hands go along with its neck.
+    const give = Math.sin(seat.phase + 0.4) * run * 0.14 + (air !== null && air < 0.75 ? 0.3 : 0) - seat.brake * 0.35
+    a.armL = [-0.62 - low * 0.3 - give, 0, 0.16 + this.bulk * 0.6]
+    a.foreL = [-0.86 + low * 0.3 + give * 0.8, 0, -0.34]
     a.handL = [0, 0, 0]
     if (tool) {
-      a.armR = [-0.08, 0, -0.34 - this.bulk * 0.6]
-      a.foreR = [-0.75, 0, 0]
-      a.handR = [tool === 'spear' ? 0.1 : 0.5, 0, tool === 'spear' ? 0.12 : 0]
+      a.armR = [-0.08 + low * 0.3, 0, -0.34 - this.bulk * 0.6 - low * 0.14]
+      a.foreR = [-0.75 + low * 0.15, 0, 0]
+      a.handR = [tool === 'spear' ? 0.1 - low * 0.3 : 0.5, 0, tool === 'spear' ? 0.12 : 0]
       if (tool === 'torch') {
         a.armR = [-0.6, 0, -0.42]
         a.foreR = [-1.1, 0, 0]
         a.handR = [0.2, 0, 0]
       }
     } else {
-      a.armR = [-0.62 - q * 0.12, 0, -0.16 - this.bulk * 0.6]
-      a.foreR = [-0.86, 0, 0.34]
+      a.armR = [-0.62 - low * 0.3 - give, 0, -0.16 - this.bulk * 0.6]
+      a.foreR = [-0.86 + low * 0.3 + give * 0.8, 0, 0.34]
     }
-    p.k = 22
+    if (act.k === 'cling') this.hang(p, act.tip, pitch, (d.view ?? seat.dir + Math.PI) - seat.dir)
+    p.k = 30
+  }
+  /** On the back of one that wants to be rid of one: one hand in its mane, the other in the air, until it takes both. */
+  private hang(p: Pose, tip: number, pitch: number, from: number) {
+    const a = p.a
+    const t = this.clock
+    const hold = smoothstep(0.42, 0.72, Math.abs(tip))
+    // To the right on the screen, whichever way the animal is turned just now.
+    const [side, front] = [Math.cos(from) * tip, -Math.sin(from) * tip]
+    a.hips = [pitch * 0.7 + front * 0.16, 0, a.hips[2] - side * 0.3]
+    a.spine = [0.2 - pitch * 0.95 + front * 0.4 + hold * 0.2, 0, a.spine[2] - side * 0.6]
+    a.chest = [0.14 - pitch * 0.4 + front * 0.2, Math.sin(t * 7) * 0.1, a.chest[2] - side * 0.35]
+    a.head = [0.1 + pitch * 0.5 - front * 0.2, 0, side * 0.45]
+    a.armL = [-0.95 - front * 0.3, 0, 0.1]
+    a.foreL = [-0.6, 0, -0.3]
+    const wave = Math.sin(t * 8.3) * 0.22
+    a.armR = [lerp(-2.35 + wave, -0.95, hold), 0, lerp(-0.75 - side * 0.35 + wave, -0.1, hold)]
+    a.foreR = [lerp(-0.55 - wave, -0.6, hold), 0, lerp(0, 0.3, hold)]
+    a.handR = [0, 0, 0]
+    p.y = Math.max(0, pitch) * 0.14 + 0.02
   }
 
   /** Both hands at the wheel, or at the oar of a raft. */

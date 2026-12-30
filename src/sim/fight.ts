@@ -7,6 +7,8 @@ import { fellAnimal, provoke } from './animals.ts'
 import { attacked, fellPerson, friends } from './folk.ts'
 import { endDuel } from './law.ts'
 import { boatOf, hurtBoats, overboard } from './sea.ts'
+import { hearts } from './rides.ts'
+import { mountPower, share, unseat } from './riding.ts'
 import { HALF } from './terrain.ts'
 import type { Animal, Player, World } from './world.ts'
 
@@ -131,7 +133,11 @@ export function tickAuras(w: World, b: Body, dt: number) {
 
 // --------------------------------------------------------------------- bodies
 
-export const girth = (b: Body): number => (isPerson(b) ? 0.35 : SPECIES[b.sp].radius * (0.5 + 0.5 * b.age))
+export const girth = (b: Body): number => (isPerson(b) ? (b.ride ? Math.max(0.35, SPECIES[b.ride.sp].radius * 0.85) : 0.35) : SPECIES[b.sp].radius * (0.5 + 0.5 * b.age))
+/** Which way a blow goes: ahead, or, in the saddle, wherever the rider has turned to. */
+export const facing = (b: Body): number => (isPerson(b) && b.ride && b.act.k === 'cast' && !ARTS[b.act.art].nose ? b.act.dir : b.dir)
+/** How much of a push it shrugs off, together with whatever carries it. */
+const massOf = (b: Body): number => SPECIES[isPerson(b) ? (b.ride?.sp ?? 'rabbit') : b.sp].mass ?? 0
 export const maxHp = (b: Body): number => (isPerson(b) ? b.max + lifeOf(b) : SPECIES[b.sp].hp * (0.4 + 0.6 * b.age) * (b.big ?? 1))
 function lifeOf(p: Player): number {
   let v = 0
@@ -145,6 +151,7 @@ export const far = (s: Stack | null) => s?.id === 'bow' || s?.id === 'staff'
 
 /** What one plain blow is worth. */
 export function power(w: World, b: Body): number {
+  if (isPerson(b) && b.ride && b.act.k === 'cast' && ARTS[b.act.art].beast) return mountPower(w, b)
   let v: number
   if (isPerson(b)) {
     const st = b.gear.hand ? statsOf(b.gear.hand) : {}
@@ -167,8 +174,8 @@ export function heal(w: World, b: Body, n: number, quiet = false) {
 /** Whether `a` means harm to `b`, so that what it swings about may strike them. */
 export function hostile(w: World, a: Body, b: Body): boolean {
   if (a === b || b.hp <= 0) return false
-  // Nothing reaches what lies beneath the sand.
-  if (!isPerson(b) && b.under) return false
+  // Nothing reaches what lies beneath the sand, and nobody strikes what is down already.
+  if (!isPerson(b) && (b.under || b.down)) return false
   if (isPerson(a) && isPerson(b)) return !b.dead && !friends(w, a, b)
   if (isPerson(a)) {
     const q = b as Animal
@@ -190,7 +197,7 @@ export function hostile(w: World, a: Body, b: Body): boolean {
 /** Everyone in reach that `by` would strike. In a likeness nobody is struck: that is decided where the world itself is. */
 export function* foesOf(w: World, by: Body, x: number, z: number, r: number): Generator<Body> {
   if (w.mirror) return
-  for (const p of w.players) if (Math.hypot(p.x - x, p.z - z) < r + 0.35 && hostile(w, by, p)) yield p
+  for (const p of w.players) if (Math.hypot(p.x - x, p.z - z) < r + girth(p) && hostile(w, by, p)) yield p
   for (const a of [...w.animals]) if (Math.hypot(a.x - x, a.z - z) < r + girth(a) && hostile(w, by, a)) yield a
 }
 
@@ -269,6 +276,8 @@ export function hit(w: World, src: Body | null, dst: Body, amount: number, o: Bl
       return 0
     }
   }
+  // Whoever is in the saddle does not take all of it.
+  if (isPerson(dst) && dst.ride && !o.dot) n = share(w, dst, src, n, o)
   n = Math.max(1, Math.round(n))
   // It is over before anyone comes to harm.
   if (fair && dst.hp - n < maxHp(dst) * 0.18) {
@@ -284,7 +293,8 @@ export function hit(w: World, src: Body | null, dst: Body, amount: number, o: Bl
     dst.heat = 6
     if (!o.dot) {
       off(dst, 'hidden')
-      w.dismount(dst)
+      // Hands that are busy holding on have nothing left for a blow.
+      if (dst.act.k === 'cling') unseat(w, dst, 1)
       dst.talking = null
       if (['craft', 'work', 'eat', 'sit', 'sleep', 'toil', 'fish', 'mime'].includes(dst.act.k)) dst.act = { k: 'idle' }
     }
@@ -313,7 +323,7 @@ export function hit(w: World, src: Body | null, dst: Body, amount: number, o: Bl
 /** What a blow does besides hurting. */
 function knock(w: World, src: Body | null, b: Body, n: number, o: Blow) {
   const steady = aura(b, 'steady')
-  const mass = isPerson(b) ? 0 : (SPECIES[b.sp].mass ?? 0)
+  const mass = massOf(b)
   const from = o.at ?? src
   const by = src?.id
   if (from && !steady) {
@@ -330,6 +340,8 @@ function knock(w: World, src: Body | null, b: Body, n: number, o: Blow) {
   if (o.slow) put(w, b, 'slow', o.slow[1] * (0.4 + 0.6 * long), o.slow[0], { by })
   if (o.stop) breakCast(w, b)
   if (steady || mass >= 1) return
+  // What would knock one off one's feet knocks one out of the saddle, unless the two know each other very well.
+  if (isPerson(b) && b.ride && (o.stun || o.air || o.pull !== undefined) && (hearts(b.ride) < 3 || o.pull !== undefined || w.rng() < 0.5)) unseat(w, b)
   if (o.root) put(w, b, 'root', o.root * long, 0, { by })
   if (o.stun) put(w, b, 'stun', o.stun * long, 0, { by })
   if (o.air) put(w, b, 'air', o.air * long, 0, { by })
@@ -399,8 +411,10 @@ export function breakCast(w: World, b: Body) {
 
 export const ahead = (b: { x: number; z: number; dir: number }, d: number): [number, number] => [b.x + Math.sin(b.dir) * d, b.z + Math.cos(b.dir) * d]
 /** Strikes everyone in front. */
-export function cone(w: World, b: Body, r: number, half: number, mul: number, o: Blow = {}, dir = b.dir): Body[] {
+export function cone(w: World, b: Body, r: number, half: number, mul: number, o: Blow = {}, dir = facing(b)): Body[] {
   const out: Body[] = []
+  // From up there one leans out over the animal.
+  if (isPerson(b) && b.ride) r += girth(b) - 0.35
   const p = power(w, b) * mul
   for (const q of foesOf(w, b, b.x, b.z, r)) {
     const d = Math.hypot(q.x - b.x, q.z - b.z)
@@ -493,7 +507,7 @@ export interface Shot {
 export function shoot(w: World, b: Body, k: ShotKind, dir: number, o: { range: number; v: number; mul: number; r?: number; blow?: Blow; pierce?: boolean; boom?: number; back?: boolean; el?: Element; from?: number }) {
   const from = o.from ?? 0.7
   const s: Shot = {
-    id: w.nextId++, k, by: b.id, x: b.x + Math.sin(dir) * from, z: b.z + Math.cos(dir) * from, y: (isPerson(b) && b.aboard !== null ? b.y : w.surfaceY(b.x, b.z)) + 1.25, dx: Math.sin(dir), dz: Math.cos(dir),
+    id: w.nextId++, k, by: b.id, x: b.x + Math.sin(dir) * from, z: b.z + Math.cos(dir) * from, y: (isPerson(b) && b.aboard !== null ? b.y : w.surfaceY(b.x, b.z)) + (isPerson(b) && b.ride ? 2 : 1.25), dx: Math.sin(dir), dz: Math.cos(dir),
     v: o.v, left: o.range - from, r: o.r ?? 0.3, dmg: power(w, b) * o.mul, blow: { el: o.el, ...o.blow }, pierce: !!o.pierce, boom: o.boom ?? 0, back: !!o.back, seen: [], el: o.el,
     of: isPerson(b) ? b.gear.hand?.make?.parts[0] : undefined,
   }
@@ -726,7 +740,8 @@ export function begin(w: World, b: Body, art: ArtId, x: number, z: number, wait 
     z = b.z + ((z - b.z) / d) * a.range
   }
   const c: Cast = { k: 'cast', art, t: -wait, len: a.len, i: 0, x, z, sx: b.x, sz: b.z, dir, n: 0, seen: [], el: isPerson(b) ? elementOf(b.gear.hand) : undefined }
-  b.dir = dir
+  // In the saddle the rider turns, and the animal only for what it does itself.
+  if (!(isPerson(b) && b.ride) || a.nose) b.dir = dir
   b.cds[art] = a.cd
   if (art !== 'hide') off(b, 'hidden')
   a.start?.(w, b, c)

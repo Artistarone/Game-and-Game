@@ -2,7 +2,9 @@
 
 import * as THREE from 'three'
 import { item, type ItemId, type PieceId, type Stack } from '../sim/data.ts'
-import type { Look, Player } from '../sim/world.ts'
+import type { Animal, Look, Player } from '../sim/world.ts'
+import { lookOfBeast } from './beasts.ts'
+import { BUILD } from './creatures.ts'
 import { Geo } from './geo.ts'
 import { crop } from './goods.ts'
 import { copy, pieceGeo } from './houses.ts'
@@ -129,6 +131,11 @@ export class Icons {
       rod: ['birch', 'fiber'], lock: ['iron', 'iron'], stew: ['meat', 'mushroom', 'pumpkin'], plate: ['iron', 'hideDeer', 'fiber'], helm: ['iron', 'hideDeer', 'fiber'], grass: ['fiber'], hat: ['fiber'], crown: ['sunhorn', 'hideDeer', 'fiber'],
     }
     return this.item({ id, make: plain[id] && { parts: plain[id]!, q: 1, by: '' } })
+  }
+  /** An animal from the side, with its saddle if it has one. */
+  beast(a: Animal, tack: boolean): string {
+    const v = lookOfBeast(a)
+    return this.take(`~${a.sp}${v}${tack}`, () => BUILD[a.sp](tack, v), [0.12, 1.0, 0], 1.04)
   }
   /** Head and shoulders of somebody, dressed as they are right now. */
   face(p: Pick<Player, 'id' | 'look' | 'gear'>): string {

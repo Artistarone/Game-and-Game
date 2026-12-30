@@ -479,7 +479,7 @@ export const LOOT: NodeKind[] = ['crate', 'frozenCrate', 'barrel', 'flotsam', 's
 export type Species =
   | 'rabbit' | 'deer' | 'boar' | 'wolf' | 'moose' | 'bear' | 'golem' | 'sprite'
   | 'runner' | 'scorpion' | 'worm' | 'mammoth' | 'frostwolf' | 'seal' | 'giant' | 'shark'
-  | 'lurker' | 'fox' | 'hart' | 'hare'
+  | 'lurker' | 'fox' | 'hart' | 'hare' | 'horse'
 export interface SpeciesDef {
   name: string
   hp: number
@@ -494,8 +494,6 @@ export interface SpeciesDef {
   home: Biome[]
   /** The island it lives on, if it is not the first one. */
   land?: LandId | 'sea'
-  /** Strong enough to carry someone, and at how many metres per second. */
-  mount?: number
   /** Takes the edge off blows, as armour does. */
   armor?: number
   /** 0 is flung about like a leaf, 1 does not budge. */
@@ -511,16 +509,16 @@ export interface SpeciesDef {
 export const SPECIES: Record<Species, SpeciesDef> = {
   rabbit: { name: '토끼', hp: 12, speed: 6.4, dmg: 0, radius: 0.25, tall: 0.5, cap: 16, floor: 5, home: ['meadow', 'birch'], likes: ['berry', 'mushroom'], drops: [{ id: 'meat', n: [1, 1] }, { id: 'hideRabbit', n: [1, 1] }] },
   deer: { name: '사슴', hp: 38, speed: 7.2, dmg: 0, radius: 0.45, tall: 1.6, cap: 9, floor: 3, home: ['oak', 'birch', 'meadow'], likes: ['berry', 'mushroom', 'coconut'], drops: [{ id: 'meat', n: [2, 3] }, { id: 'hideDeer', n: [2, 2] }, { id: 'bone', n: [1, 2] }] },
-  boar: { name: '멧돼지', hp: 110, speed: 5.6, dmg: 13, radius: 0.5, tall: 1, cap: 6, floor: 2, home: ['oak', 'pine'], mass: 0.35, drops: [{ id: 'meat', n: [3, 4] }, { id: 'hideBoar', n: [2, 2] }, { id: 'bone', n: [1, 2] }] },
+  boar: { name: '멧돼지', hp: 110, speed: 5.6, dmg: 13, radius: 0.5, tall: 1, cap: 6, floor: 2, home: ['oak', 'pine'], mass: 0.35, likes: ['mushroom', 'pumpkin', 'nut'], drops: [{ id: 'meat', n: [3, 4] }, { id: 'hideBoar', n: [2, 2] }, { id: 'bone', n: [1, 2] }] },
   wolf: { name: '늑대', hp: 72, speed: 6.6, dmg: 12, radius: 0.45, tall: 1.05, cap: 6, floor: 3, home: ['pine', 'rock'], fierce: true, likes: ['meat'], drops: [{ id: 'meat', n: [1, 2] }, { id: 'hideWolf', n: [2, 2] }, { id: 'bone', n: [1, 3] }] },
-  moose: { name: '큰뿔', hp: 230, speed: 6.4, dmg: 16, radius: 0.75, tall: 2.5, cap: 4, floor: 2, home: ['birch', 'oak', 'meadow'], mount: 8.8, mass: 0.6, likes: ['berry', 'mushroom', 'coconut'], drops: [{ id: 'meat', n: [5, 6] }, { id: 'hideMoose', n: [3, 3] }, { id: 'bone', n: [3, 4] }] },
+  moose: { name: '큰뿔', hp: 230, speed: 6.4, dmg: 16, radius: 0.75, tall: 2.5, cap: 4, floor: 2, home: ['birch', 'oak', 'meadow'], mass: 0.6, likes: ['berry', 'mushroom', 'coconut'], drops: [{ id: 'meat', n: [5, 6] }, { id: 'hideMoose', n: [3, 3] }, { id: 'bone', n: [3, 4] }] },
   bear: { name: '곰', hp: 380, speed: 6.2, dmg: 17, radius: 0.8, tall: 1.9, cap: 2, floor: 1, home: ['pine'], armor: 6, mass: 0.65, fierce: true, likes: ['meat'], drops: [{ id: 'meat', n: [6, 8] }, { id: 'hideBear', n: [3, 4] }, { id: 'bone', n: [4, 5] }] },
   golem: { name: '돌지기', hp: 1500, speed: 2.7, dmg: 20, radius: 1.35, tall: 3.6, cap: 0, floor: 0, home: [], armor: 14, mass: 1, fierce: true, boss: true, drops: [{ id: 'star', n: [3, 4] }, { id: 'crystal', n: [4, 6] }, { id: 'obsidian', n: [3, 5] }] },
   sprite: { name: '돌꼬마', hp: 44, speed: 5, dmg: 9, radius: 0.42, tall: 1, cap: 0, floor: 0, home: [], armor: 4, mass: 0.2, fierce: true, drops: [{ id: 'flint', n: [1, 2] }, { id: 'crystal', n: [0, 1] }] },
-  runner: { name: '달음새', hp: 130, speed: 9, dmg: 13, radius: 0.55, tall: 2.3, cap: 7, floor: 3, land: 'red', home: ['steppe', 'dune', 'oasis'], mount: 11, mass: 0.4, likes: ['date', 'cactus', 'berry'], drops: [{ id: 'meat', n: [3, 4] }, { id: 'feather', n: [3, 5] }] },
-  scorpion: { name: '붉은 전갈', hp: 150, speed: 5.2, dmg: 14, radius: 0.7, tall: 1.1, cap: 7, floor: 4, land: 'red', home: ['canyon', 'dune', 'steppe', 'mesa'], armor: 9, mass: 0.35, fierce: true, drops: [{ id: 'hideScorp', n: [2, 3] }, { id: 'sting', n: [1, 1] }] },
+  runner: { name: '달음새', hp: 130, speed: 9, dmg: 13, radius: 0.55, tall: 2.3, cap: 7, floor: 3, land: 'red', home: ['steppe', 'dune', 'oasis'], mass: 0.4, likes: ['date', 'cactus', 'berry'], drops: [{ id: 'meat', n: [3, 4] }, { id: 'feather', n: [3, 5] }] },
+  scorpion: { name: '붉은 전갈', hp: 150, speed: 5.2, dmg: 14, radius: 0.7, tall: 1.1, cap: 7, floor: 4, land: 'red', home: ['canyon', 'dune', 'steppe', 'mesa'], armor: 9, mass: 0.35, fierce: true, likes: ['meat'], drops: [{ id: 'hideScorp', n: [2, 3] }, { id: 'sting', n: [1, 1] }] },
   worm: { name: '모래왕', hp: 1700, speed: 5.4, dmg: 22, radius: 1.5, tall: 4, cap: 0, floor: 0, land: 'red', home: [], armor: 8, mass: 1, fierce: true, boss: true, drops: [{ id: 'wormTooth', n: [3, 4] }, { id: 'gold', n: [4, 7] }, { id: 'bone', n: [5, 8] }] },
-  mammoth: { name: '털코끼리', hp: 520, speed: 5.6, dmg: 22, radius: 1.15, tall: 3.3, cap: 5, floor: 3, land: 'snow', home: ['snow', 'taiga'], mount: 7.4, armor: 5, mass: 0.85, likes: ['snowberry', 'barley', 'pumpkin'], drops: [{ id: 'meat', n: [8, 10] }, { id: 'hideMammoth', n: [4, 5] }, { id: 'ivory', n: [2, 2] }] },
+  mammoth: { name: '털코끼리', hp: 520, speed: 5.6, dmg: 22, radius: 1.15, tall: 3.3, cap: 5, floor: 3, land: 'snow', home: ['snow', 'taiga'], armor: 5, mass: 0.85, likes: ['snowberry', 'barley', 'pumpkin'], drops: [{ id: 'meat', n: [8, 10] }, { id: 'hideMammoth', n: [4, 5] }, { id: 'ivory', n: [2, 2] }] },
   frostwolf: { name: '서리늑대', hp: 100, speed: 6.9, dmg: 15, radius: 0.48, tall: 1.15, cap: 7, floor: 4, land: 'snow', home: ['taiga', 'ice', 'snow'], fierce: true, likes: ['meat'], drops: [{ id: 'meat', n: [1, 2] }, { id: 'hideFrost', n: [2, 2] }, { id: 'bone', n: [1, 3] }] },
   seal: { name: '바다표범', hp: 70, speed: 3.4, dmg: 0, radius: 0.5, tall: 0.8, cap: 8, floor: 4, land: 'snow', home: ['beach'], drops: [{ id: 'meat', n: [2, 3] }, { id: 'hideSeal', n: [2, 2] }] },
   giant: { name: '흰거인', hp: 1900, speed: 3.6, dmg: 24, radius: 1.25, tall: 4.2, cap: 0, floor: 0, land: 'snow', home: [], armor: 12, mass: 1, fierce: true, boss: true, drops: [{ id: 'frostHeart', n: [2, 3] }, { id: 'frostIron', n: [4, 6] }, { id: 'crystal', n: [2, 4] }] },
@@ -528,6 +526,7 @@ export const SPECIES: Record<Species, SpeciesDef> = {
   lurker: { name: '등걸아비', hp: 230, speed: 4.1, dmg: 18, radius: 0.95, tall: 1.7, cap: 6, floor: 6, land: 'mist', home: ['stumps', 'dusk'], armor: 8, mass: 0.85, fierce: true, drops: [{ id: 'heartwood', n: [1, 2] }, { id: 'duskwood', n: [3, 4] }, { id: 'glowcap', n: [1, 2] }] },
   fox: { name: '불꼬리', hp: 46, speed: 8.4, dmg: 0, radius: 0.35, tall: 0.95, cap: 3, floor: 3, land: 'mist', home: ['glow', 'dusk'], likes: ['nut', 'meat'], drops: [{ id: 'hideFox', n: [1, 2] }, { id: 'meat', n: [1, 1] }] },
   hart: { name: '해뿔', hp: 2100, speed: 7.4, dmg: 24, radius: 1.05, tall: 3.6, cap: 0, floor: 0, land: 'mist', home: [], armor: 9, mass: 1, boss: true, drops: [{ id: 'sunhorn', n: [3, 4] }, { id: 'meat', n: [5, 7] }] },
+  horse: { name: '갈기말', hp: 170, speed: 9.4, dmg: 14, radius: 0.6, tall: 2.1, cap: 7, floor: 4, home: ['meadow', 'birch'], mass: 0.45, likes: ['berry', 'barley', 'pumpkin'], drops: [{ id: 'meat', n: [4, 5] }, { id: 'hideMoose', n: [2, 2] }, { id: 'bone', n: [2, 3] }] },
   hare: { name: '달토끼', hp: 14, speed: 6.8, dmg: 0, radius: 0.25, tall: 0.55, cap: 10, floor: 5, land: 'mist', home: ['glow', 'dusk', 'dawn'], likes: ['glowcap', 'nut'], drops: [{ id: 'meat', n: [1, 1] }, { id: 'hideRabbit', n: [1, 1] }] },
 }
 

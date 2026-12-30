@@ -185,7 +185,8 @@ test('a killing seen by others is not forgotten, and nobody stays dead', () => {
   assert.ok(w.tales.some((t) => t.text.includes('새벽')))
   run(12)
   assert.ok(!w.players.includes(tailor))
-  Object.assign(p, { x: 80, z: -60 })
+  // Whoever is killed in the meantime would wake on the very beach.
+  Object.assign(p, { x: 80, z: -60, hp: 9999, max: 9999 })
   w.halt(p)
   w.days += 0.5
   assert.ok(run(36 * 13, () => !!who('s-saebyeok')), 'back from the sea within a day')

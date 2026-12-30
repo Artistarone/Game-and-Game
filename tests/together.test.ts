@@ -221,7 +221,8 @@ test('a fight looks the same on both sides', async () => {
   for (const t of ['hurt', 'swing', 'animalGone']) assert.ok(h.includes(t), `heard nothing of ${t}`)
   g.run(1)
   assert.ok(far(p, v.me) < 0.3)
-  assert.equal(v.me.hp, Math.ceil(p.hp))
+  // Wounds close while the word is on its way.
+  assert.ok(Math.abs(v.me.hp - Math.ceil(p.hp)) <= 1, `${v.me.hp} and ${p.hp}`)
 })
 
 test('thrown about, killed, and back on the beach', async () => {

@@ -5,7 +5,7 @@ import { lerp, mulberry, smoothstep } from '../sim/rng.ts'
 import { horn } from './gear.ts'
 import { C, brushed, curve, mix, ramp, tufts, type Geo, type Paint, type V3 } from './geo.ts'
 import { LEGS, Skin, eye, facePair, leg, on, ridge, ruff, trunk, type Bone, type Frame } from './skin.ts'
-import { TACK, cloth, saddle, strapRing } from './tack.ts'
+import { TACK, cloth, rig, saddle, strapRing } from './tack.ts'
 
 const { cos, sin } = Math
 
@@ -17,7 +17,7 @@ export const ABROAD_FRAMES: Record<'runner' | 'scorpion' | 'mammoth' | 'seal' | 
   },
   // Neck and head are the two halves of its tail; two pairs of legs a side walk by turns.
   scorpion: {
-    h: 0.4, half: 0, wide: 0.3, knee: 0.4, foot: 0.05, neck: [0, 0.52, -0.62], head: [0, 1.12, -1.14], tail: [0, 0.44, 0.5],
+    h: 0.4, half: 0, wide: 0.3, knee: 0.4, foot: 0.05, neck: [0, 0.52, -0.62], head: [0, 1.12, -1.14], tail: [0, 0.44, 0.5], sit: [0.25, -0.06, 0.24],
     at: { fl: [0.3, 0.42, 0.5], flk: [0.72, 0.5, 0.82], fr: [-0.3, 0.42, 0.5], frk: [-0.72, 0.5, 0.82], bl: [0.3, 0.4, 0], blk: [0.3, 0.4, 0], br: [-0.3, 0.4, 0], brk: [-0.3, 0.4, 0] },
   },
   // Its neck is so short that the bone turns the whole head, and the next one swings the trunk.
@@ -117,7 +117,7 @@ function tergite(g: Geo, y: number, z: number, w: number, l: number, h: number, 
   // The hind edge, so that one sees how thick it is.
   g.grid([rows[0], rows[0].map(([x, q, r]) => [x * 0.94, q - 0.05, r + 0.02] as V3)], shell(SCO.b), { mid: [0, y, z + 1] })
 }
-export function buildScorpion(s: Skin): THREE.BufferGeometry {
+export function buildScorpion(s: Skin, tack = false): THREE.BufferGeometry {
   s.part(on('body'), (g) => {
     trunk(g, [[-0.72, 0.42, 0.14, 0.09], [-0.5, 0.4, 0.3, 0.14], [0, 0.37, 0.37, 0.16], [0.42, 0.4, 0.33, 0.15], [0.68, 0.42, 0.2, 0.1]], () => SCO.b)
     for (let i = 0; i < 6; i++) tergite(g, 0.36, -0.56 + i * 0.165, 0.42 - (i - 3) ** 2 * 0.018 - (i === 0 ? 0.05 : 0), 0.21, 0.21 + (i > 3 ? -0.01 : 0) + (i === 0 ? -0.05 : 0), i % 2 ? SCO.a : mix(SCO.a, SCO.b, 0.22))
@@ -132,8 +132,15 @@ export function buildScorpion(s: Skin): THREE.BufferGeometry {
       g.hull([[k * 0.03, 0.44, 0.78], [k * 0.13, 0.45, 0.76], [k * 0.04, 0.36, 0.78], [k * 0.12, 0.37, 0.77], [k * 0.05, 0.35, 0.95], [k * 0.09, 0.42, 0.92]], shell(SCO.b))
       horn(g, [[k * 0.08, 0.38, 0.9], [k * 0.09, 0.33, 0.98], [k * 0.04, 0.29, 1.0]], 0.026, SCO.dark, SCO.pale, 4, 5)
     }
+    if (tack) {
+      rig(g, { y: 0.36, top: 0.6, rx: 0.42, ry: 0.225, len: 0.72, seat: 0.7, wide: 1.25, z: -0.04, hang: 1.25, tone: C(0x5a3a86), size: 1.2 })
+      for (const z of [-0.36, 0.3]) strapRing(g, z, 0.37, 0.415, 0.215, 0, 0.026)
+      // Something to lean back on, right in front of the tail.
+      g.grid([[[-0.2, 0.6, -0.33], [-0.1, 0.61, -0.36], [0.1, 0.61, -0.36], [0.2, 0.6, -0.33]], [[-0.21, 0.74, -0.36], [-0.11, 0.77, -0.39], [0.11, 0.77, -0.39], [0.21, 0.74, -0.36]], [[-0.16, 0.85, -0.38], [-0.08, 0.9, -0.41], [0.08, 0.9, -0.41], [0.16, 0.85, -0.38]]] as V3[][], brushed(TACK.strap, { k: 0.28 }), { mid: [0, 0.75, -2] })
+      g.grid([[[-0.2, 0.6, -0.35], [-0.1, 0.61, -0.4], [0.1, 0.61, -0.4], [0.2, 0.6, -0.35]], [[-0.22, 0.74, -0.38], [-0.11, 0.77, -0.43], [0.11, 0.77, -0.43], [0.22, 0.74, -0.38]], [[-0.17, 0.86, -0.4], [-0.08, 0.91, -0.44], [0.08, 0.91, -0.44], [0.17, 0.86, -0.4]]] as V3[][], brushed(ramp(TACK.strap, 0.36), { k: 0.28 }), { mid: [0, 0.8, 0.4] })
+    }
     // Spikes down the back.
-    for (let i = 0; i < 5; i++) for (const k of [1, -1]) horn(g, [[k * 0.16, 0.54, -0.5 + i * 0.165], [k * 0.19, 0.62, -0.54 + i * 0.165], [k * 0.2, 0.68, -0.6 + i * 0.165]], 0.024, SCO.a, SCO.pale, 3, 5)
+    for (let i = 0; i < 5; i++) for (const k of [1, -1]) if (!tack || i === 0) horn(g, [[k * 0.16, 0.54, -0.5 + i * 0.165], [k * 0.19, 0.62, -0.54 + i * 0.165], [k * 0.2, 0.68, -0.6 + i * 0.165]], 0.024, SCO.a, SCO.pale, 3, 5)
   }, 22)
   // Two halves of the tail: bulbs that hook into each other, then the sting.
   const spine = curve([[0, 0.5, -0.62], [0, 0.62, -0.95], [0, 1.0, -1.18], [0, 1.45, -1.12], [0, 1.72, -0.78], [0, 1.72, -0.4]], 7)
@@ -186,11 +193,12 @@ export function buildMammoth(s: Skin, tack: boolean): THREE.BufferGeometry {
   s.part((_x, _y, z) => ['body', 'neck', smoothstep(0.86, 1.16, z) * 0.4], (g) => {
     trunk(g, [[-1.42, 1.95, 0.28, 0.34], [-1.26, 1.9, 0.6, 0.66], [-0.8, 1.88, 0.77, 0.82], [-0.15, 1.95, 0.79, 0.85], [0.45, 2.12, 0.82, 0.97], [0.86, 2.22, 0.7, 0.92], [1.1, 2.28, 0.48, 0.68]], (_i, k) => (k <= 1 ? b : k >= 4 ? ramp(a, 0.36) : a), { k: 0.26 })
     // The coat hangs in three layers, almost to the knees.
+    // Where the cloth lies on it only the ends of it are seen.
     for (const k of [1, -1]) for (let r = 0; r < 4; r++) tufts(g, (t) => {
-      const z = lerp(1.0, -1.32, t)
+      const z = lerp(tack && r < 2 ? -0.98 : 1.0, -1.32, t)
       const w = 0.8 - Math.max(0, Math.abs(z) - 0.9) * 0.9
       return { p: [k * w * [0.86, 0.99, 0.97, 0.86][r], [2.56, 2.15, 1.72, 1.34][r] + (z > 0.2 ? 0.14 : 0), z], out: [k, 0.2 - r * 0.1, 0], down: [k * 0.05, -0.95, -0.2] }
-    }, [11, 13, 13, 12][r], [0.5, 0.56, 0.6, 0.62][r], 0.15, r > 2 ? b : a, r > 1 ? tip : mix(a, tip, 0.7), 60 + r * 5 + k, 0.24)
+    }, tack && r < 2 ? 3 : [11, 13, 13, 12][r], [0.5, 0.56, 0.6, 0.62][r], 0.15, r > 2 ? b : a, r > 1 ? tip : mix(a, tip, 0.7), 60 + r * 5 + k, 0.24)
     // Behind, and under the throat.
     tufts(g, (t) => ({ p: [(t - 0.5) * 1.05, 2.05 - Math.abs(t - 0.5) * 0.5, -1.36 + Math.abs(t - 0.5) * 0.2], out: [(t - 0.5) * 0.6, 0.1, -1], down: [0, -0.96, -0.15] }), 9, 0.62, 0.15, a, tip, 71, 0.24)
     const top = (z: number) => (z > 0.3 ? 3.06 - (z - 0.3) * 0.12 : 2.78 + (z + 0.8) * 0.24)

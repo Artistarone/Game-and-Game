@@ -7,6 +7,7 @@ import { ARTS, artAt } from '../sim/arts.ts'
 import { begin, hostile, isPerson, maxHp, SLOTS, type Body, type Ref, type Slot } from '../sim/fight.ts'
 import { clamp, lerp, smoothstep } from '../sim/rng.ts'
 import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type NodeKind, type PieceId, type Species } from '../sim/data.ts'
+import { RIDES } from '../sim/rides.ts'
 import { CAST, grown, watery, WINDOW } from '../sim/field.ts'
 import { beyond } from '../sim/gates.ts'
 import type { Crime } from '../sim/law.ts'
@@ -85,7 +86,7 @@ const TAKES: Partial<Record<NodeKind, string>> = { bottle: '읽기', crate: '열
 /** What one steps up to in order to paint on it. */
 const PAPERS: PieceId[] = ['easel', 'frame', 'mural', 'banner']
 /** How far above the feet a name hangs over somebody in the saddle. */
-const SADDLE: Partial<Record<Species, number>> = { moose: 3.75, runner: 3.5, mammoth: 5.1 }
+const SADDLE: Partial<Record<Species, number>> = { moose: 3.75, horse: 3.45, deer: 3.2, boar: 3.0, wolf: 3.1, frostwolf: 3.1, bear: 3.2, scorpion: 2.6, runner: 3.5, mammoth: 5.1 }
 /** What the village calls what one has done. */
 const WRONGS: Record<Crime, string> = { theft: '도둑질', assault: '주먹질', murder: '살인', felling: '마을 나무에 손댄 것', daub: '남의 벽에 그린 그림' }
 
@@ -261,7 +262,7 @@ class Game {
       if (p.speed > 3.5) this.kick(p.x, p.z, 2)
     }
     this.crowd.onStroke = (p) => this.toil(p)
-    this.crowd.seat = (p, dt) => (p.ride ? this.beasts.carry(dt, p.ride, this.w.groundY(p.x, p.z)) : null)
+    this.crowd.seat = (p, dt) => (p.ride ? this.beasts.carry(dt, p.ride, p.y, p) : null)
     this.weather.onThunder = (far) => this.sound.rolling(far)
     this.crowd.covered = (x, z) => this.houses.covered(x, z, 0.7)
     this.icons = new Icons()
@@ -755,6 +756,7 @@ class Game {
       this.placeNow(true)
       return
     }
+    if (me.act.k === 'cling') return
     const right = this.mouse.button === 2
     const b = this.found && this.bodyAt(this.found)
     const foe = !!b && this.harm(b)
@@ -765,6 +767,11 @@ class Game {
       // Up to them from behind, for what is in their pockets.
       this.act('use', [{ t: 'person', id: b.id, sly: true }])
       this.fx.click(b.x, b.z, 0xd9c4ff)
+      this.mouse.spent = true
+    } else if (right && b && !isPerson(b) && !b.owner && !me.ride && carries(b)) {
+      // Up on it, before it knows what is happening.
+      this.act('use', [{ t: 'animal', id: b.id, sly: true }])
+      this.fx.click(b.x, b.z, 0xffd98a)
       this.mouse.spent = true
     } else if (this.found && !right) {
       if (b && foe) this.attack(b)
@@ -892,7 +899,7 @@ class Game {
     if (me.act.k === 'fish') return this.act('pull', [])
     let [x, z] = this.stick()
     if (!x && !z && me.speed < 1 && this.hit && !coarse) [x, z] = [this.hit.x - me.x, this.hit.z - me.z]
-    this.act('roll', [x, z])
+    this.act('roll', [x, z, me.ride ? me.x : null, me.ride ? me.z : null])
   }
   /** Direction held on the keyboard, turned with the camera. */
   private stick(): [number, number] {
@@ -946,6 +953,8 @@ class Game {
     this.sound.start()
     if (code !== 'Escape' && this.rise()) return
     if ((code === 'KeyY' || code === 'KeyN') && ui.answer(code === 'KeyY')) return
+    // On a wild back both hands are full.
+    if (this.me.act.k === 'cling' && code !== 'Escape' && code !== 'KeyT') return
     const n = /^Digit([1-9])$/.exec(code)
     if (n && ui.meet.pick(Number(n[1]) - 1)) return
     if (n && Number(n[1]) < 9 && !ui.build.on) return ui.quick('bag', Number(n[1]) - 1)
@@ -958,6 +967,7 @@ class Game {
       case 'KeyZ': case 'Comma': this.stage.yawTo -= Math.PI / 4; return
       case 'Period': this.stage.yawTo += Math.PI / 4; return
       case 'KeyG': return this.nearest()
+      case 'KeyT': return this.act('call', [], (why) => why && this.refuse(why))
       case 'KeyI': case 'Tab': return ui.toggle('bag')
       case 'KeyC': return ui.toggle('craft')
       case 'KeyB': return ui.setBuild(!ui.build.on)
@@ -984,6 +994,22 @@ class Game {
   private control() {
     const { w, me, ui } = this
     if (!me || !ui) return
+    if (me.act.k === 'cling' || this.leant) {
+      const on = (...c: string[]) => (c.some((q) => this.keys.has(q)) ? 1 : 0)
+      let lean = me.act.k === 'cling' ? on('ArrowRight', 'KeyD') - on('ArrowLeft', 'KeyA') || ui.reins.lean : 0
+      // Or one presses to the left or the right of oneself.
+      if (me.act.k === 'cling' && !lean && this.mouse.down) lean = clamp((this.mouse.x - innerWidth / 2) / 80, -1, 1)
+      if (Math.abs(lean - this.leant) > 0.04 || (!lean && this.leant)) {
+        this.leant = lean
+        this.act('steer', [lean, 0])
+      }
+      if (me.act.k === 'cling') {
+        if (this.mouse.over) this.aim()
+        this.found = null
+        this.keyed = this.steering = false
+        return
+      }
+    }
     const [x, z] = this.stick()
     if (x || z) {
       this.act('steer', [x, z])
@@ -1033,6 +1059,8 @@ class Game {
     }
   }
   private keyed = false
+  /** How far one leans against a wild one that wants to be rid of one. */
+  private leant = 0
 
   /** Glow and name of what the pointer is on. */
   private point() {
@@ -1081,8 +1109,9 @@ class Game {
     // Among stumps it is one of them.
     if (b && !isPerson(b) && b.guise) return [NODES.greatStump.name, SKILLS.wood.name]
     if (b && !isPerson(b)) {
-      const does = this.harm(b) ? (SPECIES[b.sp].fierce ? '싸우기' : '사냥') : b.owner === me!.id ? (SPECIES[b.sp].mount ? '타기' : b.stay ? '따라오게 하기' : '기다리게 하기') : `${item(w.treat(me!, b)!).name} 주기`
-      return [b.age < 0.7 ? `어린 ${SPECIES[b.sp].name}` : SPECIES[b.sp].name, does]
+      const own = b.owner === me!.id
+      const does = own ? (b.down ? '돌보기' : carries(b) ? '타기' : RIDES[b.sp] ? '아직 어립니다' : b.stay ? '따라오게 하기' : '기다리게 하기') : this.harm(b) ? (SPECIES[b.sp].fierce ? '싸우기' : '사냥') : `${item(w.treat(me!, b)!).name} 주기`
+      return [b.name ?? (b.age < 0.7 ? `어린 ${SPECIES[b.sp].name}` : SPECIES[b.sp].name), !b.owner && carries(b) && !me!.ride ? `${does} · 오른쪽 버튼 올라타기` : does]
     }
     if (f.target.t === 'pile') {
       const p = w.piles.get(f.target.id)
@@ -2021,8 +2050,8 @@ class Game {
     const spot = old ? { ...here, x: me!.x, z: me!.z, y: w.groundY(me!.x, me!.z), gear: me!.gear } : here
     if (man) {
       const ride = p?.ride ?? null
-      const seat = ride ? this.beasts.carry(snap ? 0.5 : dt, ride, w.groundY(p!.x, p!.z)) : null
-      man.update(snap ? 0.5 : dt, { seat, chair: !!p && onChair(w, p), swim: !!p?.swim, helm: p && this.boats.helm(p), warm: p?.warm, x: spot.x, y: spot.y + (p ? this.boats.lift(p) : 0), z: spot.z, dir: this.playing ? spot.dir : st.yaw + 0.25, speed: spot.speed, act: spot.act, gear: spot.gear, dead: spot.dead, wet: p?.aboard ? 0 : w.wet(spot.x, spot.z), hurt: Math.max(0, 1 - (this.clock - this.lastHurt) * 4), auras: p?.auras, ready: !!p && p.heat > 0, thrown: !!p && w.shots.some((s) => s.by === p.id && (s.k === 'axe' || s.k === 'spear')) })
+      const seat = ride ? this.beasts.carry(snap ? 0.5 : dt, ride, p!.y, p!) : null
+      man.update(snap ? 0.5 : dt, { seat, view: st.yaw, chair: !!p && onChair(w, p), swim: !!p?.swim, helm: p && this.boats.helm(p), warm: p?.warm, x: spot.x, y: spot.y + (p ? this.boats.lift(p) : 0), z: spot.z, dir: this.playing ? spot.dir : st.yaw + 0.25, speed: spot.speed, act: spot.act, gear: spot.gear, dead: spot.dead, wet: p?.aboard ? 0 : w.wet(spot.x, spot.z), hurt: Math.max(0, 1 - (this.clock - this.lastHurt) * 4), auras: p?.auras, ready: !!p && p.heat > 0, thrown: !!p && w.shots.some((s) => s.by === p.id && (s.k === 'axe' || s.k === 'spear')) })
       const beat = ride ? this.beasts.at(ride.id)!.steps + 0.5 : man.steps
       if (beat !== this.steps) {
         this.steps = beat

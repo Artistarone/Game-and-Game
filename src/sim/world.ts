@@ -9,8 +9,10 @@ import {
   CROPS, DISHES, DRIFT_NOTES, ITEMS, LOOT, NODES, PIECES, RECIPES, noteOf, SKILL_IDS, SPECIES, item, stackMax, statsOf, titleOf,
   type GearSlot, type ItemId, type NodeKind, type PieceId, type SkillId, type Species, type Stack, type Station, type Tag,
 } from './data.ts'
-import { DEEP, makeKeeper, populateAnimals, settleBeasts, tickAnimals, tickKeeper, type Animal, type Keeper } from './animals.ts'
+import { DEEP, makeKeeper, newcomers, populateAnimals, settleBeasts, tickAnimals, tickKeeper, type Animal, type Keeper } from './animals.ts'
 import { ARTS, artAt, reachOf, type ArtId } from './arts.ts'
+import { RIDES, carries, newRein, type Rein } from './rides.ts'
+import { airY, canter, grab, holdBack, leap, letGo, nurse, paceOf, soar, tickCling } from './riding.ts'
 import {
   aura, begin, bound, far, girth, hit, hostile, isPerson, maxHp, mastery, off, pace, power, put, shoot, tempo, elementOf, tickAuras, tickCast, tickFight,
   type Aura, type AuraKind, type Body, type Cast, type Element, type HurtKind, type Mark, type Ref, type Shot, type Slot, type Zone,
@@ -129,7 +131,7 @@ export interface Pile {
 
 /** With `hit` one means harm, without it one only walks up. */
 /** What one is on the way to. With a drawing in mind, it is painted there, and then on whatever else is on the list. */
-export type Target = { t: 'node' | 'struct' | 'pile' | 'keeper' | 'boat'; id: number; art?: string; rest?: number[] } | { t: 'animal'; id: number; hit?: boolean } | { t: 'person'; id: string; hit?: boolean; sly?: boolean }
+export type Target = { t: 'node' | 'struct' | 'pile' | 'keeper' | 'boat'; id: number; art?: string; rest?: number[] } | { t: 'animal'; id: number; hit?: boolean; sly?: boolean } | { t: 'person'; id: string; hit?: boolean; sly?: boolean }
 export type Act =
   | { k: 'idle' }
   | { k: 'work'; id: number; t: number; len: number; hit: boolean; tool: 'axe' | 'pick' | 'hand' }
@@ -138,6 +140,10 @@ export type Act =
   | { k: 'craft'; recipe: string; picks: ItemId[]; t: number; len: number }
   | { k: 'roll'; t: number; len: number; dx: number; dz: number }
   | { k: 'eat'; t: number; len: number }
+  /** On an animal's back, over whatever is in the way, or without height in a dash along the ground. */
+  | { k: 'leap'; t: number; len: number; sx: number; sz: number; x: number; z: number; high: number; lx: number; lz: number; seen?: Ref[] }
+  /** On the back of a wild one: which way one is slipping, which way it throws one, seconds until it thinks of something else, and how tired of it it is. */
+  | { k: 'cling'; t: number; tip: number; side: number; next: number; calm: number }
   | { k: 'toil'; what: Toil; t: number; len: number; id?: number; on?: On; art?: string; low?: boolean; rest?: number[] }
   | { k: 'fish'; x: number; z: number; t: number; bite: number; told: boolean }
   | { k: 'mime'; what: Mime; t: number; len: number }
@@ -200,6 +206,9 @@ export interface Player {
   been: PlaceId[]
   /** The animal one sits on. While ridden it is here and not among the others. */
   ride: Animal | null
+  /** How the two of them are going along, and which one has carried one last. */
+  rein: Rein
+  steed?: number
   auras: Aura[]
   /** Seconds until each art can be used again. */
   cds: Record<string, number>
@@ -316,6 +325,13 @@ export type Ev =
   | { t: 'swing'; by: string; n: number; len: number }
   | { t: 'fed'; by: string; id: number; sp: Species; x: number; z: number; won: boolean }
   | { t: 'ride'; by: string; on: boolean; x: number; z: number }
+  | { t: 'leap'; by: string; on: boolean; x: number; z: number }
+  | { t: 'gallop'; by: string; x: number; z: number }
+  | { t: 'thud'; by: string; x: number; z: number; n: number }
+  | { t: 'whistle'; by: string; x: number; z: number; id: number }
+  | { t: 'buck'; by: string; x: number; z: number; side: number }
+  | { t: 'thrown'; by: string; x: number; z: number }
+  | { t: 'down'; id: number; sp: Species; x: number; z: number; by: string; on: boolean }
   | { t: 'talk'; by: string; who: string; arrest?: boolean; page?: 'trade' }
   | { t: 'pocket'; by: string; who: string }
   | { t: 'feel'; who: string; by: string; n: number }
@@ -360,7 +376,7 @@ export type Ev =
 export const SEEN = 64
 export const SAILED = 128
 /** What a person has besides body and belongings. Kept islands from before get it on opening. */
-const FRESH = () => ({ course: null, helm: null, swim: false, breath: BREATH, walk: { left: -1, best: 0, t: 0 }, auras: [] as Aura[], cds: {} as Record<string, number>, kx: 0, kz: 0, heat: 0, next: null, beat: 0, place: null, placeT: 0, arm: null, armWait: 0, band: 'free' as Band, talking: null, duel: null, sow: null, asked: null, swap: null, wronged: null, pried: null })
+const FRESH = () => ({ course: null, helm: null, swim: false, breath: BREATH, walk: { left: -1, best: 0, t: 0 }, auras: [] as Aura[], cds: {} as Record<string, number>, kx: 0, kz: 0, heat: 0, next: null, beat: 0, place: null, placeT: 0, arm: null, armWait: 0, band: 'free' as Band, talking: null, duel: null, sow: null, asked: null, swap: null, wronged: null, pried: null, rein: newRein() })
 /** Things made for fighting, as against tools one can also fight with. */
 const ARMS: ItemId[] = ['sword', 'twin', 'hammer', 'spear', 'bow', 'staff']
 export const aimAt = (b: Body): Target => (isPerson(b) ? { t: 'person', id: b.id, hit: true } : { t: 'animal', id: b.id, hit: true })
@@ -732,6 +748,10 @@ export class World implements Ground {
   /** The same, but nothing sinks below the water. */
   surfaceY(x: number, z: number): number {
     return Math.max(this.groundY(x, z), this.tide() - 0.06)
+  }
+  /** Whether somebody has put a roof over this spot. */
+  roofed(x: number, z: number): boolean {
+    return this.roofs.has(tileKey(tileOf(x), tileOf(z)))
   }
   /** Whether one can stand here, on ground or on a floor. */
   stands(x: number, z: number): boolean {
@@ -1157,7 +1177,7 @@ export class World implements Ground {
   }
   /** In the middle of something that walking does not cut short. */
   private busy(p: Player) {
-    return p.act.k === 'roll' || p.act.k === 'cast'
+    return p.act.k === 'roll' || p.act.k === 'cast' || p.act.k === 'leap' || p.act.k === 'cling'
   }
   goTo(p: Player, x: number, z: number): void {
     if (p.dead || p.act.k === 'sleep' || p.act.k === 'wake') return
@@ -1167,7 +1187,7 @@ export class World implements Ground {
     if (p.led) p.led.to = { x, z, n: (p.led.to?.n ?? 0) + 1 }
     else p.path = this.route(this.gait(p), p.x, p.z, x, z, 0.6, p.mind ? 7000 : undefined)
     p.walk.left = -1
-    if (!this.busy(p)) p.act = { k: 'idle' }
+    if (!this.busy(p) && !(p.ride && p.act.k === 'swing')) p.act = { k: 'idle' }
   }
   /** Only those who play take to the water. */
   gait(p: Player): Walker {
@@ -1185,7 +1205,7 @@ export class World implements Ground {
   /** Uses what one carries or wears. Asked for a moment too early, it waits its turn. */
   cast(p: Player, slot: Slot, x: number, z: number, wait = 0): string | null {
     const id = artAt(p, slot)
-    if (!id || p.dead || p.act.k === 'sleep' || p.act.k === 'wake') return null
+    if (!id || p.dead || p.act.k === 'sleep' || p.act.k === 'wake' || p.act.k === 'cling') return null
     if (p.swim) return '헤엄치는 동안에는 쓸 수 없습니다'
     if (p.aboard !== null && ['glide', 'moonfall', 'cutIn', 'gallop', 'shadow', 'hopShot'].includes(id)) leaveBoat(this, p, x, z)
     const a = ARTS[id]
@@ -1201,13 +1221,14 @@ export class World implements Ground {
       for (const [, f] of a.steps ?? []) f(this, p, c)
       return null
     }
-    if (p.act.k === 'roll' || (p.act.k === 'cast' && !a.free)) return later()
-    if (p.ride) this.dismount(p, false)
+    if (p.act.k === 'roll' || p.act.k === 'leap' || (p.act.k === 'cast' && !a.free)) return later()
+    // Some things can only be done on one's own feet.
+    if (p.ride && id === 'glide') this.dismount(p, false)
     if (p.act.k === 'swing') p.beat++
     p.next = null
     p.act = begin(this, p, id, x, z, wait)
     p.heat = Math.max(p.heat, a.use ? 4 : 0)
-    if (!a.move) p.path = null
+    if (!a.move && !p.ride) p.path = null
     // Whoever is meant by it is who one goes on fighting.
     if (a.use && !p.mind && !(p.goal && 'hit' in p.goal && p.goal.hit) && !p.input.x && !p.input.z) {
       const foe = this.nearFoe(p, a.aim === 'spot' ? x : p.x + Math.sin(p.dir) * 2.5, a.aim === 'spot' ? z : p.z + Math.cos(p.dir) * 2.5, 4)
@@ -1233,8 +1254,10 @@ export class World implements Ground {
     p.course = null
     if (!this.busy(p) && p.act.k !== 'sleep' && p.act.k !== 'wake') p.act = { k: 'idle' }
   }
-  roll(p: Player, dx: number, dz: number) {
+  /** Out of the way with a roll, or, in the saddle, off the ground together. */
+  roll(p: Player, dx: number, dz: number, from?: [number, number]) {
     if (p.swim || p.aboard !== null) return
+    if (p.ride && RIDES[p.ride.sp] && !p.dead) return leap(this, p, dx, dz, from)
     if (p.dead || p.rollWait > 0 || p.act.k === 'sleep' || p.act.k === 'wake' || bound(p) || aura(p, 'root')) return
     // What has already been let loose cannot be rolled out of.
     if (p.act.k === 'cast' && p.act.i > 0 && p.act.t < p.act.len * 0.7) return
@@ -1247,7 +1270,6 @@ export class World implements Ground {
       dx /= l
       dz /= l
     }
-    if (p.ride) this.dismount(p, false)
     p.act = { k: 'roll', t: 0, len: 0.46, dx, dz }
     p.dir = Math.atan2(dx, dz)
     p.path = null
@@ -1490,8 +1512,16 @@ export class World implements Ground {
     if (p.food > 0 && this.now - p.hurtAt > 5 && Math.abs(p.warm) < 80) p.hp += dt * (p.food > 60 ? 1.4 : 0.7)
     p.hp = Math.min(p.hp, most)
     if (p.led) this.heed(p, p.led, dt)
+    if (p.act.k === 'leap') {
+      // In the air there is nothing one could do about it.
+      soar(this, p, p.act, dt)
+      if (p.led) [p.led.px, p.led.pz] = [p.x, p.z]
+      return
+    }
+    if (p.act.k === 'cling') return tickCling(this, p, p.act, dt)
     if (bound(p)) {
       p.speed = 0
+      letGo(p)
       if (p.aboard === null) p.y = lerp(p.y, this.feetY(p), clamp(dt * 18))
       return
     }
@@ -1545,16 +1575,21 @@ export class World implements Ground {
     } else if (a.k === 'fish') tickFish(this, p, a, dt)
     else if (a.k === 'sit' && !p.mind) p.hp = Math.min(most, p.hp + dt * 2.4)
     else if (a.k === 'work') this.tickWork(p, a, dt)
-    else if (a.k === 'swing') this.tickSwing(p, a, dt)
-    else if (a.k === 'cast') {
+    else if (a.k === 'swing') {
+      this.tickSwing(p, a, dt)
+      if (p.hp <= 0) return
+      // The animal goes on while its rider strikes.
+      if (p.ride && p.led) [[vx, vz], own] = [this.trail(p, p.led, this.leash(p, pace_)), true]
+      else if (p.ride) [vx, vz] = this.amble(p, pace_, dt)
+    } else if (a.k === 'cast') {
       const v = tickCast(this, p, a, dt)
       if (p.hp <= 0) return
       if (v) {
         ;[vx, vz] = v
         turned = true
-      } else if (ARTS[a.art].move && a.t > 0) {
-        const k = pace_ * ARTS[a.art].move!
-        if (p.led && p.aboard === null) [[vx, vz], own] = [this.trail(p, p.led, k * 1.5), true]
+      } else if (this.strides(p, a)) {
+        const k = pace_ * this.strides(p, a)
+        if (p.led && p.aboard === null) [[vx, vz], own] = [this.trail(p, p.led, this.leash(p, k)), true]
         else [vx, vz] = this.amble(p, k, dt)
       }
     }
@@ -1571,7 +1606,7 @@ export class World implements Ground {
     }
     if (p.act.k === 'idle' || p.act.k === 'eat') {
       own = !!p.led
-      if (p.led && !p.goal) [vx, vz] = this.trail(p, p.led, pace_ * 1.5)
+      if (p.led && !p.goal) [vx, vz] = this.trail(p, p.led, this.leash(p, pace_))
       else if (p.input.x || p.input.z) {
         vx = p.input.x * pace_
         vz = p.input.z * pace_
@@ -1594,7 +1629,17 @@ export class World implements Ground {
   }
   /** Metres per second at a run, in the saddle or in the water. */
   private legs(p: Player): number {
-    return pace(p) * (p.ride ? SPECIES[p.ride.sp].mount! : p.swim ? SWIM : RUN) * (Math.abs(p.warm) > 50 ? 0.86 : 1)
+    if (p.ride) return pace(p) * paceOf(p)
+    return pace(p) * (p.swim ? SWIM : RUN) * (Math.abs(p.warm) > 50 ? 0.86 : 1)
+  }
+  /** Share of the usual pace that is kept in the middle of an art. In the saddle the animal does the going. */
+  private strides(p: Player, c: Cast): number {
+    const a = ARTS[c.art]
+    return c.t <= 0 ? 0 : p.ride ? (a.flow ? 0 : (a.ride ?? a.move ?? 1)) : (a.move ?? 0)
+  }
+  /** How fast a body may follow one who is moved on another screen. */
+  private leash(p: Player, k: number): number {
+    return p.ride ? Math.max(k, RIDES[p.ride.sp]!.run) * 1.5 : k * 1.5
   }
   /** Walks on in the middle of an art that leaves the feet free. */
   private amble(p: Player, k: number, dt: number): [number, number] {
@@ -1605,22 +1650,36 @@ export class World implements Ground {
       // Goes along with whoever it is meant for.
       const q = this.body(p.goal.id)
       const d = q ? Math.hypot(q.x - p.x, q.z - p.z) : 0
-      if (q && d > 1.5) return [((q.x - p.x) / d) * k, ((q.z - p.z) / d) * k]
+      if (q && d > (p.ride ? girth(p) + girth(q) + reachOf(p) * 0.7 : 1.5)) return [((q.x - p.x) / d) * k, ((q.z - p.z) / d) * k]
     }
     return [0, 0]
   }
   /** Moves the body, turns it the way it goes and sets its feet on the ground. `loose`: the wading has been done already. */
   private go(p: Player, vx: number, vz: number, dt: number, face: boolean, loose = false) {
-    if (Math.hypot(vx, vz) > 0.01) {
-      const wade = p.swim || loose ? 1 : 1 - 0.45 * clamp(this.wet(p.x, p.z) / 0.6)
+    const ran = p.rein.run
+    if (p.ride && !loose) [vx, vz] = canter(p, vx, vz, dt, face)
+    const full = Math.hypot(vx, vz)
+    if (full > 0.01) {
+      const wade = p.swim || loose ? 1 : 1 - (p.ride ? 0.25 : 0.45) * clamp(this.wet(p.x, p.z) / 0.6)
       const [ox, oz] = [p.x, p.z]
       const went = this.slide(p, vx * dt * wade, vz * dt * wade, p.ride ? 0.45 : 0.3, this.gait(p))
-      p.speed = lerp(p.speed, dt > 0 ? went / dt : 0, p.ride ? 0.12 : 0.4)
-      if (face) {
-        const to = Math.atan2(vx, vz)
-        // An animal turns in an arc, a person on the spot.
-        p.dir = p.ride ? p.dir + clamp(turn(p.dir, to), -9 * dt, 9 * dt) : to
-      }
+      p.speed = lerp(p.speed, dt > 0 ? went / dt : 0, p.ride ? 0.5 : 0.4)
+      if (p.ride) {
+        const q = p.rein
+        if (loose) this.shadowed(p, dt)
+        else if (dt > 0 && went < full * wade * dt * 0.93) {
+          // Something is in the way: it slides along it, or stops dead.
+          const v = went / dt
+          if (v < full * 0.45 && full > 5.5) {
+            this.emit({ t: 'thud', by: p.id, x: p.x, z: p.z, n: full })
+            q.run = false
+            q.t = -0.8
+          }
+          Object.assign(q, { v: Math.min(q.v, Math.max(v * 1.02, q.v - 34 * dt)), vx: (p.x - ox) / dt, vz: (p.z - oz) / dt })
+        }
+        if (q.run && !ran) this.emit({ t: 'gallop', by: p.id, x: p.x, z: p.z })
+        if (p.ride.owner) p.ride.bond = Math.min(100, (p.ride.bond ?? 0) + went * 0.004)
+      } else if (face) p.dir = Math.atan2(vx, vz)
       // Nobody rides into a house.
       if (!this.mirror && p.ride && this.roofs.has(tileKey(tileOf(p.x), tileOf(p.z)))) {
         const [ix, iz] = [p.x, p.z]
@@ -1630,9 +1689,18 @@ export class World implements Ground {
         p.x = ix
         p.z = iz
       }
-    } else p.speed = lerp(p.speed, 0, p.ride ? 0.16 : 0.5)
+    } else p.speed = lerp(p.speed, 0, 0.5)
     p.y = lerp(p.y, this.feetY(p), clamp(dt * (p.swim ? 7 : 18)))
     if (p.ride) Object.assign(p.ride, { x: p.x, z: p.z, dir: p.dir, speed: p.speed, st: p.speed > 0.3 ? 'walk' : 'idle', hurt: 0 })
+  }
+
+  /** Of one who rides on another screen only the way they go is known. What that costs their animal is reckoned here. */
+  private shadowed(p: Player, dt: number) {
+    const [a, q] = [p.ride!, p.rein]
+    const R = RIDES[a.sp]!
+    q.run = p.speed > R.trot * 1.12
+    Object.assign(q, { v: p.speed, vx: Math.sin(p.dir) * p.speed, vz: Math.cos(p.dir) * p.speed })
+    a.wind = q.run ? Math.max(0, (a.wind ?? R.wind) - dt) : Math.min(R.wind * 1.45, (a.wind ?? R.wind) + (R.wind / R.rest) * dt)
   }
 
   // Feet that are moved on another screen --------------------------------
@@ -1670,13 +1738,19 @@ export class World implements Ground {
     }
     const a = p.act
     let v: [number, number] = [0, 0]
+    if (a.k === 'leap') {
+      soar(this, p, a, dt)
+      return this.look(p)
+    }
+    if (a.k === 'cling') return tickCling(this, p, a, dt)
     if (a.k === 'roll') {
       a.t += dt
       v = [a.dx * tumble(a), a.dz * tumble(a)]
       if (a.t >= a.len) p.act = { k: 'idle' }
     } else if (!bound(p)) {
       const k = this.legs(p)
-      if (a.k === 'cast' && ARTS[a.art].move && a.t > 0) v = this.amble(p, k * ARTS[a.art].move!, dt)
+      if (a.k === 'cast') v = this.amble(p, k * this.strides(p, a), dt)
+      else if (a.k === 'swing' && p.ride) v = this.amble(p, k, dt)
       else if (a.k === 'idle' || a.k === 'eat') {
         if (p.input.x || p.input.z) v = [p.input.x * k, p.input.z * k]
         else if (p.goal) v = this.pursue(p, dt, k)
@@ -1711,6 +1785,7 @@ export class World implements Ground {
 
   /** Height of the soles: on the ground, or hanging in the water. */
   feetY(p: Player): number {
+    if (p.act.k === 'leap' && p.act.high) return airY(this, p.act)
     return p.swim ? this.tide() - 1.2 : this.groundY(p.x, p.z)
   }
   /** Swimming takes strength, and what one wears drags. */
@@ -1747,7 +1822,14 @@ export class World implements Ground {
   /** Bite by bite it gets used to whoever feeds it, and in the end it lets itself be ridden. */
   private feed(p: Player, a: Animal, id: ItemId) {
     this.take(p, id, 1)
-    a.trust = Math.min(1, (a.trust ?? 0) + (range(this.rng, 0.16, 0.24) + p.skills.tame / 400) * (a.sp === 'bear' ? 0.5 : a.sp === 'wolf' ? 0.8 : a.sp === 'rabbit' ? 2 : 1))
+    a.trust = Math.min(1, (a.trust ?? 0) + (range(this.rng, 0.16, 0.24) + p.skills.tame / 400) * (a.sp === 'bear' || a.sp === 'scorpion' ? 0.5 : a.sp === 'wolf' ? 0.8 : a.sp === 'rabbit' ? 2 : 1))
+    // With every bite it gets larger, until it could carry somebody.
+    const R = RIDES[a.sp]
+    if (R && R.size > (a.big ?? 1)) {
+      const share = a.hp / maxHp(a)
+      a.big = Math.max(a.big ?? 1, lerp(1, R.size, a.trust))
+      a.hp = share * maxHp(a)
+    }
     a.dir = Math.atan2(p.x - a.x, p.z - a.z)
     a.st = 'eat'
     a.t = 1.6
@@ -1762,22 +1844,27 @@ export class World implements Ground {
     p.act = { k: 'eat', t: 0, len: 1.15 }
     if (won || !this.treat(p, a)) p.goal = null
   }
-  private mount(p: Player, a: Animal) {
-    this.animals.splice(this.animals.indexOf(a), 1)
-    p.ride = a
-    p.x = a.x
-    p.z = a.z
-    p.dir = a.dir
-    p.goal = null
-    p.path = null
-    p.act = { k: 'idle' }
+  /** Up on its back, at whatever pace it is going. One that has been whistled for takes its person on to wherever they were going. */
+  mount(p: Player, a: Animal) {
+    const i = this.animals.indexOf(a)
+    if (i < 0 || p.ride) return
+    this.animals.splice(i, 1)
+    const on = a.call ? p.path?.at(-1) : undefined
+    Object.assign(p, { ride: a, x: a.x, z: a.z, dir: a.dir, path: null, repath: 0, act: { k: 'idle' }, ...(a.call ? {} : { goal: null }) })
+    if (a.owner === p.id) p.steed = a.id
+    const v = Math.max(a.speed, Math.min(p.speed, 5))
+    Object.assign(p.rein, { v, vx: Math.sin(p.dir) * v, vz: Math.cos(p.dir) * v, run: false, t: 0 })
+    Object.assign(a, { call: 0, foe: null, cast: null, stuck: 0, stay: false, detour: false })
     this.emit({ t: 'ride', by: p.id, on: true, x: p.x, z: p.z })
+    if (on && !p.led) this.goTo(p, on[0], on[1])
   }
   /** Down again, on the left side if there is room. */
   dismount(p: Player, step = true) {
     const a = p.ride
     if (!a) return
     p.ride = null
+    letGo(p)
+    if (p.act.k === 'leap' || p.act.k === 'cling') p.act = { k: 'idle' }
     Object.assign(a, { x: p.x, z: p.z, dir: p.dir, speed: 0, st: 'idle', t: 2, stuck: 0 })
     this.animals.push(a)
     if (step) for (let i = 0; i < 4; i++) this.slide(p, Math.cos(a.dir) * 0.3, -Math.sin(a.dir) * 0.3, 0.3, 'person')
@@ -1823,17 +1910,20 @@ export class World implements Ground {
     while (p.path && p.path.length) {
       const [x, z] = p.path[0]
       const d = Math.hypot(x - p.x, z - p.z)
-      if (d < (p.path.length > 1 ? 0.35 : 0.12)) {
+      const next = p.path[1]
+      // In the saddle one cuts the corner as soon as the way beyond it is in sight.
+      if (p.ride ? d < (next ? 0.9 : 0.45) || (next && d < 2.8 && this.sees('person', p.x, p.z, next[0], next[1])) : d < (next ? 0.35 : 0.12)) {
         p.path.shift()
         continue
       }
       // Whoever comes no nearer to where they are going gives it up.
       if (go.left !== p.path.length || d < go.best - 0.05) Object.assign(go, { left: p.path.length, best: d, t: 0 })
-      else if ((go.t += dt) > 0.7) {
+      else if ((go.t += dt) > (p.ride ? 2.4 : 0.7)) {
         go.left = -1
         return this.forget(p)
       }
-      return [((x - p.x) / d) * speed, ((z - p.z) / d) * speed]
+      const v = p.ride ? holdBack(p, p.path, speed) : speed
+      return [((x - p.x) / d) * v, ((z - p.z) / d) * v]
     }
     p.path = null
     go.left = -1
@@ -1849,7 +1939,7 @@ export class World implements Ground {
     if (g.t === 'animal' || g.t === 'person') {
       const n = this.body(g.id)
       if (!n || n.hp <= 0 || (isPerson(n) ? n.dead > 0 : n.under === DEEP)) return null
-      let reach = g.hit ? girth(n) + reachOf(p) * 0.85 : girth(n) + 1.3
+      let reach = g.hit ? girth(n) + reachOf(p) * 0.85 + girth(p) - 0.35 : girth(n) + 1.3
       if (g.hit && far(p.gear.hand)) {
         reach = reachOf(p)
         if (Math.hypot(n.x - p.x, n.z - p.z) < reach && (this.walled(p.x, p.z, n.x, n.z) || !this.clearShot(p, n))) reach = 1.5
@@ -1878,11 +1968,17 @@ export class World implements Ground {
     // Between two screens there is always a little play. A visitor goes a hand closer and waits for word.
     if (d <= reach + (p.led ? 0.45 : this.mirror ? -0.15 : 0)) {
       p.path = null
-      p.dir = Math.atan2(tx - p.x, tz - p.z)
+      if (!p.ride) p.dir = Math.atan2(tx - p.x, tz - p.z)
       if (!this.mirror) this.arrive(p, g)
       return [0, 0]
     }
-    if (p.led) return this.trail(p, p.led, pace * 1.5)
+    if (p.led) return this.trail(p, p.led, this.leash(p, pace))
+    // Nobody runs up to one that does not know them.
+    if (g.t === 'animal' && !g.hit && d < 7.5 && !p.ride) {
+      const a = this.animals.find((q) => q.id === g.id)
+      if (a && !a.owner) pace = Math.min(pace, 2.3)
+    }
+    if (p.ride) pace = Math.min(pace, 1.6 + Math.sqrt(2 * RIDES[p.ride.sp]!.stop * 0.7 * Math.max(0, d - reach)))
     p.repath -= dt
     if (!p.path || ((g.t === 'animal' || g.t === 'person') && p.repath <= 0)) {
       p.repath = 0.35
@@ -1928,8 +2024,8 @@ export class World implements Ground {
       if (why) this.say(p, why)
       return
     }
-    // Hands are free only on the ground.
-    if (p.ride && g.t !== 'keeper' && !(g.t === 'person' && !g.hit)) return this.dismount(p)
+    // Hands are free for work only on the ground. Striking, talking and marvelling can be done from the saddle.
+    if (p.ride && g.t !== 'keeper' && !('hit' in g && g.hit) && !(g.t === 'person' && !g.sly)) return this.dismount(p)
     if (g.t === 'node') {
       const n = this.nodes.get(g.id)!
       const d = NODES[n.kind]
@@ -1965,8 +2061,12 @@ export class World implements Ground {
     } else if (g.t === 'animal') {
       const a = this.animals.find((q) => q.id === g.id)!
       p.goal = null
+      if (a.owner === p.id && a.down) {
+        p.goal = g
+        return nurse(this, p, a)
+      }
       if (a.owner === p.id) {
-        if (SPECIES[a.sp].mount) return this.mount(p, a)
+        if (RIDES[a.sp] && a.age >= 0.95) return this.mount(p, a)
         // Stay here, or come along again.
         a.stay = !a.stay
         a.foe = null
@@ -1976,6 +2076,7 @@ export class World implements Ground {
         this.say(p, a.stay ? `${SPECIES[a.sp].name}에게 기다리라고 했습니다` : `${SPECIES[a.sp].name}에게 따라오라고 했습니다`)
         return
       }
+      if (g.sly && !a.owner && carries(a)) return grab(this, p, a)
       const treat = this.treat(p, a)
       if (!treat) return
       p.goal = g
@@ -2123,14 +2224,27 @@ export class World implements Ground {
     this.finishNode(n, p.id, p.dir)
   }
 
+  /** Something heavy runs into small trees, and they give way. */
+  ram(p: Player, n: number) {
+    const [x, z] = [p.x + Math.sin(p.dir) * 0.7, p.z + Math.cos(p.dir) * 0.7]
+    for (const t of [...this.nodesNear(x, z, 1.6)]) {
+      const d = NODES[t.kind]
+      if (t.gone || d.tool !== 'axe' || d.solid > 0.5 || Math.hypot(t.x - x, t.z - z) > d.solid * t.s + 0.95) continue
+      t.hp -= n
+      this.emit({ t: 'hitNode', id: t.id, x: t.x, z: t.z, kind: t.kind, by: p.id })
+      if (t.hp <= 0) this.reap(p, t)
+    }
+  }
   private tickSwing(p: Player, a: Extract<Act, { k: 'swing' }>, dt: number) {
     a.t += dt
     const n = this.body(a.id)
-    if (n) p.dir = Math.atan2(n.x - p.x, n.z - p.z)
+    const dir = n ? Math.atan2(n.x - p.x, n.z - p.z) : p.dir
+    // In the saddle only the shoulders turn.
+    if (!p.ride) p.dir = dir
     if (!a.hit && a.t >= a.len * 0.42) {
       a.hit = true
       const hand = p.gear.hand
-      const reach = reachOf(p)
+      const reach = reachOf(p) + girth(p) - 0.35
       if (far(hand)) {
         // Aims at where the other will be.
         if (n) {
@@ -2139,16 +2253,16 @@ export class World implements Ground {
           const [x, z] = [n.x + Math.sin(n.dir) * n.speed * t * 0.85, n.z + Math.cos(n.dir) * n.speed * t * 0.85]
           const el = elementOf(hand)
           shoot(this, p, hand!.id === 'bow' ? 'arrow' : 'ember', Math.atan2(x - p.x, z - p.z), { range: reach + 2.5, v, mul: 1, r: 0.35, el, blow: { kind: el, push: 0.2 } })
-          this.emit({ t: 'fx', k: 'loose', who: p.id, x: p.x, z: p.z, dir: p.dir, el })
+          this.emit({ t: 'fx', k: 'loose', who: p.id, x: p.x, z: p.z, dir, el })
         }
       } else {
-        this.emit({ t: 'fx', k: 'slash', who: p.id, x: p.x, z: p.z, dir: p.dir, r: reach + 0.5, time: 0.85, n: (hand ? (hand.id === 'hammer' || hand.id === 'pick' ? 2 : hand.id === 'torch' ? 6 : 0) : 4) + (a.n % 2) * (hand?.id === 'hammer' || hand?.id === 'pick' || hand?.id === 'torch' ? 0 : 1) })
+        this.emit({ t: 'fx', k: 'slash', who: p.id, x: p.x, z: p.z, dir, r: reach + 0.5, time: 0.85, n: (hand ? (hand.id === 'hammer' || hand.id === 'pick' ? 2 : hand.id === 'torch' ? 6 : 0) : 4) + (a.n % 2) * (hand?.id === 'hammer' || hand?.id === 'pick' || hand?.id === 'torch' ? 0 : 1) })
         // Over the side of a boat one leans out.
         if (n && Math.hypot(n.x - p.x, n.z - p.z) < girth(n) + reach + (p.aboard === null ? 0.6 : 2.2)) {
           const dmg = power(this, p)
           // Whoever crowds in beside gets half of it.
           for (const q of [...this.players, ...this.animals]) {
-            if (q === n || !hostile(this, p, q) || Math.hypot(q.x - p.x, q.z - p.z) > girth(q) + reach || Math.abs(turn(p.dir, Math.atan2(q.x - p.x, q.z - p.z))) > 0.8) continue
+            if (q === n || !hostile(this, p, q) || Math.hypot(q.x - p.x, q.z - p.z) > girth(q) + reach || Math.abs(turn(dir, Math.atan2(q.x - p.x, q.z - p.z))) > 0.8) continue
             if (isPerson(q) || q.foe !== null) hit(this, p, q, dmg * 0.5)
           }
           hit(this, p, n, dmg, hand?.id === 'torch' ? { kind: 'fire', burn: 0.12 } : {})
@@ -2658,7 +2772,9 @@ export class World implements Ground {
     for (const n of d.extra) if (n.kind in NODES) w.addNode({ ...n })
     for (const s of d.structs) if (s.piece in PIECES && s.mat in ITEMS) w.addStruct({ ...s, paid: s.paid.filter(known), ...(s.box ? { box: bag(s.box) } : {}), ...(s.crop && !(s.crop.id in CROPS) ? { crop: undefined } : {}), ...(s.lock && !known(s.lock.with) ? { lock: undefined } : {}), ...(s.art && !w.pictures.has(s.art.id) ? { art: undefined } : {}) })
     for (const p of d.piles) w.piles.set(p.id, { ...p, items: p.items.filter(known) })
-    w.animals = d.animals.filter((a) => a.sp in SPECIES).map((a) => ({ ...a, auras: [], cds: {}, cast: null }))
+    // Those that were won over before they could be ridden have grown into it by now.
+    const woken = (a: Animal): Animal => ({ ...a, auras: [], cds: {}, cast: null, ...(a.call ? { call: 0 } : {}), ...(a.owner && RIDES[a.sp] ? { big: Math.max(a.big ?? 1, RIDES[a.sp]!.size) } : {}) })
+    w.animals = d.animals.filter((a) => a.sp in SPECIES).map(woken)
     w.stoneBack = d.stoneBack ?? 0
     w.beastBack = d.beastBack ?? {}
     w.pirateBack = d.pirateBack ?? 0
@@ -2685,7 +2801,8 @@ export class World implements Ground {
       const gear = { ...p.gear }
       for (const k of Object.keys(gear) as GearSlot[]) if (!known(gear[k])) gear[k] = null
       const skills = Object.fromEntries(SKILL_IDS.map((k) => [k, p.skills[k] ?? 0])) as Player['skills']
-      const ride = p.ride && p.ride.sp in SPECIES ? { ...p.ride, auras: [], cds: {}, cast: null } : null
+      const ride = p.ride?.owner && RIDES[p.ride.sp] ? woken(p.ride) : null
+      if (p.ride && !ride && p.ride.sp in SPECIES) w.animals.push(woken(p.ride))
       const q: Player = { ...p, ...FRESH(), band: p.band ?? 'free', max: p.max ?? 100, skills, gear, bag: bag(p.bag, Math.max(p.bag.length, BAG_SLOTS)), seen, saw, sailed, aboard, warm: p.warm ?? 0, crosses: p.crosses ?? [], been: (p.been ?? []).filter((k) => k in PLACES), ride, deeds: { ...DEEDS(), ...p.deeds } }
       if (q.mind) q.mind = { ...MIND(), ...q.mind }
       // Whoever came to visit is not here before they knock again.
@@ -2699,6 +2816,7 @@ export class World implements Ground {
     for (const q of [...w.players, ...w.animals]) if (q.aboard !== null && q.aboard !== undefined && !w.boats.get(q.aboard)?.crew.includes(q.id)) q.aboard = null
     w.enrich()
     settleBeasts(w)
+    newcomers(w)
     settleFolk(w)
     w.events = []
     w.tideWas = w.tide()

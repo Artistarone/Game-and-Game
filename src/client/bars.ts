@@ -3,10 +3,12 @@
 import { ARTS, artAt, type ArtId } from '../sim/arts.ts'
 import { AURAS, isPerson, maxHp, nameOfBody, SLOTS, type Aura, type Body, type Slot } from '../sim/fight.ts'
 import { SPECIES, type Species } from '../sim/data.ts'
+import { RIDES } from '../sim/rides.ts'
 import { JOBS } from '../sim/people.ts'
 import { rank } from './others.ts'
 import type { Player, World } from '../sim/world.ts'
-import { glyph, GLYPHS, ROLL } from './glyphs.ts'
+import { DASH, glyph, GLYPHS, LEAP, ROLL } from './glyphs.ts'
+import { nameOfBeast } from './reins.ts'
 import { h } from './ui.ts'
 
 /** What the great ones are, in a few words. */
@@ -146,7 +148,14 @@ export class Bars {
         b.root.classList.toggle('next', me.next?.slot === s || (me.act.k === 'cast' && me.act.art === id))
       } else this.cool(b, 0, 1)
     }
-    this.cool(this.roll, me.rollWait, 0.85)
+    const L = me.ride && RIDES[me.ride.sp]?.leap
+    const way = L ? L.name : '구르기'
+    if (this.roll.root.getAttribute('aria-label') !== way) {
+      this.roll.root.setAttribute('aria-label', way)
+      this.roll.root.title = way
+      this.roll.face.replaceChildren(glyph(!L ? ROLL : L.high ? LEAP : DASH))
+    }
+    this.cool(this.roll, me.rollWait, L ? 1.05 : 0.85)
     this.drawStates(this.states, me.auras)
     this.drawCast(this.casting, me)
 
@@ -165,7 +174,7 @@ export class Bars {
       this.late = q
       const boss = !isPerson(b) && !!SPECIES[b.sp].boss
       this.target.className = boss ? 'boss' : isPerson(b) && b.band === 'raider' ? 'foe' : ''
-      t.name.textContent = nameOfBody(b)
+      t.name.textContent = !isPerson(b) && b.name ? nameOfBeast(b) : nameOfBody(b)
       t.sub.textContent = boss ? (BOSS[b.sp] ?? '') : isPerson(b) ? (b.duel === me.id ? '겨루는 상대' : b.mind?.with === me.id ? '동행' : b.band === 'raider' ? (b.mind?.job === 'chief' ? '약탈자 우두머리' : '약탈자') : b.mind ? JOBS[b.mind.job] : rank(b)) : b.owner ? (b.owner === me.id ? '나의 동물' : '길들인 동물') : SPECIES[b.sp].fierce ? '사나운 짐승' : '야생 동물'
     }
     // What was just lost stays pale for a moment.

@@ -5,8 +5,9 @@ import { lerp, mulberry, smoothstep } from '../sim/rng.ts'
 import type { Species } from '../sim/data.ts'
 import { clump, green } from './flora.ts'
 import { horn } from './gear.ts'
+import { HORSE_FRAME, buildHorse } from './horse.ts'
 import { ABROAD_FRAMES, buildMammoth, buildRunner, buildScorpion, buildSeal, buildShark } from './herds.ts'
-import { TACK, cloth, saddle, strapRing } from './tack.ts'
+import { TACK, cloth, halter, rig, saddle, strapRing } from './tack.ts'
 import { buildGiant, buildWorm } from './titans.ts'
 import { SHADE_FRAMES, buildFox, buildHart, buildLurker } from './shades.ts'
 import { buildGolem, buildSprite } from './stones.ts'
@@ -15,11 +16,11 @@ import { LEGS, Skin, eye, facePair, leg, on, ridge, ruff, trunk, type Bone, type
 
 export const FRAMES: Record<Species | 'keeper', Frame> = {
   rabbit: { h: 0.19, half: 0.11, wide: 0.066, knee: 0.09, foot: 0.022, neck: [0, 0.25, 0.14], head: [0, 0.33, 0.19], tail: [0, 0.23, -0.2] },
-  deer: { h: 1.04, half: 0.42, wide: 0.125, knee: 0.53, foot: 0.09, neck: [0, 1.2, 0.48], head: [0, 1.64, 0.7], tail: [0, 1.19, -0.56] },
-  boar: { h: 0.62, half: 0.4, wide: 0.185, knee: 0.3, foot: 0.07, neck: [0, 0.76, 0.48], head: [0, 0.7, 0.66], tail: [0, 0.78, -0.62] },
-  wolf: { h: 0.74, half: 0.43, wide: 0.14, knee: 0.38, foot: 0.075, neck: [0, 0.88, 0.5], head: [0, 1.05, 0.76], tail: [0, 0.82, -0.58] },
+  deer: { h: 1.04, half: 0.42, wide: 0.125, knee: 0.53, foot: 0.09, neck: [0, 1.2, 0.48], head: [0, 1.64, 0.7], tail: [0, 1.19, -0.56], sit: [0.287, -0.03, -0.24] },
+  boar: { h: 0.62, half: 0.4, wide: 0.185, knee: 0.3, foot: 0.07, neck: [0, 0.76, 0.48], head: [0, 0.7, 0.66], tail: [0, 0.78, -0.62], sit: [0.42, -0.1, 0] },
+  wolf: { h: 0.74, half: 0.43, wide: 0.14, knee: 0.38, foot: 0.075, neck: [0, 0.88, 0.5], head: [0, 1.05, 0.76], tail: [0, 0.82, -0.58], sit: [0.26, -0.03, -0.14] },
   moose: { h: 1.72, half: 0.74, wide: 0.225, knee: 0.92, foot: 0.13, neck: [0, 1.98, 0.86], head: [0, 2.12, 1.36], tail: [0, 1.86, -1.0] },
-  bear: { h: 1.12, half: 0.62, wide: 0.29, knee: 0.56, foot: 0.1, neck: [0, 1.3, 0.74], head: [0, 1.34, 1.06], tail: [0, 1.24, -0.96] },
+  bear: { h: 1.12, half: 0.62, wide: 0.29, knee: 0.56, foot: 0.1, neck: [0, 1.3, 0.74], head: [0, 1.34, 1.06], tail: [0, 1.24, -0.96], sit: [0.49, -0.14, 0.16] },
   golem: {
     h: 1.5, half: 0, wide: 0.5, knee: 0.86, foot: 0.2, neck: [0, 2.78, 0.3], head: [0, 2.9, 0.5], tail: [0, 2.2, 0],
     at: { fl: [1.16, 2.72, 0], flk: [1.46, 1.8, 0.08], fr: [-1.16, 2.72, 0], frk: [-1.46, 1.8, 0.08], bl: [0.46, 1.34, 0], blk: [0.52, 0.86, 0], br: [-0.46, 1.34, 0], brk: [-0.52, 0.86, 0] },
@@ -30,7 +31,8 @@ export const FRAMES: Record<Species | 'keeper', Frame> = {
   },
   ...ABROAD_FRAMES,
   ...SHADE_FRAMES,
-  frostwolf: { h: 0.74, half: 0.43, wide: 0.14, knee: 0.38, foot: 0.075, neck: [0, 0.88, 0.5], head: [0, 1.05, 0.76], tail: [0, 0.82, -0.58] },
+  frostwolf: { h: 0.74, half: 0.43, wide: 0.14, knee: 0.38, foot: 0.075, neck: [0, 0.88, 0.5], head: [0, 1.05, 0.76], tail: [0, 0.82, -0.58], sit: [0.26, -0.03, -0.14] },
+  horse: HORSE_FRAME,
   keeper: { h: 1.35, half: 1.15, wide: 0.92, knee: 0.7, foot: 0.12, neck: [0, 1.35, 1.55], head: [0, 1.6, 2.35], tail: [0, 1.1, -1.75] },
 }
 const RABBIT = { a: C(0x9c6a48), b: C(0x6f4534), w: C(0xf0e0cc) }
@@ -87,10 +89,11 @@ export const BUILD: Record<Species, (tack?: boolean, v?: number) => THREE.Buffer
   rabbit: () => leporine(RABBIT),
   hare: () => leporine(HARE, true),
   fox: () => buildFox(),
+  horse: buildHorse,
   hart: () => buildHart(),
   lurker: (_tack, v = 0) => buildLurker(v),
 
-  deer() {
+  deer(tack = false) {
     const s = new Skin()
     const F = FRAMES.deer
     const { a, b, w } = DEER
@@ -105,6 +108,11 @@ export const BUILD: Record<Species, (tack?: boolean, v?: number) => THREE.Buffer
         g.hull([[k * (x + 0.012), y, z - 0.024], [k * (x + 0.012), y, z + 0.024], [k * (x - 0.004), y + 0.022, z], [k * (x + 0.026), y - 0.02, z], [k * (x + 0.02), y + 0.01, z], [k * x * 0.9, y - 0.02, z]], w)
       }
       ruff(g, [0, 1.12, 0.56], 0.11, 0.16, 0.5, 9, 0.16, 0.04, a, w, 4, [0.28, 0.72], 0.9)
+      if (tack) {
+        rig(g, { y: 1.06, top: 1.275, rx: 0.192, ry: 0.222, len: 0.66, seat: 0.6, z: -0.04, tone: C(0x4f7d3c), size: 1.22 })
+        strapRing(g, 0.06, 1.06, 0.198, 0.242, 0, 0.026)
+        strapRing(g, 0.4, 1.11, 0.185, 0.275, 0.1, 0.024)
+      }
     })
     s.part((_x, y) => ['neck', 'head', smoothstep(1.5, 1.64, y) * 0.6], (g) => {
       const ring = (y: number, z: number, rx: number, rz: number): V3[] => ([[0, 1], [0.66, 0.74], [1, 0], [0.62, -0.8], [0, -1], [-0.62, -0.8], [-1, 0], [-0.66, 0.74]] as [number, number][]).map(([x, c]) => [x * rx, y - c * rz * 0.4, z + c * rz])
@@ -114,6 +122,7 @@ export const BUILD: Record<Species, (tack?: boolean, v?: number) => THREE.Buffer
       trunk(g, [[0.59, 1.66, 0.05, 0.055], [0.64, 1.68, 0.082, 0.09], [0.74, 1.665, 0.078, 0.084], [0.84, 1.62, 0.054, 0.058], [0.95, 1.578, 0.041, 0.044], [0.995, 1.57, 0.03, 0.033]], (i, k) => (i >= 4 ? C(0x33262e) : k >= 4 || i === 3 ? (k <= 1 ? a : w) : k <= 1 ? b : a))
       g.hull([[-0.028, 1.592, 0.985], [0.028, 1.592, 0.985], [-0.02, 1.556, 1.0], [0.02, 1.556, 1.0], [0, 1.594, 1.008]], brushed(C(0x2a1d26), { k: 0.3 }))
       eye(g, [0.0765, 1.692, 0.765], 0.022, 0.0165, -0.12, C(0x5a2f1c), 0, 1.02)
+      if (tack) halter(g, [0.88, 1.605, 0.05, 0.055, 0.018], [[0.05, 1.6, 0.88], [0.15, 1.52, 0.62], [0.14, 1.44, 0.4], [0.04, 1.4, 0.16]])
       for (const k of [-1, 1]) {
         g.hull([[k * 0.05, 1.74, 0.645], [k * 0.062, 1.715, 0.66], [k * 0.062, 1.735, 0.625], [k * 0.14, 1.8, 0.62], [k * 0.15, 1.76, 0.635], [k * 0.15, 1.78, 0.595], [k * 0.25, 1.81, 0.585]], brushed(b, { k: 0.28 }))
         g.face([[k * 0.075, 1.74, 0.6605], [k * 0.142, 1.79, 0.6365], [k * 0.222, 1.804, 0.602], [k * 0.15, 1.764, 0.6405]], C(0xe0a890), [k * 0.12, 1.75, 0.3])
@@ -140,7 +149,7 @@ export const BUILD: Record<Species, (tack?: boolean, v?: number) => THREE.Buffer
     return s.build()
   },
 
-  boar() {
+  boar(tack = false) {
     const s = new Skin()
     const F = FRAMES.boar
     const { a, b, w } = BOAR
@@ -154,20 +163,26 @@ export const BUILD: Record<Species, (tack?: boolean, v?: number) => THREE.Buffer
         const L = z > 0 ? 0.24 : 0.17 + z * 0.08
         list.push([0, top(z), z, L], [0.05, top(z - 0.03) - 0.02, z - 0.035, L * 0.86], [-0.05, top(z - 0.03) - 0.02, z - 0.035, L * 0.86])
       }
-      ridge(g, list, b, C(0xa0522e), 4, 0.8)
+      ridge(g, tack ? list.filter((q) => q[2] > 0.3 || q[2] < -0.42) : list, b, C(0xa0522e), 4, 0.8)
       // Shaggy sides.
       for (const k of [1, -1]) tufts(g, (t) => {
         const z = lerp(0.5, -0.5, t)
         const r = z > 0 ? 0.285 : 0.25
         const y = 0.7 + Math.sin(t * 40) * 0.09
-        return { p: [k * r * 0.93, y, z], out: [k, 0.2, 0], down: [k * 0.1, -0.7, -0.6] }
+        return { p: [tack && z < 0.26 && z > -0.4 ? 0 : k * r * 0.93, y, z], out: [k, 0.2, 0], down: [k * 0.1, -0.7, -0.6] }
       }, 15, 0.17, 0.042, a, w, 7 + k, 0.45)
+      if (tack) {
+        rig(g, { y: 0.725, top: 1.01, rx: 0.285, ry: 0.292, len: 0.66, seat: 0.6, z: -0.08, pitch: -0.16, tone: C(0xc07a2a), size: 1.42 })
+        strapRing(g, 0.04, 0.735, 0.285, 0.325, 0, 0.026)
+        strapRing(g, 0.44, 0.785, 0.275, 0.345, 0.1, 0.028)
+      }
     })
     s.part(on('head'), (g) => {
       trunk(g, [[0.52, 0.8, 0.17, 0.2], [0.66, 0.77, 0.185, 0.2], [0.8, 0.715, 0.145, 0.155], [0.94, 0.65, 0.1, 0.105], [1.07, 0.605, 0.082, 0.084], [1.12, 0.6, 0.09, 0.088]], (i, k) => (i >= 4 ? C(0xa86858) : k <= 1 ? b : k >= 4 ? w : a))
       trunk(g, [[1.118, 0.6, 0.092, 0.09], [1.142, 0.602, 0.076, 0.074]], () => C(0xc48470))
       facePair(g, [[0.018, 0.63, 1.1435], [0.05, 0.622, 1.1435], [0.046, 0.582, 1.1435], [0.022, 0.578, 1.1435]], C(0x3a1f28), [0, 0.6, 0])
       eye(g, [0.139, 0.795, 0.81], 0.024, 0.0155, -0.35, C(0xd8802c), 0.25, 0.86)
+      if (tack) halter(g, [0.93, 0.655, 0.108, 0.114, 0.022], [[0.1, 0.68, 0.93], [0.24, 0.9, 0.66], [0.2, 1.06, 0.4], [0.05, 1.12, 0.16]])
       for (const k of [-1, 1]) {
         horn(g, [[k * 0.075, 0.555, 0.985], [k * 0.15, 0.545, 1.03], [k * 0.185, 0.64, 1.045], [k * 0.165, 0.745, 1.0]], 0.032, C(0xd6bd98), C(0xfff6e4), 5, 5)
         g.strand([[k * 0.07, 0.575, 1.05], [k * 0.11, 0.585, 1.085], [k * 0.118, 0.64, 1.085]], 0.014, C(0xe0cba8), C(0xfff6e4), { flat: 0.9, n: 2, root: 1 })
@@ -191,19 +206,19 @@ export const BUILD: Record<Species, (tack?: boolean, v?: number) => THREE.Buffer
     return s.build()
   },
 
-  wolf: () => lupine(WOLF, C(0xffc02e)),
-  frostwolf: () => lupine(FROST, C(0x8fe6ff), true),
+  wolf: (tack) => lupine(WOLF, C(0xffc02e), tack),
+  frostwolf: (tack) => lupine(FROST, C(0x8fe6ff), tack, true),
   golem: () => buildGolem(new Skin()),
   sprite: () => buildSprite(new Skin()),
   runner: (tack = false) => buildRunner(new Skin(), tack),
-  scorpion: () => buildScorpion(new Skin()),
+  scorpion: (tack = false) => buildScorpion(new Skin(), tack),
   mammoth: (tack = false) => buildMammoth(new Skin(), tack),
   seal: () => buildSeal(new Skin()),
   shark: () => buildShark(new Skin()),
   worm: () => buildWorm(new Skin()),
   giant: () => buildGiant(new Skin()),
 
-  bear() {
+  bear(tack = false) {
     const s = new Skin()
     const F = FRAMES.bear
     const { a, b, w } = BEAR
@@ -217,12 +232,19 @@ export const BUILD: Record<Species, (tack?: boolean, v?: number) => THREE.Buffer
         const L = z > 0.1 ? 0.3 : 0.22
         list.push([0, top(z), z, L], [0.13, top(z - 0.05) - 0.05, z - 0.06, L * 0.92], [-0.13, top(z - 0.05) - 0.05, z - 0.06, L * 0.92])
       }
-      ridge(g, list, b, tip, 5, 0.46)
+      ridge(g, tack ? list.filter((q) => q[2] > 0.42 || q[2] < -0.6) : list, b, tip, 5, 0.46)
+      /** Hair does not grow through the cloth. */
+      const flat = (z: number) => (tack && z < 0.42 && z > -0.62 ? 0 : 1)
       for (const k of [1, -1]) {
-        tufts(g, (t) => ({ p: [k * 0.46, 1.32 - t * 0.1, 0.62 - t * 1.3], out: [k, 0.35, 0], down: [k * 0.08, -0.55, -0.8] }), 13, 0.27, 0.075, a, tip, 11 + k, 0.4)
-        tufts(g, (t) => ({ p: [k * 0.43, 0.9, 0.5 - t * 1.25], out: [k, -0.1, 0], down: [k * 0.08, -0.8, -0.55] }), 12, 0.26, 0.075, a, b, 21 + k, 0.35)
+        tufts(g, (t) => ({ p: [k * 0.46 * flat(0.62 - t * 1.3), 1.32 - t * 0.1, 0.62 - t * 1.3], out: [k, 0.35, 0], down: [k * 0.08, -0.55, -0.8] }), 13, 0.27, 0.075, a, tip, 11 + k, 0.4)
+        tufts(g, (t) => ({ p: [k * 0.43 * flat(0.5 - t * 1.25), 0.9, 0.5 - t * 1.25], out: [k, -0.1, 0], down: [k * 0.08, -0.8, -0.55] }), 12, 0.26, 0.075, a, b, 21 + k, 0.35)
       }
       ruff(g, [0, 1.14, 0.88], 0.3, 0.42, 0.35, 11, 0.32, 0.09, a, tip, 9, [0.26, 0.74], 0.9)
+      if (tack) {
+        rig(g, { y: 1.03, top: 1.53, rx: 0.482, ry: 0.505, len: 1.02, seat: 1, wide: 1.1, z: -0.12, pitch: -0.05, size: 1.05 })
+        strapRing(g, 0.1, 1.06, 0.485, 0.55, 0, 0.042)
+        strapRing(g, 0.6, 1.18, 0.5, 0.63, 0.1, 0.042)
+      }
     })
     s.part((_x, _y, z) => ['neck', 'head', smoothstep(0.94, 1.12, z) * 0.55], (g) => {
       trunk(g, [[0.68, 1.24, 0.38, 0.45], [0.9, 1.3, 0.32, 0.37], [1.08, 1.34, 0.27, 0.29]], (_i, k) => (k <= 1 ? b : a), { tilt: 0.25, k: 0.26 })
@@ -242,6 +264,7 @@ export const BUILD: Record<Species, (tack?: boolean, v?: number) => THREE.Buffer
         g.hull([[k * 0.03, 1.5, 1.32], [k * 0.19, 1.49, 1.22], [k * 0.05, 1.42, 1.38], [k * 0.2, 1.43, 1.27], [k * 0.1, 1.56, 1.18]], brushed(b, { k: 0.3 }))
       }
       eye(g, [0.142, 1.405, 1.345], 0.034, 0.02, 0.3, C(0xffa62e), 0.8, 0.8)
+      if (tack) halter(g, [1.45, 1.215, 0.142, 0.15, 0.03], [[0.14, 1.24, 1.45], [0.36, 1.48, 1.06], [0.36, 1.72, 0.7], [0.08, 1.76, 0.3]])
       for (const k of [1, -1]) tufts(g, (t) => ({ p: [k * (0.24 - t * 0.03), 1.32 - t * 0.12, 1.2 - t * 0.04], out: [k, 0, 0.1], down: [k * 0.4, -0.45, -0.75] }), 6, 0.22, 0.07, a, tip, 41 + k, 0.6)
     })
     s.part(on('tail'), (g) => { for (const x of [-0.05, 0, 0.05]) g.strand([[x * 0.5, 1.26, -0.98], [x, 1.22, -1.08], [x * 1.3, 1.1, -1.12]], 0.06, b, a, { flat: 0.6, n: 3, up: [0, 0.3, 1], root: 0.8 }) })
@@ -311,7 +334,7 @@ export const BUILD: Record<Species, (tack?: boolean, v?: number) => THREE.Buffer
 }
 
 /** The wolf, in the coat of one island or the other. */
-function lupine({ a, b, w }: typeof WOLF, iris: THREE.Color, ice = false): THREE.BufferGeometry {
+function lupine({ a, b, w }: typeof WOLF, iris: THREE.Color, tack = false, ice = false): THREE.BufferGeometry {
   const s = new Skin()
   const F = FRAMES.wolf
   s.part((_x, _y, z) => ['body', 'neck', smoothstep(0.36, 0.56, z) * 0.55], (g) => {
@@ -320,6 +343,7 @@ function lupine({ a, b, w }: typeof WOLF, iris: THREE.Color, ice = false): THREE
     const top = (z: number) => (z > 0.36 ? 1.08 + (z - 0.36) * 0.1 : z > -0.18 ? 0.955 + (z + 0.18) * 0.23 : 0.955 + (-0.18 - z) * 0.06)
     for (let i = 0; i < 11; i++) {
       const z = 0.56 - i * 0.108
+      if (tack && z < 0.3 && z > -0.4) continue
       const L = z > 0.1 ? 0.27 : z > -0.3 ? 0.19 : 0.16
       list.push([0, top(z), z, L], [0.06, top(z - 0.05) - 0.025, z - 0.05, L * 0.9], [-0.06, top(z - 0.05) - 0.025, z - 0.05, L * 0.9])
     }
@@ -333,8 +357,13 @@ function lupine({ a, b, w }: typeof WOLF, iris: THREE.Color, ice = false): THREE
     } else ridge(g, list, b, a, 3, 0.52)
     for (const k of [1, -1]) {
       // Shoulder, elbow, flank and thigh.
-      tufts(g, (t) => ({ p: [k * 0.195, 0.93 - t * 0.12, 0.42 - t * 0.5], out: [k, 0.3, 0], down: [k * 0.05, -0.42, -0.86] }), 8, 0.2, 0.048, a, b, 11 + k, 0.45)
-      tufts(g, (t) => ({ p: [k * 0.17, 0.62 + t * 0.03, 0.28 - t * 0.66], out: [k * 0.8, -0.3, 0], down: [k * 0.05, -0.55, -0.72] }), 8, 0.15, 0.042, a, w, 21 + k, 0.4)
+      tufts(g, (t) => ({ p: [k * 0.195, 0.93 - t * 0.12, 0.42 - t * (tack ? 0.12 : 0.5)], out: [k, 0.3, 0], down: [k * 0.05, -0.42, tack ? -0.4 : -0.86] }), tack ? 4 : 8, tack ? 0.14 : 0.2, 0.048, a, b, 11 + k, 0.45)
+      if (!tack) tufts(g, (t) => ({ p: [k * 0.17, 0.62 + t * 0.03, 0.28 - t * 0.66], out: [k * 0.8, -0.3, 0], down: [k * 0.05, -0.55, -0.72] }), 8, 0.15, 0.042, a, w, 21 + k, 0.4)
+    }
+    if (tack) {
+      rig(g, { y: 0.78, top: 0.99, rx: 0.192, ry: 0.215, len: 0.6, seat: 0.49, z: -0.05, pitch: -0.09, tone: ice ? C(0x35559c) : C(0x37708c), size: 1.5 })
+      strapRing(g, 0.06, 0.775, 0.185, 0.235, 0, 0.022)
+      strapRing(g, 0.4, 0.815, 0.212, 0.285, 0.1, 0.022)
     }
     ruff(g, [0, 0.82, 0.6], 0.12, 0.2, 0.4, 9, 0.24, 0.05, w, a, 9, [0.3, 0.7], 1.0)
   })
@@ -361,6 +390,7 @@ function lupine({ a, b, w }: typeof WOLF, iris: THREE.Color, ice = false): THREE
       g.hull([[k * 0.018, 1.155, 0.93], [k * 0.095, 1.17, 0.865], [k * 0.03, 1.118, 0.962], [k * 0.102, 1.136, 0.896], [k * 0.05, 1.18, 0.85]], brushed(b, { k: 0.3 }))
     }
     eye(g, [0.0785, 1.108, 0.932], 0.026, 0.0125, 0.42, iris, 0.9, 0.86)
+    if (tack) halter(g, [1.04, 1.0, 0.063, 0.064, 0.015], [[0.062, 1.01, 1.04], [0.19, 1.14, 0.8], [0.2, 1.2, 0.5], [0.04, 1.1, 0.16]])
     for (const k of [1, -1]) tufts(g, (t) => ({ p: [k * (0.118 - t * 0.02), 1.06 - t * 0.09, 0.86 - t * 0.03], out: [k, 0.05, 0.1], down: [k * 0.35, -0.42, -0.8] }), 5, 0.15, 0.04, w, a, 41 + k, 0.7)
   })
   s.part(on('tail'), (g) => {

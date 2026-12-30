@@ -412,7 +412,7 @@ export function endDuel(w: World, won: Player, lost: Player) {
     p.heat = 0
     p.goal = null
     p.path = null
-    if (p.act.k !== 'roll') p.act = { k: 'idle' }
+    if (!['roll', 'leap', 'cling'].includes(p.act.k)) p.act = { k: 'idle' }
     if (p.mind) {
       p.mind.foe = null
       p.mind.step = null

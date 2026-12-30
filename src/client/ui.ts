@@ -26,6 +26,7 @@ import { MapPainter, type View } from './map.ts'
 import { Meet } from './meet.ts'
 import { Asking, circleSign, company, drawCircle, type Circle } from './others.ts'
 import { turns } from './pick.ts'
+import { Reins } from './reins.ts'
 import { gallery } from './pictures.ts'
 import type { Quality } from './stage.ts'
 import type { Sound } from './sound.ts'
@@ -194,6 +195,7 @@ export class UI {
   onArt: (s: Slot) => void = () => {}
   bars!: Bars
   private deck!: Deck
+  reins!: Reins
   private asking!: Asking
   /** Who else is about, in short, and when to look again. */
   private others = ''
@@ -277,8 +279,9 @@ export class UI {
     e.veil = h('div', { id: 'veil' })
     e.flash = h('div', { id: 'flash' })
     this.deck = new Deck(this.host, (b) => this.openHold(b))
+    this.reins = new Reins(this.host, (t) => this.hint(t, 3.5))
     this.asking = new Asking(this.host, (why) => this.hint(why))
-    this.hud.append(e.flash, e.log, this.deck.el, e.base, e.menu, e.mini, this.bars.target, e.news, e.hint, this.asking.el, e.veil)
+    this.hud.append(e.flash, e.log, this.deck.el, this.reins.el, this.reins.gauge, e.base, e.menu, e.mini, this.bars.target, e.news, e.hint, this.asking.el, e.veil)
   }
   show(on: boolean) {
     document.getElementById('app')!.classList.toggle('quiet', !on)
@@ -346,7 +349,9 @@ export class UI {
       this.hintTimer -= dt
       if (this.hintTimer <= 0) e.hint.classList.remove('on')
     }
-    this.deck.update(dt, !this.build.on && (!this.meet.page || this.meet.page === 'pocket'))
+    const room = !this.build.on && (!this.meet.page || this.meet.page === 'pocket')
+    this.deck.update(dt, room)
+    this.reins.update(dt, room)
     const at = this.box?.s ?? this.spot
     if (this.box?.boat && me.aboard !== this.box.id) this.close()
     else if (at && !this.atelier.desk) {
