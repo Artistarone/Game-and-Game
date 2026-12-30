@@ -21,6 +21,7 @@ var scale3 := 1.0
 var pad := false
 var bare := OS.has_environment("BARE")          # no keys in the picture, for a film
 var warm := 0
+var labour := 0                                  # for how many seconds it has been too slow already
 var title: ImageTexture
 var title_t := -1.0
 var note: Label                                  # how fast it runs here, for telling
@@ -59,7 +60,7 @@ func slider(box: Control, text: String, k: String, v: float, f: Callable):
 func keep(): if not game.robot: saved.save("user://settings.cfg")
 
 func menu(on: bool):
-	if on: note.text = "초당 %d장, 선명도 %d%%, %s" % [Engine.get_frames_per_second(), roundi(scale3 * 100.0), RenderingServer.get_video_adapter_name()]
+	if on: note.text = "초당 %d장, 선명도 %d%%%s, %s" % [Engine.get_frames_per_second(), roundi(scale3 * 100.0), ", 풀 %d%%" % [100, 55, 40, 25][game.world.eased] if game.world.eased > 0 else "", RenderingServer.get_video_adapter_name()]
 	else: keep()
 	var k := page.size.y / 1080.0 * 1.2; sheet.pivot_offset = Vector2(220, 270); sheet.scale = Vector2(k, k)
 	open = on; sheet.visible = on; Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED; if game.ear.music: game.ear.music.stream_paused = on
@@ -183,4 +184,6 @@ func tune(dt: float):
 		if ms > room * 0.86: scale3 *= clampf(sqrt(room * 0.72 / ms), 0.70, 0.97)
 		elif ms < room * 0.50 and frame < room * 1.15: scale3 *= 1.06
 	elif frame > room * 1.3: scale3 *= clampf(sqrt(room / frame), 0.70, 0.97)
+	labour = labour + 1 if scale3 <= 0.46 and (ms > room * 0.95 or ms <= 0.05 and frame > room * 1.3) else 0
+	if labour > 1: labour = 0; game.world.easier()
 	scale3 = clampf(scale3, 0.45, 1.5); var v := get_viewport(); v.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if scale3 < 0.97 else Viewport.SCALING_3D_MODE_BILINEAR; v.scaling_3d_scale = scale3

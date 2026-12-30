@@ -101,6 +101,15 @@ func below(m: Transform3D):
 	# the valley as it is seen from the back of a mountain that stands at m; light and sky turn with it
 	var i := m.affine_inverse(); transform = i; var r := i.basis.orthonormalized(); sun.basis = r * beam; env.sky_rotation = r.get_euler(); RenderingServer.global_shader_parameter_set("to_valley", Projection(m)); RenderingServer.global_shader_parameter_set("from_valley", Projection(i))
 
+var eased := 0
+func easier():
+	# for a machine that is slow even with a coarse picture: less grass, then shorter shadows, then both again
+	if eased >= 3: return
+	eased += 1; var k: float = [1.0, 0.55, 0.40, 0.25][eased]
+	for m in lawn: m.multimesh.visible_instance_count = int(m.multimesh.instance_count * k)
+	if eased == 2: sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS; sun.directional_shadow_split_1 = 0.22; sun.directional_shadow_max_distance = 110.0
+	if eased == 3: RenderingServer.directional_shadow_atlas_set_size(2048, true); sun.directional_shadow_max_distance = 70.0
+
 func change(up: bool):
 	# from the valley onto the mountain, or back
 	aloft = up; for m in lawn: m.visible = not up

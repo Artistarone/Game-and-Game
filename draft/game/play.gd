@@ -51,6 +51,7 @@ func _ready():
 		var m: Wild = herds[2][0]; m.b.yaw = y0; m.put(0.0); m.mode = Wild.HELD; m.tame = true; hero.mount = m; hero.yaw = y0; hero.cz = m.b.seat.z; hero.ca = 0.0; hero.weights = {"top_sit": 1.0}; hero.firsts = {"top": true, "climb": true}; hero.to(Hero.TOP); hero.jolt = false; hud.veil = 0.0 if robot else 1.0
 		if OS.get_environment("PACK") == "over" or riding != "": pack.state = Pack.OVER
 	if OS.has_environment("UP"): up_there(OS.get_environment("UP"))
+	for k in int(OS.get_environment("EASE")): world.easier()                       # for checks: how it looks on a slow machine (EASE=1..3)
 	puffs.heard = func(who, _foot, p): ear.foot(who, p, hero.rate)
 	if logs: print("ready after %.1f s" % (Time.get_ticks_msec() / 1000.0))
 	if OS.has_environment("AT"): for s in OS.get_environment("AT").split(","): stops.append(float(s))
@@ -402,10 +403,10 @@ func land(p: Vector3, k: float): puffs.burst(p, k, 5); ear.play("land", p, hero.
 
 # ---- plays by itself, for looking at it
 func play_alone():
-	var fps := float(OS.get_environment("FPS")) if OS.has_environment("FPS") else 30.0; var i := 0; var t0 := Time.get_ticks_msec(); var film := float(OS.get_environment("FILM")) if OS.has_environment("FILM") else INF; var every := int(OS.get_environment("EVERY")) if OS.has_environment("EVERY") else 1          # FILM=<s>: from there on every picture is kept, for a film; EVERY=<n>: only every so many
+	var fps := float(OS.get_environment("FPS")) if OS.has_environment("FPS") else 30.0; var i := 0; var t0 := Time.get_ticks_msec(); var film := float(OS.get_environment("FILM")) if OS.has_environment("FILM") else INF; var spent := 0.0; var slow := float(OS.get_environment("SLOW")) if OS.has_environment("SLOW") else INF; var every := int(OS.get_environment("EVERY")) if OS.has_environment("EVERY") else 1          # FILM=<s>: from there on every picture is kept, for a film; EVERY=<n>: only every so many; SLOW=<ms>: tells which steps take longer
 	while T < last:
 		if brain: brain.think(1.0 / fps)
-		step(1.0 / fps); i += 1
+		var t1 := Time.get_ticks_usec(); step(1.0 / fps); i += 1; var ms := (Time.get_ticks_usec() - t1) * 0.001; spent += ms; if ms > slow: print("%.2f    slow: %.1f ms" % [T, ms])
 		if film < INF:
 			if T < film - 0.5 / fps:
 				RenderingServer.render_loop_enabled = false
@@ -421,7 +422,7 @@ func play_alone():
 			get_viewport().get_texture().get_image().save_png("%s/f%05d.png" % [out, roundi(T * 100.0)]); RenderingServer.render_loop_enabled = false
 		elif i % 60 == 0: await get_tree().process_frame
 	if OS.has_environment("AGAIN"): var z := float(OS.get_environment("AGAIN")); OS.unset_environment("AGAIN"); again(z, "mammoth" if z > 0.0 else ""); return      # tries the menu's "again" once
-	print("played %.0f s in %.1f s, one step takes %.2f ms" % [T, (Time.get_ticks_msec() - t0) / 1000.0, (Time.get_ticks_msec() - t0) / float(i)]); leave()
+	print("played %.0f s in %.1f s, one step takes %.2f ms" % [T, (Time.get_ticks_msec() - t0) / 1000.0, spent / i]); leave()
 
 func again(z: float, ride := ""): start = z; riding = ride; set_process(false); hud.keep(); hero.man = null; pack.wolves.clear(); get_tree().reload_current_scene()
 
