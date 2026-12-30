@@ -19,26 +19,33 @@ Everything here is made by code; nothing is painted by hand and nothing is taken
                      photographs them; sheet_knight.py lays them out in the order of Artistar's sheet
     sheets/          the two style sheets: lists of pictures (lists/*.json: v1-v3 person, m1-m3 horse), both.sh takes them, sheet_person.py and sheet_horse.py lay them out
 
-The game (from 2026-12-30 evening, the first of three stages: deer, mammoth, walking mountain)
+The game (from 2026-12-30 evening; all three stages of the draft: deer, mammoth, walking mountain)
 
     make/beast.py    any four-legged animal: clay, planes, paint, hair, horns            (stag.py: the stag and the doe)
     make/gaits.py    how four legs go: hooves are planted first, joints follow           (stag_move.py -> game/models/stag.glb, doe.glb)
     make/knight_move.py  the knight's run (captured strides), leap, fall, seat, hold     -> game/models/knight.glb
     make/mammoth.py, mammoth_move.py, wolf.py, wolf_move.py   the giants and the sabre-toothed pack (mammoth.json: its skin, for climbing)
-    make/plants.py, land.py, sleeper.py, eye.py   trees, grass, the valley, the sleeping mountain and its eyes -> game/land/
-    sound/tones.py, game_sounds.py, wild_sounds.py, film_sound.py   all sounds and the music, calculated  -> game/sound/
+    make/plants.py, land.py, eye.py   trees, grass, the valley, the eyes of the mountain -> game/land/ (sleeper.py: an earlier mountain; land.py still takes the shape of its hollow from it)
+    make/mountain.py the mountain that walks, as rigid pieces of rock, its heights, the skin of its legs, what grows on it  -> game/land/hill*, legs*
+    make/title.py    the name over the sunrise                                           -> game/land/title.png
+    sound/tones.py, game_sounds.py, wild_sounds.py, high_sounds.py, film_sound.py   all sounds and the music, calculated  -> game/sound/
     game/play.gd     the game: play.tscn is the main scene. hero.gd the one who is played, wild.gd what an animal wants, beast.gd how it goes,
                      things.gd what stands in the way, eye.gd the camera, hud.gd key hints and menu, ear.gd sound, world.gd land, sky, light, robot.gd plays by itself
-                     hide.gd a skin so big that one climbs it, pack.gd and wolf.gd the pack, sleeper.gd the mountain that wakes, trail.gd the blade's light, bits.gd what flies
-                     when something breaks, birds.gd
-    game/film.gd     the film chase-1.mp4 (scene film.tscn, driven by tools/film.sh)
+                     hide.gd a skin so big that one climbs it, pack.gd and wolf.gd the pack, trail.gd the blade's light, bits.gd what flies when something breaks, birds.gd
+                     giant.gd the mountain: asleep, waking, getting up, walking on planted feet, and being steered; day.gd the hour, which goes on with what happens;
+                     clouds.gd the sea of clouds; night.gd fireflies and the other mountains
+    game/film.gd     the film chase-1.mp4 (scene film.tscn, driven by tools/film.sh); game/view.gd photographs the mountain alone
     game/raw.gd      models, land and sounds are read as they are at run time, not through the engine's import (their folders hold .gdignore)
     build.sh <out> windows|linux   one program file; needs the engine's export templates in $HOME/godot/export_templates/4.7.2.stable
-    tools/           play.sh the robot plays without pictures (LOG, TRACE for jerk.py), look.sh pictures at given moments, listen.sh sound in real time,
-                     win.sh the Windows program through wine, hands.py the packed program with real keys. Paths in them are those of the container they were made in (/home/user/film).
+    tools/           play.sh the robot plays without pictures (LOG, TRACE for jerk.py), look.sh pictures at given moments, shots.sh the same with several beginnings at once,
+                     listen.sh sound in real time, win.sh the Windows program through wine, hands.py the packed program with real keys. Paths in them are those of the container
+                     they were made in (/home/user/film).
+
+    Two spaces: until he is on the mountain's back everything stands in the valley. Up there the mountain's own space is the world (World.aloft) and the valley is moved
+    past below it, so that he, the deer and the trees up there stand still while it walks. World.high() answers for whichever of the two holds.
 
     Environment of the game for checks: START=<z> wakes further down the valley (-190: before the mammoths), ON=mammoth begins on its back (PACK=over: no wolves any more),
-    SEED, AGAIN=<z> tries the menu's new beginning, ROBOT=1|clumsy|wild plays by itself, OUT=<folder> AT=3,5.5 takes pictures, TO=<seconds> ends it, LOG=1, TRACE=<csv>, RECORD=<wav>, FPS, SCALE.
+    UP=back|oak|ride begins on the mountain (at the shoulders, at the tree on its head, accepted by it), HOUR=<0..7> holds the hour, SEED, AGAIN=<z> tries the menu's new beginning, ROBOT=1|clumsy|wild|falls|deer|still plays by itself, OUT=<folder> AT=3,5.5 takes pictures, TO=<seconds> ends it, LOG=1, TRACE=<csv>, RECORD=<wav>, FPS, SCALE.
     wine 9.0 falls over VirtualProtect(.., NULL) in the engine's own start; for the test only, three bytes of a copy are changed (45 31 c9 -> 49 89 e1 at 0x1400059cb). Windows itself allows the call.
 
 Style, as Artistar asked on 2026-12-30: drawn like a cartoon; see the project's art-style note. Later the same day: the protagonist is
@@ -51,6 +58,6 @@ Paths to the two sources come from the environment: MPFB2 (MakeHuman data as car
 Sources
 - Body mesh, shape targets, skeleton, weights: MakeHuman, CC0 1.0, https://static.makehumancommunity.org/about/license.html
 - Running: CMU Graphics Lab Motion Capture Database in the form published with dm_control. May be part of products that are sold, may not be resold as data. The raw file is not in this repository.
-- Letters on the sheets: IBM Plex Sans KR (OFL 1.1), not in this repository.
+- Letters on the sheets and in the picture of the title: IBM Plex Sans KR (OFL 1.1, https://github.com/IBM/plex/blob/master/LICENSE.txt), the font itself is not in this repository.
 
 A trap of the engine's language that has cost time: in `if a: x; if b: y` followed by a line with `else:`, the else belongs to the second `if`.

@@ -41,15 +41,15 @@ void fragment() {
 	vec3 c = mix(vec3(0.300, 0.262, 0.250), vec3(0.440, 0.360, 0.262), smoothstep(0.34, 0.66, layer)); c = mix(c, vec3(0.215, 0.205, 0.235), smoothstep(0.60, 0.74, n3(q / 31.0 + 4.0)) * 0.7);
 	c *= 0.84 + 0.30 * tone_;
 	// smaller stones in the big ones, two sizes, as far as one can still see them
-	dot_ = px; float ink = 0.0, glow = 0.0; vec3 lean = vec3(0.0); float see = smoothstep(0.50, 0.17, px);
+	dot_ = px; float ink = 0.0, glow = 0.0, core = 0.0, halo = 0.0; vec3 lean = vec3(0.0); float see = smoothstep(0.50, 0.17, px);
 	if (see > 0.0) {
 		vec3 t = q + vec3(q.y * 0.22, 0.0, q.y * -0.16) + (vec3(n3(q / 13.0), n3(q / 11.0 + 5.0), n3(q / 12.0 + 9.0)) - 0.5) * 9.0; vec4 s = stone(t * vec3(0.150, 0.082, 0.150)); float w = max(0.016 + 0.026 * wob, px * 0.10);
-		c *= 1.0 + (s.x - 0.5) * 0.26 * see; lean += (s.xyz - 0.5) * 0.62 * see; float gap = smoothstep(w * 1.4, w * 0.5, s.w);
-		ink = gap * smoothstep(0.30, 0.52, n3(q / 9.0 + 7.0)) * see * 0.78; glow = gap * smoothstep(0.60, 0.70, n3(q / 21.0 + 13.0));
+		c *= 1.0 + (s.x - 0.5) * 0.26 * see; lean += (s.xyz - 0.5) * 0.62 * see; float aa = px * 0.11, gap = smoothstep(w * 0.95 + aa, w * 0.95 - aa, s.w), hot = smoothstep(0.60, 0.70, n3(q / 21.0 + 13.0));                       // the pen's line has a clear edge, also close by
+		ink = gap * smoothstep(0.30, 0.52, n3(q / 9.0 + 7.0)) * see * 0.78; glow = gap * hot; core = smoothstep(w * 0.72, w * 0.16, s.w); halo = exp(-max(s.w - w, 0.0) / (w * 1.7)) * hot;          // where it glows: bright in the middle, and light on the rock beside it
 		float see2 = smoothstep(0.22, 0.06, px);
 		if (see2 > 0.0) {
 			s = stone((q + vec3(wob * 2.0, 0.0, q.y * 0.3)) * vec3(0.66, 0.40, 0.66) + 9.0); w = max(0.028 + 0.03 * wob, px * 0.6); c *= 1.0 + (s.y - 0.5) * 0.20 * see2; lean += (s.yzx - 0.5) * 0.44 * see2;
-			ink = max(ink, smoothstep(w * 1.4, w * 0.5, s.w) * smoothstep(0.46, 0.62, n3(q / 3.1)) * see2 * 0.70);
+			aa = px * 0.55; ink = max(ink, smoothstep(w * 0.95 + aa, w * 0.95 - aa, s.w) * smoothstep(0.46, 0.62, n3(q / 3.1)) * see2 * 0.70);
 		}
 	}
 	// what grows on it, and snow
@@ -66,7 +66,7 @@ void fragment() {
 	ALBEDO = c; rock_ = 1.0 - max(grown, white);
 	bent = normalize(n + lean); NORMAL = normalize((VIEW_MATRIX * (MODEL_MATRIX * vec4(bent, 0.0))).xyz);
 	float beat = 0.55 + 0.45 * sin(now * 1.7 - at.y * 0.055 + n3(q / 16.0) * 4.0);
-	EMISSION = vec3(5.2, 2.0, 0.42) * max(glow, 0.0) * alive * beat * beat;
+	EMISSION = (mix(vec3(3.3, 0.86, 0.15), vec3(5.4, 3.3, 1.05), core) * max(glow, 0.0) * beat + (c * vec3(1.9, 0.62, 0.16) + vec3(0.050, 0.014, 0.002)) * halo * (1.0 - glow) * (1.0 - grown) * (0.35 + 0.65 * beat)) * alive * beat;
 	ROUGHNESS = id / 127.0; METALLIC = 0.0; SPECULAR = 0.0;
 }
 

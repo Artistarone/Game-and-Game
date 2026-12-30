@@ -293,7 +293,8 @@ func lead(_hp: Vector3):
 func steer(dir: Vector3, push_: float, fast: bool):
 	# where he looks, there it goes
 	if push_ < 0.1: want = 0.0; return
-	var x := at + dir * 260.0; var edge := maxf(absf(x.x), absf(x.z)); if edge > 760.0: dir = (dir - Vector3(at.x, 0, at.z).normalized() * smoothstep(760.0, 980.0, edge) * 1.6).normalized()      # it does not leave the land it knows
+	var x := at + dir * 220.0; var out := maxf(smoothstep(330.0, 620.0, absf(x.x)), smoothstep(470.0, 760.0, absf(x.z)))
+	if out > 0.0: var a := lerp_angle(atan2(dir.x, dir.z), atan2(-at.x, -at.z * 0.5), out); dir = Vector3(sin(a), 0, cos(a))      # it does not leave the land it knows: at the end of the valley it comes round, and the whole of it lies before him
 	for o in others:                                                                 # and two mountains do not walk through each other
 		var d: Vector3 = o.at - at; d.y = 0.0; var m := d.length(); d = d.normalized(); var into := dir.dot(d); if m < 640.0 and into > 0.0: dir = (dir - d * into * smoothstep(640.0, 400.0, m) * 1.25).normalized()
 	want_yaw = atan2(-dir.x, -dir.z); want = (19.0 if fast else 10.0) * push_

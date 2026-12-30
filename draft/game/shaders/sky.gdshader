@@ -20,12 +20,15 @@ uniform float fine = 1.0;       // dots a line is wide, for a picture 720 high
 float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+// the same, but it closes in itself after so many steps to the side: the sky goes once round
+float n2p(vec2 p, float per) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float x0 = mod(i.x, per), x1 = mod(i.x + 1.0, per);
+	return mix(mix(h2(vec2(x0, i.y)), h2(vec2(x1, i.y)), f.x), mix(h2(vec2(x0, i.y + 1.0)), h2(vec2(x1, i.y + 1.0)), f.x), f.y); }
 float fbm(vec2 p) { return n2(p) * 0.52 + n2(p * 2.1 + 3.0) * 0.27 + n2(p * 4.4 + 9.0) * 0.14 + n2(p * 9.0) * 0.07; }
 
 // a row of round heaps: x = how far outside (less than 0: inside), y = light or shade there
 vec2 heap(vec2 p, float cells, float row) {
 	float d = 9.0, all = 0.0001, size = 0.0; vec2 centre = vec2(0.0);
-	vec2 s = p + (vec2(n2(p * 3.1), n2(p * 3.1 + 7.0)) - 0.5) * 0.10;
+	vec2 s = p + (vec2(n2p(p * 3.0, cells * 3.0), n2p(p * 3.0 + vec2(0.0, 27.0), cells * 3.0)) - 0.5) * 0.10;
 	for (int i = -2; i <= 2; i++) {
 		float c = floor(p.x) + float(i), m = mod(c, cells);
 		float r0 = h2(vec2(m, row * 3.0 + 1.0)), r1 = h2(vec2(m, row * 5.0 + 2.0));
@@ -40,7 +43,7 @@ vec2 heap(vec2 p, float cells, float row) {
 		}
 	}
 	vec2 l = (s - centre / all) / max(size / all, 0.05);
-	return vec2(d, dot(l, normalize(vec2(-0.55, 0.85))) + 0.30 + (n2(p * 4.0) - 0.5) * 0.45);
+	return vec2(d, dot(l, normalize(vec2(-0.55, 0.85))) + 0.30 + (n2p(p * 4.0, cells * 4.0) - 0.5) * 0.45);
 }
 
 float h3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
@@ -79,15 +82,16 @@ void sky() {
 	float wash = n2(d.xz / (abs(e) + 0.35) * 5.0) - 0.5; c *= 1.0 + wash * 0.035;
 	float a = atan(d.x, d.z);
 	if (e > 0.30) { vec2 z = d.xz / (e + 0.25); float st = n2(vec2(z.x * 1.1 + z.y * 0.4, z.y * 7.0 - z.x * 1.6)) * 0.65 + n2(vec2(z.x * 3.0, z.y * 22.0 - z.x * 5.0)) * 0.35; c = mix(c, vec3(0.97, 0.965, 0.93) * cloud_high, smoothstep(0.60, 0.72, st) * smoothstep(0.34, 0.55, e) * 0.42); }
+	float free = 1.0 - smoothstep(1.0 - (1.0 - r_) * 10.0, 1.0 - (1.0 - r_) * 3.4, s) * step(-0.05, to_sun.y); free *= 1.0 - moon * smoothstep(0.978, 0.991, dot(d, normalize(to_moon)));          // clouds dissolve where the sun or the moon stands
 	for (int k = 0; k < 3; k++) {                                     // heaps of cloud whose feet melt into the haze, small and pale far off
 		float q = float(k), cells = k == 0 ? 58.0 : (k == 1 ? 37.0 : 25.0), foot = k == 0 ? 0.080 : (k == 1 ? 0.165 : 0.315);
 		vec2 p = vec2(a / 6.2831853 * cells + now * (0.004 + 0.003 * q) + q * 3.3, (asin(clamp(e, -1.0, 1.0)) - foot) / 6.2831853 * cells);
 		if (p.y > -0.25 && p.y < 1.9) {
 			vec2 o = heap(p, cells, q); float w = clamp(fwidth(o.x), 0.0002, 0.012);
-			float melt = smoothstep(-0.12, 0.34, p.y + (n2(p * vec2(2.2, 5.0)) - 0.5) * 0.22), in_ = smoothstep(w, -w, o.x) * melt, far = 1.0 - q / 2.4;
+			float melt = smoothstep(-0.12, 0.34, p.y + (n2p(p * vec2(2.0, 5.0), cells * 2.0) - 0.5) * 0.22) * free, in_ = smoothstep(w, -w, o.x) * melt, far = 1.0 - q / 2.4;
 			vec3 body = mix(cloud_low, cloud_high, smoothstep(-0.05, 0.06, o.y));
 			body = mix(body, haze, 0.50 * far); c = mix(c, body, in_ * 0.97);
-			float wide = (0.8 + 1.1 * n2(p * 5.0)) * fine; c = mix(c, mix(ink * hill, haze, 0.25 + 0.35 * far), smoothstep(wide + 0.9, wide - 0.5, abs(o.x) / w) * 0.62 * melt * melt);
+			float wide = (0.8 + 1.1 * n2p(p * 5.0, cells * 5.0)) * fine; c = mix(c, mix(ink * hill, haze, 0.25 + 0.35 * far), smoothstep(wide + 0.9, wide - 0.5, abs(o.x) / w) * 0.62 * melt * melt);
 		}
 	}
 	for (int i = 0; i < 3; i++) {                                     // far hills
@@ -96,7 +100,7 @@ void sky() {
 		float y = (0.105 - q * 0.030) * (0.45 + 1.05 * n2(r)) + (n2(r * 3.7) - 0.5) * 0.028 + (n2(r * 13.0) - 0.5) * 0.008;
 		vec3 tone = mix(vec3(0.62, 0.72, 0.74), vec3(0.50, 0.60, 0.55), q * 0.5); tone *= hill; tone = mix(tone, haze, 0.55 - q * 0.14 + 0.35 * smoothstep(y, y - 0.05, e));
 		float in_ = smoothstep(y + 0.0008, y - 0.0008, e) * ridges;
-		float hatch = smoothstep(0.62, 0.70, n2(vec2(a * 160.0 + e * 420.0, e * 60.0))) * smoothstep(y - 0.045, y, e) * 0.16;
+		float hatch = smoothstep(0.62, 0.70, n2p(vec2(a / 6.2831853 * 1005.0 + e * 420.0, e * 60.0), 1005.0)) * smoothstep(y - 0.045, y, e) * 0.16;
 		c = mix(c, tone * (1.0 - hatch), in_);
 		c = mix(c, ink * hill, smoothstep(0.0022, 0.0006, abs(e - y)) * (0.34 + 0.12 * q) * ridges);
 	}

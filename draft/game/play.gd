@@ -67,7 +67,9 @@ func up_there(how: String):
 	# for checks: begins on the head of the mountain, UP=oak in front of the tree, UP=ride when it has accepted him, UP=back on its meadow
 	if how == "asleep":                                                             # on its back before it wakes
 		pack.state = Pack.OVER; hero.mount = null; hud.veil = 0.0; hero.firsts = {"top": true, "climb": true}; hero.p = giant.M * Vector3(40, 0, -60); hero.p.y = World.high(hero.p.x, hero.p.z); eye.first = true; hero.to(Hero.FOOT); hero.jolt = false; return
-	lying(false); pack.state = Pack.OVER; giant.stood(); hero.mount = null; hero.leg = {}; hud.veil = 0.0; hero.firsts = {"top": true, "climb": true, "rock": true, "aloft": true}; board(); hero.p = Vector3(66, 0, -96) if how == "back" else Vector3(1.0, 0, -168.0); hero.p.y = World.high(hero.p.x, hero.p.z); hero.yaw = PI; eye.yaw = PI; eye.first = true; eye.tip = 0.12; hero.to(Hero.FOOT); hero.jolt = false; day.first = false; day.hour = 4.0 if how != "ride" else 5.2; clouds.closed = 1.0
+	lying(false); pack.state = Pack.OVER
+	if OS.has_environment("SPOT"): var q := OS.get_environment("SPOT").split_floats(","); giant.at = Vector3(q[0], World.ground_(q[0], q[1]), q[1]); giant.yaw = deg_to_rad(q[2]); giant.want_yaw = giant.yaw          # for pictures: where the mountain stands
+	giant.stood(); hero.mount = null; hero.leg = {}; hud.veil = 0.0; hero.firsts = {"top": true, "climb": true, "rock": true, "aloft": true}; board(); hero.p = Vector3(66, 0, -96) if how == "back" else Vector3(1.0, 0, -168.0); hero.p.y = World.high(hero.p.x, hero.p.z); hero.yaw = PI; eye.yaw = PI; eye.first = true; eye.tip = 0.12; hero.to(Hero.FOOT); hero.jolt = false; day.first = false; day.hour = 4.0 if how != "ride" else 5.2; clouds.closed = 1.0
 	if how == "ride": hero.p = Hero.BROW; hero.p.y = World.high(hero.p.x, hero.p.z); accepted(); hero.to(Hero.RULE); hero.going = 0.0; hero.a = -1.0 / 30.0
 
 func herd(lead: String, n: int, at: Vector3, stags: int, does: int):
@@ -161,7 +163,7 @@ func step(real: float):
 	world.go(dt); if World.aloft: world.below(giant.M)
 	day.go(dt, self); clouds.go(dt, self); night.go(dt, self); if World.aloft and frames % 3 == 0: below(dt * 3.0)
 	if logs and OS.has_environment("CLIMBS") and hero.state == Hero.CLIMB and fmod(T, 0.5) < real: var o_ := giant.M.affine_inverse() * cam.global_position; var c_ := giant.on_axis(hero.leg, hero.lu, true); var hp_ := giant.M.affine_inverse() * hero.p; print("%.2f lu %.1f la %.2f  he %s  camera %s  from axis: he %.1f camera %.1f  out %.1f  dist %.1f  leg %s" % [T, hero.lu, hero.la, hp_.round(), o_.round(), Vector2(hp_.x - c_.x, hp_.z - c_.z).length(), Vector2(o_.x - c_.x, o_.z - c_.z).length(), eye.out_, eye.dist, hero.leg.kind])
-	if logs and OS.has_environment("HOURS") and fmod(T, 2.0) < real: print("%.2f    hour %.2f light %.2f mist %.2f closed %.2f camera at %.0f lu %.0f" % [T, day.hour, world.sun.light_energy, day.mist, clouds.closed, in_valley(cam.global_position).y, hero.lu])
+	if logs and OS.has_environment("HOURS") and fmod(T, 2.0) < real: print("%.2f    hour %.2f light %.2f mist %.2f closed %.2f camera at %.0f lu %.0f mountain at %.0f %.0f looks %.0f open %.0f" % [T, day.hour, world.sun.light_energy, day.mist, clouds.closed, in_valley(cam.global_position).y, hero.lu, giant.at.x, giant.at.z, rad_to_deg(giant.yaw), clouds.hole])
 	birds.go(dt); Things.more = giant.circles() if giant.state >= Giant.RISE and not World.aloft else []
 	for i in all.size():
 		var x := all[i]

@@ -17,7 +17,7 @@ var rush: AudioStreamPlayer
 var gale: AudioStreamPlayer                      # the wind high up, and what chirps in the grass at night
 var crickets: AudioStreamPlayer
 var swell: AudioStreamPlayer                     # leads into the music of the sunrise
-var ran := 0.0                                   # how long the music has run since the sunrise
+var ran := -1.0                                  # how long the music has run since the sunrise
 var dawn_left := -1.0
 var again := 0
 var since := 0.0
@@ -114,6 +114,7 @@ func go(dt: float, game):
 	if hush > 0.0 and not World.aloft: for n in names: aim[n] *= 1.0 - hush
 	for i in names.size():
 		var n: String = names[i]; level[n] = move_toward(level[n], aim[n], dt * (1.6 if aim[n] > level[n] else 0.7)); layers.set_sync_stream_volume(i, linear_to_db(maxf(level[n] * tunes, 0.001)))
+	if game.logs and OS.has_environment("HEAR") and fmod(game.w, 1.0) < dt: print("%.2f    heard: %s" % [game.w, ", ".join(names.filter(func(n): return level[n] > 0.02).map(func(n): return "%s %.2f" % [n, level[n]]))])
 	var late := smoothstep(3.2, 3.9, game.day.hour) * smoothstep(5.3, 4.7, game.day.hour); var up_: float = clampf(h.lu / 140.0, 0.0, 1.0) if h.state == Hero.CLIMB else (1.0 if World.aloft else 0.0)
 	gale.volume_db = linear_to_db(maxf(0.001, move_toward(db_to_linear(gale.volume_db), up_ * lerpf(0.20, 0.32, late), dt * 0.15))); crickets.volume_db = linear_to_db(maxf(0.001, move_toward(db_to_linear(crickets.volume_db), late * (0.0 if h.state in [Hero.CLIMB, Hero.CROWN, Hero.AIR] else 0.5), dt * 0.2)))
 	bird -= dt
@@ -140,13 +141,13 @@ func mountain(dt: float, h: Hero, game):
 		return
 	for n in names: aim[n] = 0.0
 	if won_ >= RAY - LEAD and won_ - dt < RAY - LEAD: swell.play()
-	if won_ >= RAY and won_ < RAY + 5.0 and ran < 0.0: ran = 0.0; music.play(0.0); level.dawn = 1.3; dawn_left = ROUND - 0.6
+	if won_ >= RAY and won_ < RAY + 5.0 and ran < 0.0: ran = 0.0; music.play(0.0); level.dawn = 1.85; dawn_left = ROUND - 0.6
 	if ran < 0.0: return
 	ran += dt; dawn_left -= dt; var where := fmod(ran, ROUND)
 	if again == 0 and game.clouds.hole > 100.0: again = 1                                         # and once more when the valley opens below
 	if again == 1 and dawn_left < 0.0 and where < 0.12: again = 2; dawn_left = ROUND - 0.6
 	if dawn_left > 0.0:
-		aim.dawn = 1.3
-		if again == 2 and where < 0.5: level.dawn = 1.3
+		aim.dawn = 1.85
+		if again == 2 and where < 0.5: level.dawn = 1.85
 	else:
-		var k := smoothstep(3.0, 14.0, g.speed) if h.state == Hero.RULE else 0.0; aim.calm = 0.55 * (1.0 - k); aim.ride = 0.25 + 0.45 * k; aim.giant = 0.75 * k; aim.horn = 0.75 * k; aim.gallop = 0.45 * smoothstep(12.0, 18.0, g.speed)
+		var k := smoothstep(3.0, 14.0, g.speed) if h.state == Hero.RULE else 0.0; aim.calm = 0.50 * (1.0 - k); aim.ride = 0.22 + 0.34 * k; aim.giant = 0.58 * k; aim.horn = 0.58 * k; aim.gallop = 0.40 * smoothstep(12.0, 18.0, g.speed)
