@@ -14,7 +14,7 @@ K = 100.
 THIGH, SHIN, ANKLE = 58., 56., 14.                                                    # hip to knee, knee to ankle, ankle to sole
 HIP = {'front': (92., -6., -80.), 'hind': (92., -6., 98.)}
 LIES = {'front': (114., 14., -92.), 'hind': (114., 14., 110.)}
-PATHS = [[(98, 26, -80), (90, 28, -86), (74, 41, -106), (46, 52, -118), (16, 56, -128)], [(98, 26, 98), (91, 28, 94), (84, 42, 62), (72, 55, 28), (62, 58, 4), (58, 57, -40), (46, 54, -92), (20, 56, -122)]]          # ways up from the four shoulders to the neck, both sides alike
+PATHS = [[(98, 26, -80), (88, 28, -83), (76, 33, -88), (64, 43, -96), (52, 51, -105), (38, 54, -114), (16, 56, -128)], [(98, 26, 98), (91, 28, 94), (84, 42, 62), (72, 55, 28), (62, 58, 4), (58, 57, -40), (46, 54, -92), (20, 56, -122)]]          # ways up from the four shoulders to the neck, both sides alike
 BOWL = (0., 61., -170.)                                                              # the crown: a small meadow between the two ridges of its head
 X0, X1, Z0, Z1 = -150, 150, -240, 180
 t0 = time.time(); say = lambda *a: print(round(time.time() - t0, 1), *a, flush=True)
@@ -158,6 +158,7 @@ def sheet(ms, x0, x1, z0, z1):
     H = np.full((z1 - z0 + 1, x1 - x0 + 1), -60.)
     for m in ms:
         for a, b, c in m['v'].reshape(-1, 3, 3):
+            if -150 < a[2] < -100 and abs(a[0]) > 38 and a[1] > 70: continue                   # one can walk below its horns
             d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2])
             if abs(d) < 1e-9: continue
             i0, i1 = int(np.ceil(min(a[0], b[0], c[0]))), int(np.floor(max(a[0], b[0], c[0]))); j0, j1 = int(np.ceil(min(a[2], b[2], c[2]))), int(np.floor(max(a[2], b[2], c[2]))); i0, i1, j0, j1 = max(i0, x0), min(i1, x1), max(j0, z0), min(j1, z1)
@@ -221,9 +222,9 @@ def grows(H):
         out[kind] = np.round(got, 2).tolist(); print(kind, len(got))
     bowl = lambda x, z: np.hypot(x, z - BOWL[2]); out['oak'] = [[5.5, -178.5, 1.35, .6]]; used.append((5.5, -178.5, 9.))
     wood = lambda x, z: noise2(np.array([x]), np.array([z]), 44, 71)[0]
-    put('pine', 620, lambda x, z, h, s: 12 < h < 104 and s < .95 and free(np.array([x]), np.array([z]))[0] < .1 and wood(x, z) > -.12 and bowl(x, z) > 26, .75, 1.55, 3.9)
-    put('bush', 90, lambda x, z, h, s: 14 < h < 80 and s < .7 and free(np.array([x]), np.array([z]))[0] < .5 and bowl(x, z) > 12, .7, 1.3, 3.0)
-    put('rock', 110, lambda x, z, h, s: 14 < h < 120 and s < .9 and free(np.array([x]), np.array([z]))[0] < .3 and bowl(x, z) > 13, .5, 2.0, 2.6)
+    put('pine', 620, lambda x, z, h, s: 12 < h < 104 and s < .95 and free(np.array([x]), np.array([z]))[0] < .1 and wood(x, z) > -.12 and bowl(x, z) > 26 and not (z < -172 and abs(x) < 20), .75, 1.55, 3.9)
+    put('bush', 90, lambda x, z, h, s: 14 < h < 80 and s < .7 and free(np.array([x]), np.array([z]))[0] < .5 and bowl(x, z) > 12 and not (z < -180 and abs(x) < 7), .7, 1.3, 3.0)
+    put('rock', 110, lambda x, z, h, s: 14 < h < 120 and s < .9 and free(np.array([x]), np.array([z]))[0] < .3 and bowl(x, z) > 13 and not (z < -180 and abs(x) < 9), .5, 2.0, 2.6)
     json.dump(out, open(f'{OUT}/hill.json', 'w'))
 
 

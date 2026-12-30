@@ -34,6 +34,9 @@ var want_yaw := 0.0
 var size := 1.0
 var breath := 1.0
 var throw := Vector2.ZERO                        # it shakes itself: roll and turn
+var throw_to := Vector2.ZERO
+var throw_v := Vector2.ZERO
+var pound := {}                                  # the foot it stamps with
 var nod := Vector2.ZERO                          # its head: up, and to its left
 var nod_to := Vector2.ZERO
 var glow := 0.0
@@ -168,8 +171,12 @@ func round_at(l: Dictionary, p: Vector3, u: float) -> float:
 func leg_near(p: Vector3, dir: Vector3, reach: float) -> Dictionary:
 	# the leg that a leap from p (in the valley) would reach, if there is one
 	if state != WALK: return {}
-	var best := {}; var least := reach
+	var best := {}; var least := reach; var own := M.affine_inverse() * p
 	for l in legs:
+		if p.y - l.p.y > 26.0:                                                      # he falls past it
+			var v: float = clampf(p.y - l.p.y, 26.0, TOP_U - 8.0); for k in 4: v = clampf(v + (own.y - on_axis(l, v, true).y) * 0.9, 16.0, TOP_U - 8.0)
+			var b := round_at(l, own, v); var o := M * spot(l, v, b); var n := o.distance_to(p); if n < least: least = n; best = {"l": l, "u": v, "a": b, "d": n}
+			continue
 		if l.swing and l.u < (1.0 - DUTY) * 0.93: continue
 		var d := Vector3(l.p.x - p.x, 0, l.p.z - p.z); if d.length() > 34.0 * size + reach or absf(p.y - l.p.y) > 30.0: continue
 		if d.normalized().dot(dir) < 0.25: continue
@@ -187,6 +194,10 @@ func walk(dt: float):
 	var sum := Vector2.ZERO
 	for l in legs:
 		var u := fposmod(phase - l.i * 0.25, 1.0); var air := 1.0 - DUTY
+		if pound.get("l") == l:                                                       # lifts it high and brings it down with all its weight
+			pound.t += dt; var h: float = 44.0 * size * smoothstep(0.0, 1.5, pound.t) * (1.0 - pow(clampf((pound.t - 1.75) / 0.42, 0.0, 1.0), 2.0)); var was: Vector3 = l.p; l.p = Vector3(pound.p.x, pound.p.y + h, pound.p.z); l.tip = -0.30 * smoothstep(0.0, 1.2, pound.t) * smoothstep(2.17, 1.8, pound.t); l.a = l.a.lerp(((l.p - was) / maxf(dt, 0.001) - l.v) / maxf(dt, 0.001), 1.0 - exp(-dt * 6.0)); l.v = (l.p - was) / maxf(dt, 0.001); l.u = 1.0
+			if pound.t > 2.17: l.to = pound.p; pound = {}; land(l, 2.4)
+			sum += Vector2(pound.p.y if not pound.is_empty() else l.p.y, 0.0) * 0.25; continue
 		if stirring and u < air and not l.swing and u < 0.12: l.swing = true; l.from = l.p; l.yaw0 = l.yaw; l.u = u
 		if l.swing:
 			if u >= air or u < l.u - 0.5: land(l)
@@ -202,14 +213,14 @@ func walk(dt: float):
 	var front := 0.0; var hind := 0.0
 	for l in legs: if l.kind == "front": front += (l.from.lerp(l.to, l.u / (1.0 - DUTY)).y if l.swing else l.p.y) * 0.5
 	for l in legs: if l.kind == "hind": hind += (l.from.lerp(l.to, l.u / (1.0 - DUTY)).y if l.swing else l.p.y) * 0.5
-	dip = move_toward(dip, 0.0, dt * 1.6); lean.x = lerpf(lean.x, atan2(front - hind, 178.0 * size) * 0.6 + 0.012 * go_ * sin(c * 2.0 + 0.6), 1.0 - exp(-dt * 1.5)); lean.y = lerpf(lean.y, 0.028 * go_ * sin(c - 0.9), 1.0 - exp(-dt * 1.5)); sway = sway.lerp(Vector3(-4.5 * go_ * sin(c - 0.9), -1.8 * go_ * cos(c * 4.0) - dip, 0), 1.0 - exp(-dt * 2.5))
+	raise -= dt; dip = move_toward(dip, 0.0, dt * 1.6); lean.x = lerpf(lean.x, (0.0 if raise < 0.0 else 0.085) + (0.0 if pound.is_empty() or pound.t > 1.8 else 0.075) + atan2(front - hind, 178.0 * size) * 0.6 + 0.012 * go_ * sin(c * 2.0 + 0.6), 1.0 - exp(-dt * 1.5)); lean.y = lerpf(lean.y, 0.028 * go_ * sin(c - 0.9), 1.0 - exp(-dt * 1.5)); sway = sway.lerp(Vector3(-4.5 * go_ * sin(c - 0.9), -1.8 * go_ * cos(c * 4.0) - dip, 0), 1.0 - exp(-dt * 2.5))
 
 var dip := 0.0
 func neutral(l: Dictionary, R: Basis) -> Vector3: var q: Vector3 = at + R * Vector3(l.hip.x * 1.05, 0, l.hip.z) * size; q.y = 0.0; return q
 
-func land(l: Dictionary):
-	l.swing = false; l.p = l.to; l.p.y = ground.call(l.p.x, l.p.z); l.tip = 0.0; l.v = Vector3.ZERO; l.a = Vector3(0, 40.0, 0); dip = 2.4 * clampf(speed / 6.0, 0.3, 1.2)
-	if on_foot.is_valid(): on_foot.call(l)
+func land(l: Dictionary, hard := 1.0):
+	l.swing = false; l.p = l.to; l.p.y = ground.call(l.p.x, l.p.z); l.tip = 0.0; l.v = Vector3.ZERO; l.a = Vector3(0, 40.0, 0); dip = 2.4 * clampf(speed / 6.0, 0.3, 1.2) * hard
+	if on_foot.is_valid(): on_foot.call(l, hard)
 
 func circles() -> Array:
 	# where its feet are, for those who run about between them: x, z, how wide, how high
@@ -238,7 +249,11 @@ func go(dt: float, game):
 			game.shake(0.45 + 0.35 * sin(t * 1.7)); stone(dt, game)
 			if a > 1.16: throw = Vector2.ZERO; up = Vector2.ONE; to(WALK); game.stands(self)
 		WALK:
-			if t > 5.0 and not calm: want = 5.8; lead(hp)
+			if game.hero.state == Hero.CROWN or game.hero.state == Hero.RULE: pass
+			elif calm and not World.aloft: want = 0.0                                    # it waits for him
+			elif t > 5.0: want = 5.8; lead(hp)
+			throw_v += ((throw_to - throw) * 9.0 - throw_v * 3.4) * dt; throw += throw_v * dt
+			if not pound.is_empty(): want = minf(want, 2.0)
 			walk(dt)
 	seen(dt, hp, far); nod = nod.lerp(nod_to, 1.0 - exp(-dt * 1.1)); alive(glow); pose(); transform = Transform3D() if World.aloft else M; roll(dt, game)
 
@@ -246,12 +261,36 @@ func to(s: int): state = s; t = 0.0
 
 func ease_(x: float) -> float: return x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
 
+var raise := 0.0                                 # its head goes up, to call
 var turning := -1.0                               # which way along the valley it is going: -1 back towards the first meadow
 func lead(_hp: Vector3):
 	# along the open valley, and round at its end
 	if at.z < -560.0: turning = 1.0
 	elif at.z > 560.0: turning = -1.0
 	var z := at.z + turning * 170.0; var to_ := Vector3(World.way(z) * 0.7, 0, z) - at; want_yaw = atan2(-to_.x, -to_.z)
+
+func steer(dir: Vector3, push_: float, fast: bool):
+	# where he looks, there it goes
+	if push_ < 0.1: want = 0.0; return
+	var x := at + dir * 260.0; var edge := maxf(absf(x.x), absf(x.z)); if edge > 760.0: dir = (dir - Vector3(at.x, 0, at.z).normalized() * smoothstep(760.0, 980.0, edge) * 1.6).normalized()      # it does not leave the land it knows
+	want_yaw = atan2(-dir.x, -dir.z); want = (19.0 if fast else 10.0) * push_
+
+func stomp():
+	if state != WALK or not pound.is_empty(): return
+	var best := {}; for l in legs: if l.kind == "front" and not l.swing and (best.is_empty() or l.u < best.u): best = l
+	if not best.is_empty(): pound = {"l": best, "t": 0.0, "p": best.p}
+
+const PATHS := [[Vector2(98, 98), Vector2(91, 94), Vector2(84, 62), Vector2(72, 28), Vector2(62, 4), Vector2(58, -40), Vector2(46, -92), Vector2(20, -122), Vector2(4, -140), Vector2(0, -160), Vector2(0, -174)], [Vector2(98, -80), Vector2(88, -83), Vector2(76, -88), Vector2(64, -96), Vector2(52, -105), Vector2(38, -114), Vector2(16, -128), Vector2(4, -140), Vector2(0, -160), Vector2(0, -174)]]
+static func upwards(p: Vector3, on_ := 13.0) -> Vector3:
+	# the way over its back to its head, for those who want to go there
+	var s := 1.0 if p.x >= 0.0 else -1.0; var q := Vector2(p.x * s, p.z); var best := 1e9; var to := Vector2.ZERO
+	for w in PATHS:
+		for i in w.size() - 1:
+			var c := Geometry2D.get_closest_point_to_segment(q, w[i], w[i + 1]); var d := c.distance_to(q); if d >= best - 0.01: continue
+			best = d; var left := on_; var a := c; var k: int = i + 1
+			while k < w.size() - 1 and a.distance_to(w[k]) < left: left -= a.distance_to(w[k]); a = w[k]; k += 1
+			to = a.move_toward(w[k], left)
+	return Vector3(to.x * s, 0, to.y)
 
 var wide_ := 1.0
 func seen(dt: float, hp: Vector3, _far: float):
@@ -269,7 +308,7 @@ func seen(dt: float, hp: Vector3, _far: float):
 		e["a"] = lerp_angle(e.get("a", 0.0), a, 1.0 - exp(-dt * 7.0)); e["b"] = lerpf(e.get("b", 0.0), b, 1.0 - exp(-dt * 7.0))
 		e.ball.rotation = Vector3(-e.b, e.a, 0); e.wide = lerpf(e.wide, 0.17 + 0.03 * sin(w * 0.8) if e.open > 0.4 else 0.34, 1.0 - exp(-dt * 1.3)); e.m.set_shader_parameter("pupil", e.wide); lids(e)
 	if state == WALK or state == RISE:
-		if World.aloft: nod_to = Vector2.ZERO
+		if World.aloft: nod_to = Vector2.ZERO                                         # he stands on it: then it lifts all of itself
 		else: var q: Vector3 = M.affine_inverse() * hp - NECK; nod_to = Vector2(clampf(atan2(q.y, Vector2(q.x, q.z).length()) * 0.5, -0.22, 0.12), clampf(atan2(-q.x, -q.z) * 0.6, -0.30, 0.30) if q.z < 20.0 else 0.0)
 
 func stone(dt: float, game):

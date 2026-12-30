@@ -29,6 +29,8 @@ var record: AudioEffectRecord
 var pack: Pack
 var giant: Giant
 var down: Array[Wild] = []                       # the animals of the valley, while he is on the mountain
+var day := Day.new()
+var clouds: Clouds
 var later: Array = []                            # what is to happen after a while: when, what
 var freeze := 0.0                                # the moment stands still when a blow lands
 
@@ -42,7 +44,7 @@ func _ready():
 	puffs = Puffs.new(); add_child(puffs); birds = Birds.new(); add_child(birds); ear = Ear.new(); add_child(ear); hud = Hud.new(); hud.game = self; add_child(hud)
 	var z := float(OS.get_environment("START")) if OS.has_environment("START") else start; var y0 := atan2(World.way(z + 46.0) + 6.0 - World.way(z), 46.0); hero = Hero.new(self, Vector3(World.way(z), 0, z), y0); add_child(hero.man); eye.yaw = y0
 	herd("stag", 0, Vector3(World.way(-554.0) + 6.0, 0, -554.0), 1, 6); herd("stag", 1, Vector3(World.way(-385.0) - 14.0, 0, -385.0), 1, 5); giants(2, z + 1.0 if OS.has_environment("ON") else -118.0)
-	logs_(); pack = Pack.new(self, 3); world.broke = broken
+	logs_(); pack = Pack.new(self, 3); world.broke = broken; clouds = Clouds.new(); world.add_child(clouds)
 	if OS.has_environment("ON"):
 		var m: Wild = herds[2][0]; m.b.yaw = y0; m.put(0.0); m.mode = Wild.HELD; m.tame = true; hero.mount = m; hero.yaw = y0; hero.cz = m.b.seat.z; hero.ca = 0.0; hero.weights = {"top_sit": 1.0}; hero.firsts = {"top": true, "climb": true}; hero.to(Hero.TOP); hero.jolt = false; hud.veil = 0.0
 		if OS.get_environment("PACK") == "over": pack.state = Pack.OVER
@@ -95,6 +97,8 @@ func _unhandled_input(ev: InputEvent):
 	if ev is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED: eye.mouse(ev.relative * mouse_speed)
 	if ev is InputEventJoypadButton: hud.pad = true
 	elif ev is InputEventKey: hud.pad = false
+	if ev is InputEventMouseButton and ev.pressed and ev.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]: eye.wheel(-1.0 if ev.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0)
+	if ev is InputEventJoypadButton and ev.pressed and ev.button_index in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]: eye.wheel(-2.0 if ev.button_index == JOY_BUTTON_DPAD_UP else 2.0)
 	if ev is InputEventMouseButton and ev.pressed and not hud.open and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif ev.is_action_pressed("menu"): hud.menu(not hud.open)
 
@@ -127,6 +131,7 @@ func step(real: float):
 	later = later.filter(func(e): return w < e[0])
 	giant.go(dt, self); hero.go(dt, eye.yaw); if not World.aloft: pack.go(dt)
 	world.go(dt); if World.aloft: world.below(giant.M)
+	day.go(dt, self); if clouds: clouds.go(dt, self)
 	birds.go(dt); Things.more = giant.circles() if giant.state >= Giant.RISE and not World.aloft else []
 	for i in all.size():
 		var x := all[i]
@@ -135,7 +140,7 @@ func step(real: float):
 		x.think(dt * (3.0 if x.far else 1.0), self)
 		if not x.far: hooves(x.b)
 	if hero.mount: hooves(hero.mount.b)
-	frames += 1; puffs.go(dt); tread(); eye.go(real, hero, world); world.clear_view(cam.global_position, hero.hips); ear.go(real, self); hud.go(real)
+	frames += 1; puffs.go(dt); tread(); eye.go(real, hero, world); world.spared = Vector2(Hero.OAK.x, Hero.OAK.z) if hero.state == Hero.CROWN else Vector2.INF; world.clear_view(cam.global_position, hero.hips); ear.go(real, self); hud.go(real)
 	if robot and not (hero.hips.is_finite() and cam.global_position.is_finite() and hero.hips.y > World.high(hero.hips.x, hero.hips.z) - 1.0 and absf(hero.p.x) < 995.0 and absf(hero.p.z) < 995.0) and frames % 30 == 0: print("%.2f  WRONG PLACE %s %s %s" % [T, Hero.NAMES[hero.state], hero.hips, cam.global_position])
 	if trace: var c := cam.global_position; var h := hero.hips; var k := hero.man.skel.global_transform * hero.man.g(hero.man.at["head"]).origin; trace.store_csv_line(PackedStringArray([str(T), str(hero.state), str(hero.rate), str(c.x), str(c.y), str(c.z), str(h.x), str(h.y), str(h.z), str(k.x), str(k.y), str(k.z), str(eye.yaw + eye.swing), str(cam.fov), str(hero.tilt), str(hero.p.x), str(hero.p.y), str(hero.p.z), str(hero.yaw), str(hero.mount.b.leap if hero.mount else -2.0), str(hero.mount.b.pitch_ if hero.mount else 0.0), str(hero.mount.b.lift if hero.mount else 0.0), str(hero.speed), str(eye.at.x), str(eye.at.y), str(eye.at.z), str(eye.dist)]))
 
@@ -310,11 +315,31 @@ func stands(m: Giant):
 	if logs: print("%.2f  it stands" % T)
 	ear.play("mountain", m.face(), 1.0, 1.2, 6.0); ear.state("STANDS"); m.nod_to.x = 0.16
 
-func footfall(l: Dictionary):
+func home_again(m: Wild):
+	# one of those that live up there, back on its meadow
+	m.air = false; m.mode = Wild.GRAZE; m.p = m.home; m.p.y = World.high(m.p.x, m.p.z); m.speed = 0.0; m.put(0.0)
+
+func plumps(p: Vector3):
+	# he has fallen from very high
+	shake(0.8); ear.play("boom", p, 1.3, 0.8, 0.0); world.dent(p, 3.2, 0.7); puffs.burst(p, 6.0, 14, 2.4, 2.0); world.bits.burst("stone", p, 14, 0.24, Vector3.UP * 6.0, 5.0); note("falls from the mountain")
+
+var won_at := -1.0                               # when the mountain has accepted him
+func steering() -> bool: return won_at > 0.0 and w > won_at + 5.0
+
+func feels_him(): giant.raise = 2.2; ear.play("mountain", giant.face(), 1.12, 1.0, 6.0); shake(0.5); note("it feels him")
+func heaves(side: float): ear.play("grind", giant.face(), 0.9 + 0.2 * randf(), 1.1, 5.0); ear.play("quake", giant.face(), 1.1, 0.7, 4.0); shake(0.75); note("it shakes itself %d" % int(side))
+
+func accepted():
+	# from now on it carries him
+	if logs: print("%.2f  the mountain carries him" % T)
+	giant.calm = true; giant.raise = 6.0; won_at = w; ear.play("mountain", giant.face(), 0.9, 1.2, 6.0); ear.state("SUNRISE"); hud.state("SUNRISE")
+
+func footfall(l: Dictionary, hard := 1.0):
 	# a foot of the mountain comes down
 	var p: Vector3 = l.p; var d := in_valley(hero.hips).distance_to(p); var k := smoothstep(420.0, 24.0, d)
 	if logs: print("%.2f    a foot comes down %.0f m away" % [T, d])
-	if World.aloft: shake(0.16); ear.play("boom", hero.hips - Vector3.UP * 30.0, 0.6, 0.8, 0.0); return
+	if World.aloft: shake(0.16 if hard < 2.0 else 0.7); ear.play("boom", hero.hips - Vector3.UP * 30.0, 0.6, 0.8 * hard, 0.0); if hard > 2.0: ear.play("stamp", hero.hips - Vector3.UP * 20.0, 0.5, 1.4, 4.0); clouds.wave(p)
+	if World.aloft: return
 	shake(0.18 + 0.95 * k * k); ear.play("boom", p, 0.62, 1.8, 6.0); ear.play("crash", p, 0.5, 1.2, 4.0); world.dent(p, 26.0, 2.6)
 	puffs.burst(p, 30.0, 18, 4.6, 30.0); for o in Things.near(p, 27.0): if Wild.breaks(o): world.fell(o, Vector3(o.x - p.x, 0, o.y - p.z).normalized(), 9.0)
 	world.bits.burst("stone", p + Vector3.UP * 2.0, 26, 1.0, Vector3.UP * 13.0, 26.0); birds.up(p, 8, 40.0, p)

@@ -77,7 +77,7 @@ void fragment() {
 	float close = smoothstep(0.10, 0.40, mine);
 	if (!sky) {
 		vec3 own = max(col - 1.35, 0.0); col = min(col, 1.35); float l = dot(col, vec3(0.30, 0.59, 0.11));
-		col = mix(vec3(l), col, full) * mix(dim, lit, smoothstep(0.03, 0.42, l)) + own;
+		col = (id > 124.0 ? col : mix(vec3(l), col, full) * mix(dim, lit, smoothstep(0.03, 0.42, l))) + own;                // clouds know their own colours
 		float s = max(dot(normalize(p), to_sun), 0.0); col = mix(col, mix(haze, blaze, s * s * s), pow(smoothstep(fog.x, fog.y, length(p)), fog.z) * fog.w);
 	}
 	col = mix(col, min(col * 1.55 + 0.03, vec3(1.0)), bright * 0.5 * close);

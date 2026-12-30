@@ -24,6 +24,13 @@ var show_at := Vector3.ZERO                       # something worth seeing: it t
 var show_t := 0.0
 func show(p: Vector3, s: float): show_at = p; show_t = s
 
+var afar := 8.0                                   # how far away the one who rides a mountain wants to look at it
+var by_hand := false                             # the wheel has been turned
+var alone := false                               # it goes once round the mountain by itself
+var tour := 0.0
+var yaw0 := 0.0
+func wheel(k: float): afar = clampf(afar * pow(1.16, k), 6.0, 620.0); by_hand = true
+
 func mouse(d: Vector2):
 	yaw = wrapf(yaw - d.x, -PI, PI); tip = clampf(tip + d.y, -0.45, 1.25); quiet = 0.0
 
@@ -42,13 +49,20 @@ func go(dt: float, hero: Hero, world: World):
 		Hero.GRASP: want = 9.5; up = 2.0; wide = 56.0; s = 0.0
 		Hero.CLIMB: want = lerpf(9.0, 13.0, smoothstep(10.0, 90.0, hero.lu)); up = 1.7; wide = 60.0; s = 0.0
 		Hero.VAULT: want = 7.5; up = 1.6; wide = 56.0; s = 0.3
+		Hero.CROWN: want = 9.0; up = 2.2; wide = 60.0; s = 0.0
+		Hero.RULE:
+			if hero.a < dt * 0.5: by_hand = hero.firsts.has("ruled"); alone = not by_hand; tour = 0.0; yaw0 = yaw; hero.firsts["ruled"] = true
+			tour += dt; if tour > 3.0 and (quiet < 0.3 or hero.want.move.length() > 0.3): alone = false
+			if not by_hand: afar = lerpf(8.0, 400.0, pow(smoothstep(2.5, 22.0, tour), 1.5))
+			if alone: yaw = wrapf(yaw0 + wrapf(PI - yaw0, -PI, PI) * smoothstep(0.0, 4.0, tour) + TAU * smoothstep(3.0, 36.0, tour), -PI, PI); tip = lerpf(tip, 0.13, 1.0 - exp(-dt * 0.8)); if tour > 36.0: alone = false
+			want = afar; up = 1.7; wide = 58.0; s = 0.0
 	if on and hero.mount.air: want *= 1.10
 	if on and hero.mount.b.act == "call": want *= 0.86; up *= 0.80
 	if hero.state == Hero.GRAB and hero.a < 0.05 and hero.mount.big: swing_to = 0.0
 	elif hero.state == Hero.GRAB and hero.a < 0.05: swing_to = 1.0 if world.sun.transform.basis.z.dot(Vector3(-cos(yaw), 0, sin(yaw))) > 0.0 else -1.0          # to the side the light comes from
 	var aim := swing_to * (1.05 if not hero.firsts.has("grab") else 0.6) if hero.state == Hero.GRAB else 0.0; var k_ := 26.0 if hero.state == Hero.GRAB else 7.0
 	swinging += ((aim - swing) * k_ - swinging * 2.0 * sqrt(k_)) * dt; swing += swinging * dt
-	var p := hero.p + Vector3.UP * up
+	var p := hero.p + Vector3.UP * up; if hero.state == Hero.RULE: p = p.lerp(Vector3(0, 30, -36), smoothstep(30.0, 240.0, dist))
 	if first: at = p; first = false; dist = want
 	var stiff := Vector3(14.0, 7.0, 14.0); if hero.state == Hero.GRAB: stiff = Vector3(9.0, 6.0, 9.0)
 	at.x = lerpf(at.x, p.x, 1.0 - exp(-dt * stiff.x)); at.z = lerpf(at.z, p.z, 1.0 - exp(-dt * stiff.z)); at.y = lerpf(at.y, p.y, 1.0 - exp(-dt * stiff.y))
@@ -63,6 +77,7 @@ func go(dt: float, hero: Hero, world: World):
 	var yw := yaw + swing; var f := Vector3(sin(yw) * cos(tip), -sin(tip), cos(yw) * cos(tip)); var r := Vector3(-cos(yw), 0, sin(yw)); var eye := at - f * dist + r * side
 	if hero.state in [Hero.CLIMB, Hero.GRASP] and not hero.leg.is_empty():               # never inside the leg
 		var ax: Vector3 = hero.game.giant.on_axis(hero.leg, hero.lu, World.aloft); var e := eye - ax; e.y = 0.0; var far: float = (hero.p - ax).length() + 1.6; if e.length() < far: e = e.normalized() * far; eye.x = ax.x + e.x; eye.z = ax.z + e.z
+	if hero.state == Hero.RULE and dist > 12.0: eye = clear_of(eye, dt)
 	var g := World.high(eye.x, eye.z) + 0.40; if eye.y < g: eye.y = g
 	var over_ := 0.0
 	if on:                                                                        # no big animal between: the camera goes over it
@@ -71,8 +86,15 @@ func go(dt: float, hero: Hero, world: World):
 			var ax := Vector3(sin(x.b.yaw), 0, cos(x.b.yaw)); var e: Vector3 = eye - x.p; e.y = 0.0; var along := clampf(e.dot(ax), -1.4 * x.b.size, 1.8 * x.b.size); var r2: float = (e - ax * along).length(); var top_: float = x.p.y + 5.2 * x.b.size
 			over_ = maxf(over_, smoothstep(5.0 * x.b.size, 2.4 * x.b.size, r2) * maxf(0.0, top_ - eye.y))
 	over = lerpf(over, over_, 1.0 - exp(-dt * 3.0)); eye.y += over
-	for k in 3:                                                                   # nothing of the land between him and the camera
+	if hero.state != Hero.RULE or dist < 12.0: for k in 3:                                                                   # nothing of the land between him and the camera
 		var q := at.lerp(eye, 0.35 + 0.25 * k); var land := World.high(q.x, q.z) + 0.25 - q.y; if land > 0.0: eye.y += land * 1.3
 	shake = maxf(0.0, shake - dt * 1.4); var z := shake * shake; roll = lerpf(roll, clampf(-hero.mount.spin * 0.018, -0.05, 0.05) if hero.state in [Hero.RIDE, Hero.TOP] else 0.0, 1.0 - exp(-dt * 4.0))
 	cam.look_at_from_position(eye, at + f * 6.0 + r * side * 0.5); cam.rotate_object_local(Vector3.BACK, roll + z * 0.07 * sin(t * 37.0)); cam.h_offset = z * 0.35 * sin(t * 41.0); cam.v_offset = z * 0.35 * sin(t * 47.0 + 1.0); cam.fov = fov
 	world.look(cam)
+
+var lift := 0.0
+func clear_of(e: Vector3, dt: float) -> Vector3:
+	# from far: over the peaks of the one he rides, and never under the land below
+	var need := 0.0; for k in range(1, 9): var q := at.lerp(e, k / 8.0); need = maxf(need, (World.high(q.x, q.z) + 7.0 - q.y) * (1.0 if k == 8 else 8.0 / k * (0.5 + 0.5 * k / 8.0) * smoothstep(170.0, 70.0, dist)))
+	lift = lerpf(lift, need, 1.0 - exp(-dt * 1.8)); e.y += lift; var m: Transform3D = World.me.transform.affine_inverse(); var v := m * e; var low := World.ground_(v.x, v.z) + 5.0; if v.y < low: v.y = low; e = m.affine_inverse() * v
+	return e

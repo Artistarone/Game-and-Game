@@ -33,7 +33,14 @@ func think(dt: float):
 			var d: float = h.p.distance_to(l.p if not l.swing else l.to) + (0.0 if l.swing or l.u < 0.7 else 60.0); if d < least: least = d; best = l
 		w.move = toward(best.p if not best.swing else best.to); w.run = least > 60.0; if not h.way_up.is_empty() and not best.swing: w.leap = true
 		return
+	if World.aloft and h.state in [Hero.FOOT, Hero.RIDE]:
+		var to := Giant.upwards(h.p); if h.p.distance_to(Hero.OAK) < 22.0: to = Hero.OAK + Vector3(0, 0, 2.0)
+		w.move = toward(to); w.run = true; if h.near_oak and h.a > 0.6: w.leap = true
+		if g.logs and fmod(g.T, 3.0) < dt: print("%.2f      at %s towards %s speed %.1f" % [g.T, h.p.round(), to.round(), h.speed])
+		return
 	match h.state:
+		Hero.CROWN: if absf(h.tilt) > 0.1: w.move = Vector2(-signf(h.pull) if h.pull != 0.0 and signf(h.tilt) != signf(h.pull) else signf(h.tilt) * 0.6, 0)
+		Hero.RULE: if h.going > 10.0: w.move = Vector2(0.35 if fmod(h.going, 50.0) > 30.0 else 0.0, 1.0); w.run = fmod(h.going, 40.0) > 22.0; w.leap = fmod(h.going, 23.0) < dt
 		Hero.WAKE: if t > 1.6: w.move = Vector2(0, 1)
 		Hero.FOOT:
 			var best: Wild = null

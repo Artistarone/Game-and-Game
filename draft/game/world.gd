@@ -208,13 +208,14 @@ func fell(o: Vector4, dir: Vector3, hard: float):
 	if broke.is_valid(): broke.call("crack" if tree else "smash", p + Vector3.UP, s)
 
 var hidden: Array = []
+var spared := Vector2.INF                        # the tree he holds on to
 func clear_view(from: Vector3, to: Vector3):
 	# trees that stand, fall or lie between the camera and him are not drawn for as long as they do
 	var now: Array = []; var d := to - from; var l := d.length(); if l > 4.0:
 		d /= l; var end := from + d * (l - 2.6)
 		for k in range(0, int(l), 3):
 			for o in Things.near(from + d * k, 4.2):
-				if o.w < 5.0: continue
+				if o.w < 5.0 or absf(o.x - spared.x) + absf(o.y - spared.y) < 0.1: continue
 				var e = stand.get(Vector2(o.x, o.y)); if e == null or now.has(e): continue
 				var foot := Vector3(o.x, high(o.x, o.y), o.y); if between(from, end, foot, Vector3.UP, e.size, 2.3 if e.kind.begins_with("oak") else 1.75): now.append(e)
 		for e in lying: if (e.p - from).length_squared() < 500.0 and between(from, end, e.p, Basis(e.axis, e.a) * Vector3.UP, e.s, 1.9): now.append(e)

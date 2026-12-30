@@ -75,10 +75,16 @@ func go(dt: float):
 			elif done.get("SPRING", 0) < 3 and h.a > 5.0 and h.spring > 1.2: k = "SPACE"
 			if h.lu > 24.0: done["UP"] = 1
 			if h.spring < dt * 1.5: done["SPRING"] = done.get("SPRING", 0) + 1
+		Hero.CROWN: if absf(h.pull) > 0.0 and h.held > 2.6: k = "A" if h.pull > 0.0 else "D"; hint_side = -h.pull
+		Hero.RULE:
+			if h.going > 9.0 and done.get("STEER", 0) < 1: k = "W"
+			elif h.going > 26.0 and done.get("POUND", 0) < 1: k = "SPACE"
+			if h.game.giant.speed > 6.0: done["STEER"] = 1
+			if not h.game.giant.pound.is_empty(): done["POUND"] = 1
 		Hero.WAKE: if since > 2.4 and h.going == 0.0: k = "W"
 		Hero.FOOT:
 			if game.foes_near(h.p) < 3.4: k = "CLICK"
-			elif h.chance or not h.way_up.is_empty(): k = "SPACE"
+			elif h.chance or h.near_oak or not h.way_up.is_empty(): k = "SPACE"
 			elif done.get("SHIFT", 0) < 1 and game.near_flight() < 60.0 and since > 1.0: k = "SHIFT"
 			if h.want.run and h.speed > 8.0: done["SHIFT"] = 1
 		Hero.AIR: if h.chance: k = "SPACE"

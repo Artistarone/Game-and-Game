@@ -54,6 +54,9 @@ var way_up := {}                                 # the leg a leap would reach no
 var spring := 9.0                                # since he sprang upwards along the rock
 var slip := 0.0                                  # how far he is still going to slide down
 var edge := Transform3D()
+const OAK := Vector3(5.5, 61, -178.5)            # the old tree on its head
+const BROW := Vector3(0, 61, -187.5)             # where he stands when it carries him
+var near_oak := false
 
 func _init(game_, at: Vector3, yaw_: float):
 	game = game_; p = at; yaw = yaw_; man = Knight.new(); trail = Trail.new(); man.add_child(trail)
@@ -81,7 +84,12 @@ func go(dt: float, look: float):
 		GRASP: grasp(dt)
 		CLIMB: climb(dt, m)
 		VAULT: vault(dt)
+		CROWN: crown(dt, m)
+		RULE: rule(dt, dir, push_, look)
 	want.leap = false; want.off = false; want.hit = false; blade(dt)
+	if World.aloft and state in [AIR, TUMBLE, RIDE, BUCK] and p.y < 14.0 and World.high(p.x, p.z) < -100.0:        # down beside the mountain
+		if mount: vel = Vector3(sin(yaw), 0, cos(yaw)) * mount.speed + Vector3.UP * mount.vy; p = mount.p + Vector3.UP * 0.6; mount.b.buck = 0.0; game.home_again(mount); mount = null; to(AIR)
+		game.alight()
 	var wind := -hips_v
 	man.cloth(dt, wind, mount.b if mount else null)
 
@@ -119,7 +127,7 @@ func foot(dt: float, dir: Vector3, push_: float):
 	going = going + dt if push_ > 0.7 else 0.0
 	var top := 0.0
 	if push_ > 0.1: top = (9.1 if want.run else lerpf(5.9, 8.6, smoothstep(0.7, 2.0, going))) * push_
-	var slope := (World.high(p.x + dir.x * 1.5, p.z + dir.z * 1.5) - World.high(p.x, p.z)) / 1.5; top *= clampf(1.05 - maxf(slope, 0.0) * 0.75, 0.25, 1.05); if slope > 0.9: top = 1.7 * push_ if slope < 2.4 else 0.0
+	var slope := (World.high(p.x + dir.x * 1.5, p.z + dir.z * 1.5) - World.high(p.x, p.z)) / 1.5; top *= clampf(1.05 - maxf(slope, 0.0) * 0.75, 0.25, 1.05); if slope > 0.9: top = 1.7 * push_ if slope < 2.4 else (0.9 * push_ if World.aloft else 0.0)
 	speed = move_toward(speed, top, dt * (13.0 if top > speed else 18.0))
 	if push_ > 0.1:
 		var d := wrapf(atan2(dir.x, dir.z) - yaw, -PI, PI); var most := lerpf(12.0, 5.0, clampf(speed / 9.0, 0.0, 1.0)); var s := clampf(d * 9.0, -most, most); spin = lerpf(spin, s, 1.0 - exp(-dt * 14.0)); yaw += spin * dt
@@ -140,8 +148,10 @@ func foot(dt: float, dir: Vector3, push_: float):
 	show(dt, aim, 12.0 if e == 0.0 else 26.0, speed, times()); place(upright(0.0, turned), dt); game.steps(man)
 	chance = game.nearest(p, dir if push_ > 0.1 else ahead(), 7.0, null)
 	way_up = game.giant.leg_near(p, dir if push_ > 0.1 else ahead(), 5.5) if not World.aloft else {}
+	near_oak = World.aloft and (Vector2(p.x - OAK.x, p.z - OAK.z).length() < (4.0 if not game.giant.calm else 0.0) or game.giant.calm and Vector2(p.x - BROW.x, p.z - BROW.z).length() < 6.0) and game.giant.state == Giant.WALK
 	if want.leap:
-		if chance and (way_up.is_empty() or not chance.big): leap_to(chance)
+		if near_oak: hold_fast()
+		elif chance and (way_up.is_empty() or not chance.big): leap_to(chance)
 		elif not way_up.is_empty(): leap_at(way_up)
 		else: vel = ahead() * speed * 1.02; vel.y = 5.6; to(AIR); game.sound("jump", p)
 
@@ -151,12 +161,13 @@ func air(dt: float, dir: Vector3, push_: float):
 	var reach_ := smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(0.30, 0.55, a)) * smoothstep(3.0, 6.0, speed); show(dt, {"leap": reach_ * 0.5, "fall": 1.0 - reach_ * 0.5}, 12.0); place(upright(), dt)
 	chance = game.nearest(p, dir if push_ > 0.1 else ahead(), 7.5, null)
 	if want.leap and chance: leap_to(chance); return
-	way_up = game.giant.leg_near(p, ahead(), 6.0) if not World.aloft else {}
+	way_up = game.giant.leg_near(p, ahead(), 6.0 if vel.y > -12.0 else 13.0) if not World.aloft else {}
 	if want.leap and not way_up.is_empty(): leap_at(way_up); return
 	var g := World.high(p.x, p.z)
 	if p.y <= g and vel.y < 0.0:
 		p.y = g; var hard := -vel.y; going = 0.8; game.land(p, clampf(hard / 9.0, 0.4, 1.8))
-		if hard > 13.0: tumble_from(ahead() * speed * 0.8 + Vector3.UP * 2.5)
+		if hard > 24.0: game.plumps(p); tumble_from(ahead() * minf(speed, 5.0) + Vector3.UP * 4.5)
+		elif hard > 13.0: tumble_from(ahead() * speed * 0.8 + Vector3.UP * 2.5)
 		else: to(FOOT)
 
 # ---- the leap at a back
@@ -450,10 +461,49 @@ func lets_go(hard: bool):
 func arrive():
 	# over the edge, onto the meadow: from here on the mountain is his ground, and the valley moves by below
 	if not World.aloft: game.board()
-	from = man.global_transform; var h: Vector3 = leg.hip; var z := h.z + (-4.0 if leg.kind == "front" else -3.0); edge = Transform3D(Basis(Vector3.UP, atan2(-signf(h.x), -0.35)), Vector3(97.0 * leg.s, 0, z)); edge.origin.y = World.high(edge.origin.x, z); to(VAULT); jolt = false; going = 0.0; game.sound("leap", hips)
+	from = man.global_transform; var h: Vector3 = leg.hip; var z := h.z + (-4.0 if leg.kind == "front" else -3.0); var x := 100.0; while x > 84.0 and (World.high(x * leg.s, z) < 22.0 or absf(World.high((x - 1.5) * leg.s, z) - World.high((x + 1.5) * leg.s, z)) > 2.4): x -= 1.0
+	edge = Transform3D(Basis(Vector3.UP, atan2(-signf(h.x), -0.35)), Vector3(x * leg.s, 0, z)); edge.origin.y = World.high(edge.origin.x, z); to(VAULT); jolt = false; going = 0.0; game.sound("leap", hips)
 
 func vault(dt: float):
 	var k := smoothstep(0.0, 1.0, a / 1.25); var e := from.interpolate_with(edge, k); e.origin.y = lerpf(from.origin.y, edge.origin.y, smoothstep(0.0, 0.62, a / 1.25)) + 1.4 * sin(PI * clampf(a / 1.25, 0.0, 1.0)); var g := World.high(e.origin.x, e.origin.z); if g > -300.0 and k > 0.45: e.origin.y = maxf(e.origin.y, g)
 	show(dt, {"leap": 1.0 - smoothstep(0.25, 0.55, a), "ball": smoothstep(0.25, 0.5, a) * (1.0 - smoothstep(0.7, 0.95, a)), "kneel": smoothstep(0.7, 0.95, a)}, 16.0); place(e, dt); p = e.origin; yaw = lerp_angle(atan2(from.basis.z.x, from.basis.z.z), atan2(edge.basis.z.x, edge.basis.z.z), k); speed = 0.0
 	if a > 1.0 and going == 0.0: going = 1.0; game.land(p, 1.0)
 	if a > 1.7: leg = {}; p = edge.origin; firsts["aloft"] = true; to(RISE); jolt = false; a = 0.2
+
+# ---- on its head
+func hold_fast():
+	# he throws his arms round the old oak; the mountain feels it
+	blow = {}; drawn = 0.0; firsts["oak"] = true; held = 0.0; pull = 0.0; pull_t = 0.0; tilt = 0.0; slide = 0.0; going = 0.0
+	if game.giant.calm: to(RULE); return
+	from = upright(); game.sound("catch", hips); to(CROWN)
+
+func crown(dt: float, mv: Vector2):
+	# it shakes itself, and he must hold against the swing until it has had enough
+	var g: Giant = game.giant; held += dt; pull_t -= dt; var bite := 0.0; g.want = move_toward(g.want, 0.0, dt * 2.0)
+	if held > 2.6 and held < need_oak:
+		if pull_t <= 0.0:
+			if pull != 0.0: turned = pull; pull = 0.0; pull_t = 0.65 + randf() * 0.35
+			else: pull = -turned if turned != 0.0 and randf() < 0.75 else (1.0 if randf() < 0.5 else -1.0); pull_t = 1.75 + randf() * 0.5; game.heaves(pull)
+		bite = pull * smoothstep(0.0, 0.35, pull_t) * smoothstep(0.0, 0.4, held - 2.6)
+	elif held <= 2.6: turned = 0.0; if held - dt < 1.1 and held >= 1.1: game.feels_him()
+	else: pull = 0.0
+	g.throw_to = Vector2(-0.24, 0.09) * bite; var help := 0.60 if not firsts.has("shaken") else 0.80
+	slide += (-bite * 5.8 * help - mv.x * 6.2 * smoothstep(0.02, 0.25, absf(pull) + absf(tilt)) - tilt * 2.0 - slide * 2.6) * dt; tilt += slide * dt
+	if absf(tilt) > 0.99:                                                              # off the tree, back over its neck
+		firsts["shaken"] = true; g.throw_to = Vector2.ZERO; p = hips - Vector3.UP * 0.6; yaw = PI; vel = Vector3(-signf(tilt) * 3.4, 4.2, 6.5); game.sound("thrown", p); tumble_from(vel); return
+	var on := Transform3D(Basis(Vector3.LEFT, Vector3.UP, Vector3.FORWARD), OAK + Vector3(0, World.high(OAK.x, OAK.z + 0.6) - OAK.y + 0.30 + 0.25 * absf(tilt), 0.66)); var k := smoothstep(0.0, 0.42, a); var swing := smoothstep(0.12, 0.7, absf(tilt)); climbed = 0.12
+	var hang := on * Vector3(0, 1.15, 0); var turn := Basis(on.basis.z, tilt * 1.15); var t := Transform3D(turn * on.basis, hang + turn * (on.origin - hang)); show(dt, {"climb": (1.0 - swing), "dangle": swing}, 14.0, 0.0, times()); place(from.interpolate_with(t, k), dt); p = t.origin; yaw = PI; speed = 0.0
+	if held > need_oak + 1.0 and absf(tilt) < 0.4: g.throw_to = Vector2.ZERO; game.accepted(); from = man.global_transform; going = 0.0; to(RULE); jolt = false; return
+	if want.off: g.throw_to = Vector2.ZERO; p.y = World.high(p.x, p.z); to(FOOT)
+
+var need_oak := 14.5
+func rule(dt: float, dir: Vector3, push_: float, look: float):
+	# he stands on its brow, and it goes where he looks
+	var g: Giant = game.giant; var d := BROW - p; d.y = 0.0; var far := d.length(); going += dt; tilt *= exp(-dt * 4.0); pull = 0.0
+	if far > 0.25 and going > 0.5: speed = move_toward(speed, minf(3.4, far * 2.2 + 0.4), dt * 6.0); yaw += clampf(wrapf(atan2(d.x, d.z) - yaw, -PI, PI), -4.0 * dt, 4.0 * dt); p += d.normalized() * minf(speed * dt, far)
+	else: speed = move_toward(speed, 0.0, dt * 9.0); if far <= 0.25: yaw += clampf(wrapf((look if push_ > 0.1 else PI) - yaw, -PI, PI) * 2.0, -1.6, 1.6) * dt
+	p.y = World.high(p.x, p.z); var still := 1.0 - smoothstep(0.3, 1.6, speed); show(dt, {"foot": 1.0 - still, "stand": still}, 8.0, speed, times()); place(upright(), dt)
+	if game.steering(): g.steer(g.M.basis.orthonormalized() * dir, push_, want.run)
+	else: g.want = 0.0
+	if want.leap and going > 3.0: g.stomp()
+	if want.off and going > 2.0: to(FOOT)
