@@ -15,24 +15,39 @@ func wild_hands(dt: float):
 	var w: Dictionary = g.hero.want; rest -= dt
 	if rest < 0.0: rest = randf_range(0.1, 2.5); hold = Vector2(randf_range(-1, 1), randf_range(-0.6, 1.4)).limit_length(1.0) if randf() < 0.85 else Vector2.ZERO; fast = randf() < 0.5; g.eye.mouse(Vector2(randf_range(-1.2, 1.2), randf_range(-0.3, 0.3)))
 	if prey == null or randf() < dt * 0.12: prey = g.all[randi() % g.all.size()]
-	w.move = toward(prey.p) if fast and g.hero.mount == null else hold; w.run = fast; w.leap = randf() < dt * 0.9; w.off = randf() < dt * 0.05
+	w.move = toward(prey.p) if fast and g.hero.mount == null else hold; w.run = fast; w.leap = randf() < dt * 0.9; w.hit = randf() < dt * 1.2; w.off = randf() < dt * 0.05
 
 var rest := 0.0
 var prey: Wild
 var hold := Vector2.ZERO
 var fast := false
+var react := 0.0
 
 func think(dt: float):
 	if OS.get_environment("ROBOT") == "wild": wild_hands(dt); return
 	t += dt; var h: Hero = g.hero; var w: Dictionary = h.want; w.move = Vector2.ZERO; w.run = false
+	var giant: Wild = g.herds[2][0]
 	match h.state:
 		Hero.WAKE: if t > 1.6: w.move = Vector2(0, 1)
 		Hero.FOOT:
 			var best: Wild = null
 			for x in g.herds[0]: if x.kind == "stag": best = x
+			if h.p.distance_to(giant.p) < 90.0: best = giant
+			if g.foe(h.p + Vector3.UP, 3.0) and h.blow.is_empty(): w.hit = true
 			w.move = toward(best.p + Vector3(sin(best.b.yaw), 0, cos(best.b.yaw)) * best.speed * 0.4); w.run = h.a > 1.0
-			if h.chance and h.chance.kind == "stag" and h.p.distance_to(h.chance.p) < 6.0: w.leap = true
+			if h.chance and h.chance.kind == best.kind and h.p.distance_to(h.chance.p) < 6.0: w.leap = true
 		Hero.BUCK: if not clumsy and h.a > 0.2: w.move = Vector2(-h.pull if absf(h.tilt) > 0.1 and signf(h.tilt) != signf(h.pull) else (h.tilt * 1.5 if absf(h.tilt) > 0.3 else 0.0), 0).limit_length(1.0)
+		Hero.CLING: w.move = Vector2(-h.pull if absf(h.tilt) > 0.15 and h.pull != 0.0 else 0.0, 1.0)
+		Hero.TOP:
+			var z: float = h.p.z + 34.0; w.move = toward(Vector3(World.way(z), 0, z)); w.run = h.a > 5.0 and fmod(h.a, 16.0) < 12.0
+			var f: Wild = g.foe(h.hips, 3.6); react = react + dt if f else 0.0
+			if react > 0.35 and h.blow.is_empty() and randf() < dt * 5.0: w.hit = true
+			if h.a > 9.0 and h.a - dt <= 9.0 or g.pack.wolves.filter(func(x): return x.mode == Wolf.HANG).size() > 1 and randf() < dt * 0.6: w.leap = true
+			if h.p.z > 370.0: w.move = Vector2.ZERO
+		Hero.RIDE when h.p.distance_to(giant.p) < 60.0:
+			w.move = toward(giant.p + Vector3(sin(giant.b.yaw), 0, cos(giant.b.yaw)) * giant.speed * 0.5); w.run = true; var m: float = Vector2(h.p.x - giant.p.x, h.p.z - giant.p.z).length()
+			if h.mount.air: w.leap = h.chance != null and h.chance.big and h.mount.fell > 0.12
+			elif m < 9.0: w.leap = true
 		Hero.RIDE:
 			var z: float = h.p.z + 22.0; w.move = toward(Vector3(World.way(z), 0, z)); w.run = h.a > 5.0
 			if fmod(h.a, 9.0) < dt and h.a > 3.0 and World.high(h.p.x, h.p.z + 14.0) > h.p.y - 2.0: w.leap = true

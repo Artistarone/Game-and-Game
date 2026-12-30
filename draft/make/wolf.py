@@ -17,7 +17,7 @@ RIG = dict(
     femur=('pelvis', (.10, 1.06, -.52), (.155, .76, -.34), .13), tibia=('femur', (.155, .76, -.34), (.140, .42, -.66), .068), cannon_h=('tibia', (.140, .42, -.66), (.140, .12, -.60), .040),
     pastern_h=('cannon_h', (.140, .12, -.60), (.140, .055, -.555), .040), hoof_h=('pastern_h', (.140, .055, -.555), (.140, .01, -.49), .05))
 SIDES = ('ear', 'scapula', 'humerus', 'radius', 'cannon_f', 'pastern_f', 'hoof_f', 'femur', 'tibia', 'cannon_h', 'pastern_h', 'hoof_h')
-COAT, LIGHT, DARK, PALE = (hexc(x) for x in ('#595864', '#8b8992', '#2c2935', '#d6ccb8'))
+COAT, LIGHT, DARK, PALE = (hexc(x) for x in ('#7b7986', '#aeacb6', '#4b4756', '#e6dcc8'))
 
 
 def clay():
@@ -44,8 +44,8 @@ BACK = lambda z: np.interp(z, [-.78, -.68, -.50, -.30, -.05, .15, .32, .47, .60,
 
 def paint(h):
     x, y, z, w = h.x, h.y, h.z, h.wob; col = np.tile(COAT, (len(x), 1)); body = h.head < .5; F = ~body; saw = lambda q: np.abs((q % 1) - .5) * 2; rag = saw(z * 9 + .3 * np.sin(z * 21)) * .10 + saw(z * 17 + .3) * .05 + w * .03
-    col = mix(col, LIGHT, step(.0026, .0040, h.curv + w * .001) * .5); col = mix(col, hexc('#443f50'), step(-.0026, -.0040, h.curv + w * .001) * .6); d = BACK(z) - y
-    col = mix(col, DARK, body * step(.30, .20, d + rag) * step(.85, 1.0, y) * .92); col = mix(col, hexc('#3d3748'), body * step(.42, .34, d + rag) * step(.85, 1.0, y) * .7)
+    col = mix(col, LIGHT, step(.0026, .0040, h.curv + w * .001) * .5); col = mix(col, hexc('#5f5a6c'), step(-.0026, -.0040, h.curv + w * .001) * .6); d = BACK(z) - y
+    col = mix(col, DARK, body * step(.30, .20, d + rag) * step(.85, 1.0, y) * .92); col = mix(col, hexc('#5b5667'), body * step(.42, .34, d + rag) * step(.85, 1.0, y) * .7)
     col = mix(col, PALE, body * step(-.35, -.62, h.n[:, 1] + w * .2) * step(.62, .72, y) * step(-.62, -.5, z) * .85); col = mix(col, PALE, body * step(.60, .82, h.n[:, 2] - h.n[:, 1] * .4 + w * .15) * step(.80, .90, y) * step(.2, .4, z) * .85)
     leg = step(.66, .50, y + w * .08); col = mix(col, hexc('#9b93a0'), leg * .75); col = mix(col, DARK, step(.20, .12, y + saw(z * 14) * .05 + w * .04) * .85); inner = (h.p[:, 0] * h.n[:, 0] < 0) & (y < .75); col = mix(col, PALE, inner * step(.20, .32, y) * .6)
     # mask: a pale muzzle and cheeks, dark from the brow to the nose
@@ -75,17 +75,17 @@ def make():
         spots = [(rng.uniform(-.70, .54), rng.uniform(0, 1)) for _ in range(36)]
         for zz, r_ in sorted(spots, key=lambda q: q[1]):
             yy = np.interp(r_, [0, 1], [.78 if zz > -.3 else .92, BACK(zz) - .07]); h0 = s.at(yy, zz, m); front = step(.0, .35, zz); L = rng.uniform(.15, .23) * (1 + .45 * front); lo = r_ < .30
-            s.fur(h0, V(m, .15, 0), V(0, -.45 - .3 * lo, -1.), L, rng.uniform(.026, .038) * (1 + .2 * front), *(('#6b6974', '#83818a') if lo else ('#474652', '#5d5c69') if r_ < .70 else ('#33303d', '#474452')), rise=.022, thick=.012, cling=.8 if not lo else .5, fall=.6)
+            s.fur(h0, V(m, .15, 0), V(0, -.45 - .3 * lo, -1.), L, rng.uniform(.026, .038) * (1 + .2 * front), *(('#918f9b', '#aeacb6') if lo else ('#6d6b79', '#8a8896') if r_ < .70 else ('#524e5d', '#6d6977')), rise=.022, thick=.012, cling=.8 if not lo else .5, fall=.6)
         # ruff: cheeks, throat, shoulders
         for i in range(24):
-            zz = rng.uniform(.56, .86); yy = np.interp(zz, [.56, .86], [1.28, 1.41]) + rng.uniform(-.12, .10); h0 = s.at(yy, zz, m); s.fur(h0, V(m, .1, 0), V(m * .30, -.50, -1.), rng.uniform(.19, .31), rng.uniform(.026, .040), *(('#5d5a66', '#8f8c94') if i % 3 else ('#b9ae9f', '#ddd3c0')), rise=.040, thick=.014, cling=.45)
-        for i in range(12): zz = rng.uniform(-.66, -.36); yy = rng.uniform(.72, 1.04); h0 = s.at(yy, zz, m); s.fur(h0, V(m, 0, -.3), V(0, -.9, -.8), rng.uniform(.15, .24), rng.uniform(.024, .036), '#4a4955', '#77747e', rise=.024, thick=.012, cling=.6)
-        for i in range(6): h0 = s.body.ray(V(m * .16, .72 - .05 * i, .0 + .02 * i), V(0, 0, 1.), 1.); s.fur(h0, V(m * .2, 0, -1.), V(0, -.9, -.5), rng.uniform(.11, .17), .022, '#66646f', '#96939a', rise=.02, thick=.010, cling=0)
-        for i in range(8): h0 = s.body.ray(V(m * .15, .86 - .05 * i, -1.2), V(0, 0, 1.), 1.); s.fur(h0, V(m * .2, 0, -1.), V(0, -.9, -.4), rng.uniform(.13, .22), .028, '#4a4955', '#8b8992', rise=.03, thick=.012, cling=0)
+            zz = rng.uniform(.56, .86); yy = np.interp(zz, [.56, .86], [1.28, 1.41]) + rng.uniform(-.12, .10); h0 = s.at(yy, zz, m); s.fur(h0, V(m, .1, 0), V(m * .30, -.50, -1.), rng.uniform(.19, .31), rng.uniform(.026, .040), *(('#7d7a88', '#aba8b2') if i % 3 else ('#c8bdae', '#ebe1cf')), rise=.040, thick=.014, cling=.45)
+        for i in range(12): zz = rng.uniform(-.66, -.36); yy = rng.uniform(.72, 1.04); h0 = s.at(yy, zz, m); s.fur(h0, V(m, 0, -.3), V(0, -.9, -.8), rng.uniform(.15, .24), rng.uniform(.024, .036), '#6b6977', '#94929d', rise=.024, thick=.012, cling=.6)
+        for i in range(6): h0 = s.body.ray(V(m * .16, .72 - .05 * i, .0 + .02 * i), V(0, 0, 1.), 1.); s.fur(h0, V(m * .2, 0, -1.), V(0, -.9, -.5), rng.uniform(.11, .17), .022, '#85838f', '#b0aeb8', rise=.02, thick=.010, cling=0)
+        for i in range(8): h0 = s.body.ray(V(m * .15, .86 - .05 * i, -1.2), V(0, 0, 1.), 1.); s.fur(h0, V(m * .2, 0, -1.), V(0, -.9, -.4), rng.uniform(.13, .22), .028, '#6b6977', '#a5a3ae', rise=.03, thick=.012, cling=0)
     for i in range(15): zz = rng.uniform(-.25, .30); h0 = s.body.ray(V(rng.uniform(-.09, .09), .2, zz), V(0, 1., 0), 2.); s.fur(h0, V(0, -1., 0), V(0, -.5, -1.), rng.uniform(.14, .22), .034, '#a59d98', '#d6ccb8', rise=.03, thick=.012, cling=.2, fall=.5)
     for i in range(52):                                                         # the mane, bristling along the neck and the shoulders, lower towards the tail
         t = i / 51; z0 = np.interp(t, [0, 1], [.80, -.66]); m = (1, -1, 0)[i % 3]; h0 = s.body.ray(V(m * rng.uniform(.012, .050), 2.2, z0), V(0, -1., 0), 2.); L = np.interp(t, [0, .3, .55, 1], [.18, .30, .22, .13]) * rng.uniform(.80, 1.20)
-        s.fur(h0, V(m * .3, 1, 0), V(m * .28, np.interp(t, [0, .3, .6, 1], [.70, .62, .42, .22]), -1.), L, np.interp(t, [0, .3, 1], [.026, .036, .024]), '#24212c', '#4f4c59', rise=np.interp(t, [0, .3, .6, 1], [.050, .070, .040, .020]), thick=.016, cling=-1, fall=.30, bow=rng.uniform(-.2, .2))
+        s.fur(h0, V(m * .3, 1, 0), V(m * .28, np.interp(t, [0, .3, .6, 1], [.70, .62, .42, .22]), -1.), L, np.interp(t, [0, .3, 1], [.026, .036, .024]), '#3b3746', '#6f6b7b', rise=np.interp(t, [0, .3, .6, 1], [.050, .070, .040, .020]), thick=.016, cling=-1, fall=.30, bow=rng.uniform(-.2, .2))
     for i in range(20): x0 = rng.uniform(-.13, .13); yy = rng.uniform(.80, 1.14); h0, _ = s.body.near(V(x0, yy, .78)); s.fur(h0, V(x0, -.1, 1.), V(x0, -1, -.1), rng.uniform(.17, .27), rng.uniform(.028, .040), '#a59d98', '#d6ccb8', rise=.036, thick=.014, cling=.5)
     # tail: a brush
     T_ = S.curve([(0, 1.12, -.72), (0, 1.02, -.96), (0, .82, -1.13), (0, .60, -1.20)], 14); bn = [ix[f'tail_{k}'] for k in (1, 2, 3)]

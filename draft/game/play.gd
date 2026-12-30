@@ -25,15 +25,17 @@ var frames := 0
 var trace: FileAccess
 var brain: Robot
 var record: AudioEffectRecord
+var pack: Pack
+var freeze := 0.0                                # the moment stands still when a blow lands
 
 func _ready():
 	seed(11 if robot else int(Time.get_unix_time_from_system()))
 	keys(); world = World.new(); add_child(world); Things.fill()
 	cam = Camera3D.new(); cam.near = 0.08; cam.far = 3000.0; add_child(cam); world.board(cam); cam.current = true; eye = Eye.new(cam)
 	puffs = Puffs.new(); add_child(puffs); ear = Ear.new(); add_child(ear); hud = Hud.new(); hud.game = self; add_child(hud)
-	var z := 20.0; hero = Hero.new(self, Vector3(World.way(z), 0, z), 0.35); add_child(hero.man); eye.yaw = 0.35
-	herd("stag", 0, Vector3(World.way(66.0) + 6.0, 0, 66.0), 1, 6); herd("stag", 1, Vector3(World.way(230.0) - 14.0, 0, 230.0), 1, 5); herd("stag", 2, Vector3(World.way(-150.0) + 10.0, 0, -150.0), 1, 5)
-	logs_()
+	var z := float(OS.get_environment("START")) if OS.has_environment("START") else -600.0; var y0 := atan2(World.way(z + 46.0) + 6.0 - World.way(z), 46.0); hero = Hero.new(self, Vector3(World.way(z), 0, z), y0); add_child(hero.man); eye.yaw = y0
+	herd("stag", 0, Vector3(World.way(-554.0) + 6.0, 0, -554.0), 1, 6); herd("stag", 1, Vector3(World.way(-385.0) - 14.0, 0, -385.0), 1, 5); giants(2, -118.0)
+	logs_(); pack = Pack.new(self, 3); world.broke = broken
 	puffs.heard = func(who, _foot, p): ear.foot(who, p, hero.rate)
 	if OS.has_environment("AT"): for s in OS.get_environment("AT").split(","): stops.append(float(s))
 	if OS.has_environment("TRACE"): trace = FileAccess.open(OS.get_environment("TRACE"), FileAccess.WRITE)      # where everything is at every step, to find jerks
@@ -53,19 +55,29 @@ func herd(lead: String, n: int, at: Vector3, stags: int, does: int):
 		var x := Wild.new(b, lead if i < stags else "doe", n, p, n * 20 + i); x.slot = [Vector2.ZERO, Vector2(-3.6, -1.4), Vector2(4.2, 1.5), Vector2(-5.8, 4.0), Vector2(6.8, -2.5), Vector2(3.6, 8.5), Vector2(-7.5, 9.0)][i % 7]; list.append(x); all.append(x)
 	herds.append(list); middle.append(at)
 
+func giants(n: int, z: float):
+	# the herd that is on its way to the mountain: the old one, three more, two young ones
+	var list: Array = []; var sizes := [1.12, 0.98, 0.92, 1.02, 0.50, 0.44]; var places := [Vector2(0, 0), Vector2(-10.5, 3.0), Vector2(11.0, 1.0), Vector2(-17.0, -4.0), Vector2(-14.0, 9.0), Vector2(15.5, 7.0)]
+	for i in sizes.size():
+		var b := Beast.new("res://models/mammoth.glb", sizes[i]); add_child(b); var q := Vector3(World.way(z) + places[i].x, 0, z + places[i].y); q.y = World.high(q.x, q.z)
+		var x := Wild.new(b, "mammoth", n, q, n * 20 + i); x.home = Vector3(q.x, 0, z); x.slot = places[i]; b.yaw = 0.15 * sin(i * 2.1); x.put(0.0); list.append(x); all.append(x)
+	herds.append(list); middle.append(Vector3(World.way(z), 0, z))
+
 func logs_():
 	# trunks that lie across the valley
-	for z in [118.0, 176.0, 262.0, 330.0, -70.0]:
-		var x := World.way(z) + 3.0 * sin(z); var yaw := 0.25 * sin(z * 1.7); world.put(World.solid("res://land/log.glb"), Transform3D(Basis(Vector3.UP, yaw), Vector3(x, World.high(x, z) - 0.06, z)))
-		for i in range(-2, 3): Things.add(x + cos(yaw) * i * 0.95, z - sin(yaw) * i * 0.95, 0.50, 0.75)
+	for z in [-490.0, -432.0, -330.0, -205.0, -20.0]:
+		var x := World.way(z) + 3.0 * sin(z); var yaw := 0.25 * sin(z * 1.7); var m := world.put(World.solid("res://land/log.glb"), Transform3D(Basis(Vector3.UP, yaw), Vector3(x, World.high(x, z) - 0.06, z))); var spots := []
+		for i in range(-2, 3): spots.append(Vector2(x + cos(yaw) * i * 0.95, z - sin(yaw) * i * 0.95)); Things.add(spots[-1].x, spots[-1].y, 0.50, 0.75)
+		for q in spots: world.stand[q] = {"n": [m], "at": spots, "size": 1.0, "kind": "log"}
 
 func keys():
-	for e in [["ahead", [KEY_W, KEY_UP]], ["back", [KEY_S, KEY_DOWN]], ["left", [KEY_A, KEY_LEFT]], ["right", [KEY_D, KEY_RIGHT]], ["leap", [KEY_SPACE]], ["run", [KEY_SHIFT]], ["off", [KEY_E, KEY_F, KEY_CTRL]], ["menu", [KEY_ESCAPE]]]:
+	for e in [["ahead", [KEY_W, KEY_UP]], ["back", [KEY_S, KEY_DOWN]], ["left", [KEY_A, KEY_LEFT]], ["right", [KEY_D, KEY_RIGHT]], ["leap", [KEY_SPACE]], ["run", [KEY_SHIFT]], ["off", [KEY_E, KEY_F, KEY_CTRL]], ["hit", [KEY_J]], ["menu", [KEY_ESCAPE]]]:
 		InputMap.add_action(e[0], 0.25)
 		for k in e[1]: var ev := InputEventKey.new(); ev.physical_keycode = k; InputMap.action_add_event(e[0], ev)
 	for e in [["ahead", JOY_AXIS_LEFT_Y, -1.0], ["back", JOY_AXIS_LEFT_Y, 1.0], ["left", JOY_AXIS_LEFT_X, -1.0], ["right", JOY_AXIS_LEFT_X, 1.0], ["run", JOY_AXIS_TRIGGER_RIGHT, 1.0]]:
 		var ev := InputEventJoypadMotion.new(); ev.axis = e[1]; ev.axis_value = e[2]; InputMap.action_add_event(e[0], ev)
-	for e in [["leap", JOY_BUTTON_A], ["off", JOY_BUTTON_B], ["menu", JOY_BUTTON_START]]: var ev := InputEventJoypadButton.new(); ev.button_index = e[1]; InputMap.action_add_event(e[0], ev)
+	var left := InputEventMouseButton.new(); left.button_index = MOUSE_BUTTON_LEFT; InputMap.action_add_event("hit", left)
+	for e in [["leap", JOY_BUTTON_A], ["off", JOY_BUTTON_B], ["hit", JOY_BUTTON_X], ["menu", JOY_BUTTON_START]]: var ev := InputEventJoypadButton.new(); ev.button_index = e[1]; InputMap.action_add_event(e[0], ev)
 
 func _unhandled_input(ev: InputEvent):
 	if ev is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED: eye.mouse(ev.relative * mouse_speed)
@@ -88,37 +100,41 @@ func _process(dt: float):
 	var m := Input.get_vector("left", "right", "back", "ahead"); hero.want.move = m; hero.want.run = Input.is_action_pressed("run")
 	if Input.is_action_just_pressed("leap"): hero.want.leap = true
 	if Input.is_action_just_pressed("off"): hero.want.off = true
+	if Input.is_action_just_pressed("hit") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED: hero.want.hit = true
 	var s := Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down") * 0.0 + Vector2(Input.get_joy_axis(0, JOY_AXIS_RIGHT_X), Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y))
 	if s.length() > 0.18: eye.mouse(s * dt * 2.6)
 	step(minf(dt, 0.05)); hud.tune(dt)
 
 func step(real: float):
-	T += real; var dt := real * hero.rate; w += dt; RenderingServer.global_shader_parameter_set("now", w)
+	T += real; freeze = maxf(0.0, freeze - real); var dt := real * hero.rate * (0.06 if freeze > 0.0 else 1.0); w += dt; RenderingServer.global_shader_parameter_set("now", w)
 	for i in herds.size():
-		var c := Vector3.ZERO
-		for x in herds[i]: c += x.p
-		middle[i] = c / herds[i].size()
-	hero.go(dt, eye.yaw)
+		var c := Vector3.ZERO; var n := 0
+		for x in herds[i]: if x.b.visible: c += x.p; n += 1
+		if n > 0: middle[i] = c / n
+	hero.go(dt, eye.yaw); pack.go(dt); world.go(dt)
 	for i in all.size():
 		var x := all[i]
-		if x == hero.mount: continue
+		if x == hero.mount or not x.b.visible: continue
 		if x.far and (frames + i) % 3 != 0: continue
 		x.think(dt * (3.0 if x.far else 1.0), self)
 		if not x.far: hooves(x.b)
 	if hero.mount: hooves(hero.mount.b)
-	frames += 1; puffs.go(dt); tread(); eye.go(real, hero, world); ear.go(real, self); hud.go(real)
+	frames += 1; puffs.go(dt); tread(); eye.go(real, hero, world); world.clear_view(cam.global_position, hero.hips); ear.go(real, self); hud.go(real)
 	if trace: var c := cam.global_position; var h := hero.hips; var k := hero.man.skel.global_transform * hero.man.g(hero.man.at["head"]).origin; trace.store_csv_line(PackedStringArray([str(T), str(hero.state), str(hero.rate), str(c.x), str(c.y), str(c.z), str(h.x), str(h.y), str(h.z), str(k.x), str(k.y), str(k.z), str(eye.yaw + eye.swing), str(cam.fov), str(hero.tilt), str(hero.p.x), str(hero.p.y), str(hero.p.z), str(hero.yaw), str(hero.mount.b.leap if hero.mount else -2.0), str(hero.mount.b.pitch_ if hero.mount else 0.0), str(hero.mount.b.lift if hero.mount else 0.0), str(hero.speed), str(eye.at.x), str(eye.at.y), str(eye.at.z), str(eye.dist)]))
 
 func tread():
 	# where the grass is trodden down
-	var l := [[hero.p, 0.5 if hero.mount == null and hero.p.y < World.high(hero.p.x, hero.p.z) + 0.3 else 0.0]]; var near := all.filter(func(x): return x.p.distance_squared_to(hero.p) < 1200.0)
+	var l := [[hero.p, 0.5 if hero.mount == null and hero.p.y < World.high(hero.p.x, hero.p.z) + 0.3 else 0.0]]; var near := all.filter(func(x): return x.b.visible and x.p.distance_squared_to(hero.p) < 1200.0)
 	near.sort_custom(func(a, b): return a.p.distance_squared_to(hero.p) < b.p.distance_squared_to(hero.p))
-	for x in near: l.append([x.p, 0.8 if not x.air else 0.0])
+	for x in near:
+		if x.big: for k in [1.0, -1.1]: l.append([x.p + Vector3(sin(x.b.yaw), 0, cos(x.b.yaw)) * k * x.b.size, 1.9 * x.b.size])
+		else: l.append([x.p, 0.8 if not x.air and x.mode < Wolf.SPRING else 0.0])
 	for i in 8: world.feet[i] = Vector4(l[i][0].x, 0, l[i][0].z, l[i][1]) if i < l.size() else Vector4.ZERO
 
 func hooves(b: Beast):
+	if b.only != "": return
 	for n in ["f_l", "f_r", "h_l", "h_r"]:
-		var q := b.skel.global_transform * b.g(b.at["hoof_" + n]).origin; puffs.tread(b, n, q, q.y - World.high(q.x, q.z) < 0.115 * b.size)
+		var q := b.skel.global_transform * b.g(b.at["hoof_" + n]).origin; puffs.tread(b, n, q, q.y - World.high(q.x, q.z) < b.sole * b.size, 1.0 if b.skin == null else 2.4 * b.size)
 
 func steps(m: Rig):
 	for n in ["l", "r"]:
@@ -129,12 +145,12 @@ func nearest(p: Vector3, dir: Vector3, reach: float, but: Wild) -> Wild:
 	# whom a leap would reach; from a back to one of the same kind only if one looks straight at it
 	var best: Wild = null; var least := 1e9
 	for x in all:
-		if x == but: continue
+		if x == but or not x.b.visible or x.mode > Wolf.HUNT: continue
 		var same: bool = but != null and x.b.seat.y * x.b.size < but.b.seat.y * but.b.size * 1.3
-		var d := x.p - p; d.y = 0.0; var m := d.length()
-		if m > reach + x.speed * 0.12: continue
+		var d := x.p - p; d.y = 0.0; var m := maxf(0.0, d.length() - (x.wide if x.big else 0.0))
+		if m > reach + x.speed * 0.12 or x.b.size < 0.6: continue
 		var a := absf(wrapf(atan2(d.x, d.z) - atan2(dir.x, dir.z), -PI, PI)); if a > ((0.42 if same else 1.0) if m > 2.0 else (0.6 if same else 2.2)): continue
-		var c := m + a * 3.0 - (1.5 if x.kind != "doe" else 0.0); if c < least: least = c; best = x
+		var c: float = m + a * 3.0 - {"doe": 0.0, "wolf": -1.0, "mammoth": 6.0 if x.tame else 3.0}.get(x.kind, 1.5); if c < least: least = c; best = x
 	return best
 
 func alarm(n: int):
@@ -157,9 +173,70 @@ func told(what: String):
 	if logs: print("%.2f  %s  at %.0f %.0f  speed %.1f" % [T, what, hero.p.x, hero.p.z, hero.speed])
 	ear.state(what); hud.state(what)
 
+func note(what: String):
+	if logs: print("%.2f    %s" % [T, what])
+
 func won(m: Wild):
 	if logs: print("%.2f  tamed a %s" % [T, m.kind])
-	ear.won(m); hud.state("WON"); if m.kind != "doe": ear.play("bell", m.p, 1.0, 1.0, 2.0)
+	ear.won(m); hud.state("WON"); if m.kind == "stag": ear.play("bell", m.p, 1.0, 1.0, 2.0)
+	if m.kind == "wolf": pack.tamed(m); sound("howl", m.p, m)
+
+# ---- the fight
+func foes() -> Array: return pack.wolves.filter(func(w): return w.b.visible and w.mode >= Wolf.HUNT and w.mode < Wolf.THROWN) if pack.state == Pack.HUNT else []
+
+func foe(from: Vector3, reach_: float) -> Wild:
+	# whom a stroke would be meant for: who is nearest, and first of all who is about to bite
+	var best: Wild = null; var least := reach_
+	for w in foes():
+		var d: float = w.b.global_position.distance_to(from) - (3.0 if w.mode == Wolf.POUNCE else (1.6 if w.mode == Wolf.HANG else (0.8 if w.mode == Wolf.SPRING else 0.0))); if hero.state == Hero.TOP and w.mode == Wolf.HUNT: continue
+		if d < least: least = d; best = w
+	return best
+
+func foes_near(from: Vector3) -> float:
+	var m := 1e9
+	for w in foes(): m = minf(m, w.b.global_position.distance_to(from))
+	return m
+
+func look_out(from: Vector3, yaw: float) -> float:
+	var best: Wild = null; var least := 14.0
+	for w in foes(): var d: float = w.b.global_position.distance_to(from) - (6.0 if w.mode in [Wolf.HANG, Wolf.POUNCE] else 0.0); if d < least: least = d; best = w
+	if best == null: return 0.0
+	var d := best.b.global_position - from; return clampf(wrapf(atan2(d.x, d.z) - yaw, -PI, PI), -2.4, 2.4)
+
+func cut(h: Hero, who: Wild):
+	# what the blade meets on its way
+	var c := h.hips + Vector3.UP * 0.2; var y := h.yaw + (h.turn_ if h.state == Hero.TOP else 0.0); var f := Vector3(sin(y), 0, cos(y)); var struck := 0; var on := Vector3(sin(h.yaw), 0, cos(h.yaw)) * h.speed * 0.8 if h.mount else Vector3.ZERO
+	for w in foes():
+		var q: Vector3 = w.b.global_position + Vector3.UP * 0.4; var d := q - c; var m := d.length(); d.y = 0.0; if d.length() > 0.01: d = d.normalized()
+		if m < 3.6 and w == who or m < 2.5 and d.dot(f) > 0.15: struck += 1; w.knocked(d * (7.5 if h.mount else 6.0) + on + Vector3.UP * (4.6 if h.mount else 3.8), self); hit(q, 1.0)
+	if struck == 0 and h.mount == null:                                                  # a young tree gives way as well
+		for o in Things.near(h.p + f * 1.2, 0.7): if o.w > 5.0 and o.z < 0.24: world.fell(o, f, 2.0); freeze = 0.04; ear.play("hit", h.p, 1.0, 0.7); break
+
+func hit(p: Vector3, k: float): freeze = 0.075; shake(0.34 * k); ear.play("hit", p, 1.0, 1.0, 2.0); hud.star(p); world.bits.burst("fur", p, 9, 0.26, Vector3.UP * 2.0, 3.2)
+
+func fur(on: Transform3D, n: int): world.bits.burst("fur", on.origin, n, 0.26, -on.basis.z * 2.0, 2.0)
+
+func stomp(m: Wild, k: float): ear.play("stamp", m.p, hero.rate, k); shake(0.18 * k)
+
+func stamp(at: Vector3, m: Wild):
+	# down with all its weight: the ground throws up what stands on it
+	shake(0.95); ear.play("stamp", at, 1.0, 1.6, 5.0); ear.play("boom", at, 1.0, 1.4, 4.0); at.y = World.high(at.x, at.z); var s := m.b.size
+	for i in 20: var a := TAU * i / 20.0; puffs.burst(at + Vector3(cos(a), 0, sin(a)) * 2.6 * s, 3.2, 1); if i % 2 == 0: puffs.burst(at + Vector3(cos(a), 0, sin(a)) * 5.0 * s, 2.4, 1)
+	world.bits.burst("stone", at, 16, 0.22, Vector3.UP * 5.0, 5.0)
+	for o in Things.near(at, 4.6 * s): if Wild.breaks(o): world.fell(o, Vector3(o.x - at.x, 0, o.y - at.z).normalized(), 5.0)
+	for w in foes():
+		if w.mode == Wolf.HANG or w.mode == Wolf.POUNCE: w.knocked(-m.b.on(w.wz, w.wa).basis.z * 6.0 + Vector3.UP * 4.0, self); continue
+		var d: Vector3 = w.p - at; d.y = 0.0; var r := d.length(); if r < 8.5 * s: w.knocked(d.normalized() * (9.0 - r * 0.5) + Vector3.UP * (7.0 - r * 0.3), self, false)
+	for i in herds.size(): if i < 2 and middle[i].distance_to(at) < 60.0: alarm(i)
+
+func broken(what: String, p: Vector3, k: float):
+	ear.play(what, p, hero.rate, clampf(k, 0.4, 1.4), 1.0); if what == "crash": puffs.burst(p, 2.6 * k, 7); if p.distance_to(hero.p) < 14.0: shake(0.16 * k)
+	if what != "crash" and p.distance_to(hero.p) < 8.0: shake(0.20 * k)
+
+func saved():
+	# the pack has had enough
+	if logs: print("%.2f  the pack is gone" % T)
+	ear.won(null); hud.state("SAVED"); if hero.state == Hero.TOP: hero.mount.b.does("call"); sound("trumpet", hero.mount.p + Vector3.UP * 3.0, hero.mount)
 
 func sound(what: String, p: Vector3, _who: Wild = null): ear.play(what, p, hero.rate)
 func shake(k: float): eye.shake = maxf(eye.shake, k)
@@ -183,5 +260,5 @@ func leave():
 	set_process(false); hud.keep(); ear.queue_free(); for c in get_children(): c.queue_free()
 	await get_tree().process_frame; await get_tree().process_frame
 	for k in Rig.shelf: Rig.shelf[k].free()
-	Rig.shelf.clear(); Rig.paints.clear(); World.meshes.clear(); Puffs.ball = null; Things.grid.clear(); get_tree().quit()
+	Rig.shelf.clear(); Rig.paints.clear(); World.meshes.clear(); World.me = null; Hide.shelf.clear(); Bits.shapes.clear(); Puffs.ball = null; Things.grid.clear(); get_tree().quit()
 

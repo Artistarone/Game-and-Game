@@ -21,6 +21,7 @@ var scale3 := 1.0
 var pad := false
 var warm := 0
 var note: Label                                  # how fast it runs here, for telling
+var stars: Array = []                            # where a blow has landed: place, how long ago
 var saved := ConfigFile.new()                    # what the person has set
 const INK := Color(0.20, 0.15, 0.13)
 const PAPER := Color(0.965, 0.925, 0.835)
@@ -68,7 +69,8 @@ func go(dt: float):
 	match h.state:
 		Hero.WAKE: if since > 2.4 and h.going == 0.0: k = "W"
 		Hero.FOOT:
-			if h.chance: k = "SPACE"
+			if game.foes_near(h.p) < 3.4: k = "CLICK"
+			elif h.chance: k = "SPACE"
 			elif done.get("SHIFT", 0) < 1 and game.near_flight() < 60.0 and since > 1.0: k = "SHIFT"
 			if h.want.run and h.speed > 8.0: done["SHIFT"] = 1
 		Hero.AIR: if h.chance: k = "SPACE"
@@ -77,27 +79,57 @@ func go(dt: float):
 			if h.chance: k = "SPACE"
 			elif h.a > 1.2 and h.a < 7.0 and done.get("RUN", 0) < 1: k = "SHIFT"; if h.speed > 11.0: done["RUN"] = 1
 			elif h.a > 6.0 and h.a < 30.0 and done.get("HOP", 0) < 2 and h.speed > 6.0: k = "SPACE"
+		Hero.CLING:
+			if absf(h.tilt) > 0.30 and h.pull != 0.0: k = "A" if h.pull > 0.0 else "D"; hint_side = -h.pull
+			elif done.get("CLIMB", 0) < 3 or h.climbed < 0.6: k = "W"; if h.want.move.y > 0.5 and h.climbed > 1.0: done["CLIMB"] = done.get("CLIMB", 0) + 1
+		Hero.TOP:
+			var f: Wild = game.foe(h.hips, 4.2)
+			if f and f.mode in [Wolf.POUNCE, Wolf.HANG] and (done.get("CLICK", 0) < 4 or f.mode == Wolf.POUNCE): k = "CLICK"
+			elif h.a > 3.0 and h.a < 16.0 and done.get("CHARGE", 0) < 1: k = "SHIFT"; if h.speed > 9.0: done["CHARGE"] = 1
+			elif done.get("STAMP", 0) < 1 and (h.a > 16.0 and h.a < 40.0 or game.foes().size() > 3): k = "SPACE"
+			if h.mount.b.act == "rear": done["STAMP"] = 1
+			if not h.blow.is_empty() and h.blow.t < dt * 1.5: done["CLICK"] = done.get("CLICK", 0) + 1
 	if k != "" and k == hint or show_ <= 0.02: hint = k if k != "" else hint
+	for e in stars: e[1] += dt
+	stars = stars.filter(func(e): return e[1] < 0.20)
 	show_ = move_toward(show_, 1.0 if k != "" and k == hint else 0.0, dt * 6.0); page.queue_redraw()
 
 func paint():
 	var s := page.size; var u := s.y / 860.0
 	if veil > 0.0: page.draw_rect(Rect2(Vector2.ZERO, s), Color(PAPER, smoothstep(0.0, 1.0, veil)))
-	rush(s)
+	rush(s); for e in stars: flash(e, u)
 	if show_ > 0.01 and hint != "" and not open: key(Vector2(s.x * (0.5 + 0.13 * signf(hint_side)), s.y * (0.80 if hint_side == 0.0 else 0.62)), hint, u, show_)
 
 func rush(s: Vector2):
 	# strokes of the pen that fly past when it goes fast; they change twelve times a second, like drawn ones
-	var k := smoothstep(11.0, 14.5, game.hero.speed) if game.hero.state in [Hero.RIDE, Hero.GRAB] else 0.0
+	var k := smoothstep(11.0, 14.5, game.hero.speed) if game.hero.state in [Hero.RIDE, Hero.GRAB] else (smoothstep(9.0, 12.0, game.hero.speed) if game.hero.state == Hero.TOP else 0.0)
 	if k <= 0.01: return
 	var r := RandomNumberGenerator.new(); r.seed = int(t * 12.0) * 7919; var c := s * Vector2(0.5, 0.44)
 	for i in 15:
 		var a := r.randf() * TAU; var d := Vector2(cos(a), sin(a) * 0.72); var from := s.x * (0.40 + 0.16 * r.randf()); var l := s.x * (0.05 + 0.10 * r.randf()) * k; var p := c + d * from; var q := c + d * (from + l); var n := Vector2(-d.y, d.x).normalized() * s.y * 0.0011 * (0.6 + r.randf())
 		page.draw_colored_polygon(PackedVector2Array([p, q + n, q - n]), Color(1.0, 0.985, 0.94, 0.55 * k))
 
+func star(p: Vector3): stars.append([p, 0.0, randf() * TAU])
+
+func flash(e: Array, u: float):
+	# a blow that lands: a drawn star for a blink
+	var cam: Camera3D = game.cam; if cam.is_position_behind(e[0]): return
+	var c := cam.unproject_position(e[0]); var k: float = e[1] / 0.20; var near := clampf(9.0 / maxf(cam.global_position.distance_to(e[0]), 1.0), 0.4, 1.6); var r := (54.0 + 120.0 * sqrt(k)) * u * near
+	for l in 2:
+		var pts := PackedVector2Array(); var n := 9
+		for i in n * 2: var a: float = e[2] + PI * i / n; var m := (1.0 if i % 2 == 0 else 0.30 + 0.25 * k) * (0.75 + 0.35 * sin(i * 2.7 + e[2] * 9.0)) * r * (1.0 if l == 1 else 1.10) + (0.0 if l == 1 else 5.0 * u); pts.append(c + Vector2(cos(a), sin(a)) * m)
+		page.draw_colored_polygon(pts, Color(INK, 0.8 * (1.0 - k)) if l == 0 else Color(1.0, 0.98, 0.90, 1.0 - k * k))
+
+func mouse(c: Vector2, u: float, a: float):
+	# the mouse, its left button red
+	var press := maxf(0.0, sin(t * 7.0)); var w := 50.0 * u; var h := 72.0 * u; var r := Rect2(c - Vector2(w, h) * 0.5, Vector2(w, h)); var body := StyleBoxFlat.new(); body.bg_color = Color(PAPER, a); body.border_color = Color(INK, a); body.set_border_width_all(int(3 * u)); body.set_corner_radius_all(int(24 * u)); page.draw_style_box(body, r)
+	var b := StyleBoxFlat.new(); b.bg_color = Color(Color(0.80, 0.28, 0.22).lerp(PAPER, 0.55 * (1.0 - press)), a); b.border_color = Color(INK, a); b.set_border_width_all(int(3 * u)); b.corner_radius_top_left = int(24 * u); page.draw_style_box(b, Rect2(r.position, Vector2(w * 0.5 + 1.5 * u, h * 0.44)))
+	page.draw_line(r.position + Vector2(0, h * 0.44), r.position + Vector2(w, h * 0.44), Color(INK, a), 3.0 * u)
+
 func key(c: Vector2, k: String, u: float, a: float):
 	# a key as if drawn with the pen
-	var n := k; if pad: n = {"SPACE": "A", "SHIFT": "RT", "W": "L", "A": "L", "D": "L", "E": "B"}.get(k, k)
+	if k == "CLICK" and not pad: mouse(c, u, a); return
+	var n := k; if pad: n = {"SPACE": "A", "SHIFT": "RT", "W": "L", "A": "L", "D": "L", "E": "B", "CLICK": "X"}.get(k, k)
 	var w := (62.0 if n.length() == 1 else (190.0 if n == "SPACE" else 124.0)) * u; var h := 62.0 * u; var press := maxf(0.0, sin(t * 5.2)) * 5.0 * u; var r := Rect2(c - Vector2(w, h) * 0.5 + Vector2(0, press), Vector2(w, h))
 	page.draw_style_box(cap(Color(INK, a * 0.85), u, 0), Rect2(c - Vector2(w, h) * 0.5 + Vector2(0, 7.0 * u), Vector2(w, h))); page.draw_style_box(cap(Color(PAPER, a), u, 3), r)
 	var fs := int((30 if n.length() == 1 else 22) * u); var sz := font.get_string_size(n, HORIZONTAL_ALIGNMENT_LEFT, -1, fs); page.draw_string(font, r.get_center() + Vector2(-sz.x * 0.5, sz.y * 0.30), n, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(INK, a))

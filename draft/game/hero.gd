@@ -1,8 +1,9 @@
 class_name Hero
 extends RefCounted
 # The one who is played.  On his own feet, in the air, on a back.  want: move (right, ahead), leap, run, off.
-enum {WAKE, FOOT, AIR, GRAB, BUCK, RIDE, TUMBLE, RISE}
-const NAMES := ["WAKE", "FOOT", "AIR", "GRAB", "BUCK", "RIDE", "TUMBLE", "RISE"]
+enum {WAKE, FOOT, AIR, GRAB, BUCK, RIDE, TUMBLE, RISE, CLING, TOP}
+const NAMES := ["WAKE", "FOOT", "AIR", "GRAB", "BUCK", "RIDE", "TUMBLE", "RISE", "CLING", "TOP"]
+const STROKES := {"slash_1": 0.20, "slash_2": 0.19, "slash_3": 0.29}          # when the blade is where it should hit
 const FALL := 15.0
 var man: Knight
 var game
@@ -12,7 +13,7 @@ var p := Vector3.ZERO
 var yaw := 0.0
 var speed := 0.0
 var vel := Vector3.ZERO
-var want := {"move": Vector2.ZERO, "leap": false, "run": false, "off": false}
+var want := {"move": Vector2.ZERO, "leap": false, "run": false, "off": false, "hit": false}
 var mount: Wild
 var chance: Wild                                 # whom a leap would reach
 var from := Transform3D()
@@ -33,9 +34,21 @@ var spin := 0.0
 var turned := 0.0
 var firsts := {}                                 # what has happened at least once
 var tall := 0.0
+# on a big one
+var cz := 0.0                                    # where he is on its skin: along it, and round it (0 above, + its left)
+var ca := 1.3
+var climbed := 0.0
+var turn_ := 0.0                                 # how he stands on its back, against its own direction
+var rage := 0.0                                  # on both feet with the sword drawn
+var drawn := 0.0                                 # how long the sword stays out
+var blow := {}                                   # the stroke he is making
+var combo := 0
+var trail: Trail
+var last_hilt := Vector3.ZERO
+var hurt := 0.0
 
 func _init(game_, at: Vector3, yaw_: float):
-	game = game_; p = at; yaw = yaw_; man = Knight.new()
+	game = game_; p = at; yaw = yaw_; man = Knight.new(); trail = Trail.new(); man.add_child(trail)
 
 func to(s: int):
 	state = s; a = 0.0; jolt = true; game.told(NAMES[s])
@@ -44,7 +57,7 @@ func ahead() -> Vector3: return Vector3(sin(yaw), 0, cos(yaw))
 
 func go(dt: float, look: float):
 	# look: where the camera looks, as a turn
-	a += dt; var m: Vector2 = want.move; var f := Vector3(sin(look), 0, cos(look)); var r := Vector3(-f.z, 0, f.x); var dir := f * m.y + r * m.x; var push_ := minf(dir.length(), 1.0); if push_ > 0.0: dir = dir.normalized()
+	a += dt; hurt = maxf(0.0, hurt - dt); var m: Vector2 = want.move; var f := Vector3(sin(look), 0, cos(look)); var r := Vector3(-f.z, 0, f.x); var dir := f * m.y + r * m.x; var push_ := minf(dir.length(), 1.0); if push_ > 0.0: dir = dir.normalized()
 	rate = 1.0; chance = null
 	match state:
 		WAKE: wake(dt, push_)
@@ -55,19 +68,21 @@ func go(dt: float, look: float):
 		RIDE: ride(dt, dir, push_, m)
 		TUMBLE: tumble(dt)
 		RISE: rise(dt, push_)
-	want.leap = false; want.off = false
+		CLING: cling(dt, m)
+		TOP: top(dt, dir, push_)
+	want.leap = false; want.off = false; want.hit = false; blade(dt)
 	var wind := -hips_v
 	man.cloth(dt, wind, mount.b if mount else null)
 
 # ---- how he looks: weights of the movements, always on the way to where they should be
-func show(dt: float, aim: Dictionary, quick := 11.0, step_ := 0.0):
+func show(dt: float, aim: Dictionary, quick := 11.0, step_ := 0.0, times := {}):
 	var k := 1.0 - exp(-dt * quick); var list := []; var st: Array = man.stride(step_, dt)
 	for c in aim: if not weights.has(c): weights[c] = 0.0
 	for c in weights.keys():
 		weights[c] = lerpf(weights[c], aim.get(c, 0.0), k)
 		if weights[c] < 0.003: weights.erase(c); continue
 		if c == "foot": for e in st: list.append([e[0], e[1], e[2] * weights[c]])
-		else: list.append([c, 0.0, weights[c]])
+		else: list.append([c, times.get(c, 0.0), weights[c]])
 	man.mix(list); man.put()
 
 func place(t: Transform3D, dt: float):
@@ -101,7 +116,13 @@ func foot(dt: float, dir: Vector3, push_: float):
 	if speed > 4.0:                                                                       # vaults over what is low
 		for o in Things.near(p + ahead() * speed * 0.16, 0.35): if o.w < 1.1: vel = ahead() * speed; vel.y = 4.7; to(AIR); game.sound("jump", p); return
 	turned = lerpf(turned, clampf(-spin * speed * 0.014, -0.30, 0.30), 1.0 - exp(-dt * 9.0))
-	show(dt, {"foot": 1.0}, 12.0, speed); place(upright(0.0, turned), dt); game.steps(man)
+	if want.hit and (blow.is_empty() or blow.t > blow.T * 0.62): stroke(game.foe(p + Vector3.UP, 4.2))
+	var e := strike(dt)
+	if e > 0.0:                                                                       # one long step into the blow
+		if blow.who: var d: Vector3 = blow.who.p - p; yaw += clampf(wrapf(atan2(d.x, d.z) - yaw, -PI, PI), -9.0 * dt, 9.0 * dt)
+		speed = move_toward(speed, 4.6 if blow.t < blow.at and (blow.who == null or blow.who.p.distance_to(p) > 1.7) else 0.4, dt * 46.0)
+	var idle_ := clampf(drawn * 2.0, 0.0, 1.0) * (1.0 - smoothstep(0.4, 1.6, speed)); var aim := {"foot": (1.0 - e) * (1.0 - idle_), "ready": (1.0 - e) * idle_}; if e > 0.0: aim[blow.clip] = e
+	show(dt, aim, 12.0 if e == 0.0 else 26.0, speed, times()); place(upright(0.0, turned), dt); game.steps(man)
 	chance = game.nearest(p, dir if push_ > 0.1 else ahead(), 7.0, null)
 	if want.leap:
 		if chance: leap_to(chance)
@@ -124,11 +145,16 @@ func frame_of(m: Wild) -> Transform3D: return Transform3D(Basis(Vector3.UP, m.b.
 
 func leap_to(m: Wild):
 	if mount: mount.mode = Wild.FOLLOW if mount.tame else Wild.GRAZE; p = mount.p + Vector3.UP * 0.65; yaw = mount.b.yaw
+	blow = {}; drawn = 0.0
+	if m.big:                                                              # where on its side he will land: as high as the leap carries him
+		var l := frame_of(m).affine_inverse() * p / m.b.size; var h := clampf((p.y - World.high(p.x, p.z)) * 1.1 + 2.35, 2.2, 3.7) / m.b.size
+		cz = clampf(l.z + m.speed * 0.12, -1.2, 0.95); var s := 1.0 if l.x >= 0.0 else -1.0; ca = s * m.b.skin.side(cz, h)
 	mount = m; from = frame_of(m).affine_inverse() * upright(); game.sound("leap", p); to(GRAB); going = 0.0
 	if m.mode != Wild.HELD and not m.tame: game.alarm(m.herd)
-	m.mode = Wild.HELD
+	m.mode = Wild.HELD; m.b.eat = minf(m.b.eat, 0.6)
 
 func grab(dt: float):
+	if mount.big: grab_big(dt); return
 	var m := mount; var flight := 0.62; var first: bool = not firsts.has("grab"); var slow := 0.34 if first else 0.62
 	rate = lerpf(1.0, slow, smoothstep(0.02, 0.10, a) * (1.0 - smoothstep(0.62, 0.86, a)))
 	if not m.tame:                                                        # it runs on in fright
@@ -145,8 +171,122 @@ func grab(dt: float):
 	if a > (1.05 if m.tame else 1.25):
 		firsts["grab"] = true
 		if m.tame: to(RIDE)
-		else: held = 0.0; need = 3.6 if m.kind == "doe" else 6.4; pull = 0.0; pull_t = 0.35; to(BUCK); game.sound("cry", m.p, m)
+		else: held = 0.0; need = {"doe": 3.6, "wolf": 4.6}.get(m.kind, 6.4); pull = 0.0; pull_t = 0.35; to(BUCK); game.sound("cry", m.p, m)
 		jolt = false
+
+# ---- on a big one: at its side, then on its back
+func wall(b: Beast, z: float, a_: float) -> Transform3D: return b.on(z, a_)
+
+func grab_big(dt: float):
+	var m := mount; var b := m.b; var flight := 0.68; var first: bool = not firsts.has("climb"); rate = lerpf(1.0, 0.32 if first else 0.62, smoothstep(0.02, 0.10, a) * (1.0 - smoothstep(0.68, 0.94, a)))
+	if not m.tame: m.speed = move_toward(m.speed, 3.4, dt * 2.5); m.heading(m.clear(Vector3(sin(b.yaw), 0, cos(b.yaw)), 12.0), dt, 0.5)
+	else: m.speed = move_toward(m.speed, 0.0, dt * 4.0)
+	m.b.eat = move_toward(b.eat, 0.0, dt * 1.5); m.step(dt)
+	var on := wall(b, cz, ca); var start := frame_of(m) * from; var e := smoothstep(0.02, flight, a); var fly := start.interpolate_with(on, e); fly.origin.y += (0.30 + maxf(0.0, on.origin.y - start.origin.y) * 0.22) * sin(PI * clampf(a / flight, 0.0, 1.0))
+	var up := 1.0 - smoothstep(0.48, 0.70, a); show(dt, {"leap": up, "climb": (1.0 - up) * 0.4, "dangle": (1.0 - up) * 0.6}, 22.0, 0.0, times()); place(fly, dt)
+	yaw = b.yaw; p = start.origin.lerp(m.p, e); speed = m.speed; tilt = 0.0; slide = 0.0; hurt = 0.0
+	if a > flight and going == 0.0: going = 1.0; tilt = 0.25 * signf(ca); game.sound("catch", hips); game.shake(0.4); game.fur(on, 9); b.toss = signf(ca) * 1.1; if not m.tame: game.sound("rumble", m.p, m)
+	if a > flight + (0.18 if m.tame else 0.42): firsts["climb"] = true; held = 0.0; pull = 0.0; pull_t = 0.55; climbed = 0.0; to(CLING); jolt = false
+
+func cling(dt: float, mv: Vector2):
+	# he climbs with "ahead"; it shakes itself, and he must hold against the swing
+	var m := mount; var b := m.b; var angry := not m.tame; held += dt; pull_t -= dt; var bite := 0.0; var side := signf(ca)
+	if angry:
+		if pull_t <= 0.0:
+			if pull != 0.0: pull = 0.0; pull_t = 0.75 + randf() * 0.35                    # a breath between two swings
+			else: pull = 1.0 if randf() < 0.5 else -1.0; pull_t = 1.35 + randf() * 0.4; game.sound("rumble", m.p, m); b.toss = pull
+		bite = pull * smoothstep(0.0, 0.25, pull_t); b.buck = move_toward(b.buck, 0.18 + 0.82 * absf(bite), dt * 2.6); m.spin = move_toward(m.spin, bite * 0.75, dt * 2.4); m.speed = move_toward(m.speed, 4.4 - 1.6 * absf(bite), dt * 3.0)
+		var c := m.clear(Vector3(sin(b.yaw), 0, cos(b.yaw)), 12.0); b.yaw += m.spin * dt + clampf(wrapf(atan2(c.x, c.z) - b.yaw, -PI, PI), -0.8 * dt, 0.8 * dt)
+	else: b.buck = move_toward(b.buck, 0.0, dt * 2.0); m.spin = move_toward(m.spin, 0.0, dt * 2.0); b.yaw += m.spin * dt; m.speed = move_toward(m.speed, 0.0, dt * 4.0)
+	m.step(dt); var help := 0.55 if not firsts.has("top") else 0.9
+	slide += (-bite * 5.6 * help - mv.x * 6.2 - tilt * 2.0 - slide * 2.6) * dt; tilt += slide * dt
+	if absf(tilt) > 0.99: off_wall(); return
+	var v := clampf(mv.y, -1.0, 1.0) * (1.0 - 0.80 * absf(bite)) * (1.0 - 0.6 * absf(tilt)); var q := 0.52 * (1.0 if angry else 1.7) * v; climbed += q * 1.15 / 0.60 * dt; ca = side * maxf(0.0, absf(ca) - q * dt); cz = move_toward(cz, b.seat.z, maxf(0.0, q) * 1.3 * dt)
+	if absf(ca) > 2.05: off_wall(); return
+	var swing := smoothstep(0.30, 0.85, absf(tilt)) * 0.9; var up := smoothstep(0.75, 0.25, absf(ca)); show(dt, {"climb": (1.0 - swing) * (1.0 - up), "dangle": swing * (1.0 - up), "top_low": up}, 12.0, 0.0, times())
+	# he swings round his hands; near the top he comes upright
+	var t := wall(b, cz, ca); var hang := t * Vector3(0, 0.86, 0); var turn := Basis(t.basis.z.normalized(), tilt * 0.95); t = Transform3D(turn * t.basis, hang + turn * (t.origin - hang)); t = t.interpolate_with(b.top(cz, ca, -side * 0.5 * (1.0 - up)), up); place(t, dt)
+	p = m.p; yaw = b.yaw; speed = m.speed; turn_ = 0.0
+	if b.kick > 0.25 and b.kick - dt / 1.15 <= 0.25 and absf(bite) > 0.3: game.stomp(m, 0.7)
+	if want.off: off_wall(); return
+	if absf(ca) < 0.10 and absf(cz - b.seat.z) < 0.5: ca = 0.0; to(TOP); jolt = false; if angry: mastered()
+
+func mastered():
+	var m := mount; m.tame = true; m.b.buck = 0.0; firsts["top"] = true; game.won(m); m.b.does("call"); game.sound("trumpet", m.p + Vector3.UP * 3.0, m); game.shake(0.3)
+
+func off_wall():
+	# down from its side, away from it
+	var m := mount; var b := m.b; var out := -wall(b, cz, ca).basis.z; out.y = 0.0; out = out.normalized() if out.length() > 0.2 else Vector3(cos(b.yaw), 0, -sin(b.yaw)); var f := Vector3(sin(b.yaw), 0, cos(b.yaw)); b.buck = 0.0; blow = {}
+	if m.tame: m.mode = Wild.FOLLOW; m.wait = 3.0
+	else: m.mode = Wild.FLEE; m.fear = 0.0
+	p = hips - Vector3.UP * 0.9 + out * 0.5; yaw = b.yaw; mount = null; rage = 0.0; var hard := absf(tilt) > 0.95 or hurt > 0.0
+	if hard: tumble_from(f * m.speed * 0.6 + out * 4.0 + Vector3.UP * 2.4); game.sound("thrown", p)
+	else: vel = f * m.speed * 0.6 + out * 3.4 + Vector3.UP * 2.2; to(AIR); game.sound("jump", p)
+
+func top(dt: float, dir: Vector3, push_: float):
+	# he steers it with his weight, and fights on both feet while it runs
+	var m := mount; var b := m.b; var f := Vector3(sin(b.yaw), 0, cos(b.yaw)); var most_v := 0.0; var s := 0.0; var busy := b.act != ""; b.buck = move_toward(b.buck, 0.0, dt * 3.0); tilt *= exp(-dt * 4.0); slide = 0.0; b.eat = move_toward(b.eat, 0.0, dt * 2.0)
+	if push_ > 0.1 and not busy:
+		var d := wrapf(atan2(dir.x, dir.z) - b.yaw, -PI, PI); var most := lerpf(1.15, 0.72, clampf(m.speed / 12.0, 0.0, 1.0)); s = clampf(d * 2.2, -most, most); most_v = (12.6 if want.run else 6.4) * push_ * (1.0 - 0.35 * clampf(absf(d) - 0.5, 0.0, 1.0)); if absf(d) > 2.3: most_v = minf(most_v, 2.4)
+	var slope := (World.high(m.p.x + f.x * 3.0, m.p.z + f.z * 3.0) - World.high(m.p.x, m.p.z)) / 3.0; most_v *= clampf(1.05 - maxf(slope, 0.0) * 0.9, 0.3, 1.05)
+	if m.speed > 0.5 and World.high(m.p.x + f.x * 3.4, m.p.z + f.z * 3.4) < m.p.y - 2.2: most_v = 0.0; m.speed = move_toward(m.speed, 0.0, dt * 26.0)
+	m.spin = move_toward(m.spin, s, dt * 2.6); m.speed = move_toward(m.speed, most_v, dt * ((3.6 if m.speed < 6.0 else 2.6) if most_v > m.speed else (24.0 if busy else 5.0))); b.yaw += m.spin * dt; b.bend = lerpf(b.bend, clampf(s * 0.5, -0.5, 0.5), 1.0 - exp(-dt * 4.0))
+	if want.leap and not busy: b.does("rear"); game.sound("trumpet_short", m.p + Vector3.UP * 3.0, m)
+	var was := b.act_t if b.act == "rear" else 9.0; m.step(dt)
+	if b.act == "rear" and was < 0.99 and b.act_t >= 0.99: game.stamp(m.p + f * 1.3 * b.size, m)
+	# the fight
+	var foes: float = game.foes_near(hips); rage = move_toward(rage, 1.0 if (foes < 11.0 or drawn > 0.0) and b.act != "rear" else 0.0, dt * 3.4)
+	if want.hit and (blow.is_empty() or blow.t > blow.T * 0.62): stroke(game.foe(hips, 5.6))
+	var e := strike(dt); var who: Wild = blow.get("who") if e > 0.0 else null; var goal_z := b.seat.z; var goal_a := 0.0; var goal_t := 0.0
+	if who:
+		var l := (b.skel.global_transform * b.carry(cz)).affine_inverse() * who.b.global_position; goal_z = clampf(l.z + 0.55 * signf(cz - l.z), -1.25, 1.25); goal_a = clampf(l.x * 0.30, -0.34, 0.34); var d := who.b.global_position + Vector3.UP * 0.3 - man.global_position; goal_t = wrapf(atan2(d.x, d.z) - b.yaw, -PI, PI)
+	elif rage > 0.5: goal_z = 0.72; goal_t = game.look_out(hips, b.yaw)
+	cz = move_toward(cz, goal_z, dt * (6.5 if who else 2.4)); ca = move_toward(ca, goal_a, dt * 1.8); turn_ = lerp_angle(turn_, goal_t, 1.0 - exp(-dt * (16.0 if who else 5.0)))
+	var low := maxf(smoothstep(6.6, 9.5, m.speed), 1.0 if b.act == "rear" else 0.0) * (1.0 - rage); var aim := {"ready": rage * (1.0 - e), "top_low": low * (1.0 - e), "top_sit": (1.0 - rage) * (1.0 - low) * (1.0 - e)}
+	if b.act == "call" and rage < 0.1: aim = {"stand": smoothstep(0.2, 0.7, b.act_t), "top_sit": 1.0 - smoothstep(0.2, 0.7, b.act_t)}
+	if e > 0.0: aim[blow.clip] = e
+	show(dt, aim, 9.0 if e == 0.0 else 26.0, 0.0, times()); place(b.top(cz, ca, turn_, 0.35 if b.act == "rear" else 0.6), dt); man.plant(b, cz, 1.0)
+	p = m.p; yaw = b.yaw; speed = m.speed
+	if want.off: slide_down()
+
+func slide_down():
+	var m := mount; var b := m.b; m.mode = Wild.FOLLOW; m.wait = 3.0; var f := Vector3(sin(b.yaw), 0, cos(b.yaw)); var l := Vector3(f.z, 0, -f.x); p = hips - Vector3.UP * 0.8; vel = f * (m.speed * 0.8 + 1.5) + l * 3.2 + Vector3.UP * 3.8; yaw = b.yaw; mount = null; rage = 0.0; blow = {}; to(AIR); game.sound("jump", p)
+
+func bitten(who: Wild):
+	# one of the pack has got at him
+	if hurt > 0.0: return
+	hurt = 1.4; game.shake(0.55); game.sound("bite", hips); var d := hips - who.b.global_position; d.y = 0.0; d = d.normalized() if d.length() > 0.05 else ahead()
+	match state:
+		TOP: blow = {}; ca = 1.0 if d.dot(Vector3(cos(yaw), 0, -sin(yaw))) >= 0.0 else -1.0; cz = clampf(cz, -0.8, 0.9); tilt = 0.55 * ca; slide = 0.0; pull = 0.0; pull_t = 9.0; held = 0.0; rage = 0.0; to(CLING)
+		CLING: tilt = 1.0; off_wall()
+		RIDE, BUCK: thrown(1.0 if d.dot(Vector3(cos(yaw), 0, -sin(yaw))) >= 0.0 else -1.0)
+		FOOT, AIR: vel = d * 4.6 + Vector3.UP * 3.2; mount = null; tumble_from(vel)
+
+# ---- the sword
+func times() -> Dictionary:
+	var o := {"ready": fmod(a, 1.8), "climb": fposmod(climbed, 1.0), "stand": fmod(a, 3.4)}
+	if not blow.is_empty(): o[blow.clip] = blow.t
+	return o
+
+func stroke(who: Wild):
+	combo = combo + 1 if drawn > 1.3 else 0; var c: String = ["slash_1", "slash_2", "slash_3"][combo % 3]
+	if who and state == TOP and who.b.global_position.y < man.global_position.y - 0.7: c = "slash_3"
+	if drawn <= 0.0: game.sound("draw", hips)
+	blow = {"clip": c, "t": 0.0, "T": man.clips[c][1], "at": STROKES[c], "who": who, "done": false}; drawn = 2.6; game.sound("slash", hips)
+
+func strike(dt: float) -> float:
+	# goes on with the stroke; gives how much of him it takes
+	drawn = maxf(0.0, drawn - dt)
+	if blow.is_empty(): return 0.0
+	blow.t += dt; if blow.who and not is_instance_valid(blow.who.b): blow.who = null
+	if not blow.done and blow.t >= blow.at: blow.done = true; game.cut(self, blow.who)
+	if blow.t >= blow.T: blow = {}; return 0.0
+	return smoothstep(0.0, 0.06, blow.t) * smoothstep(blow.T, blow.T - 0.16, blow.t)
+
+func blade(dt: float):
+	var out: bool = drawn > 0.0 or rage > 0.3; if out != man.armed: man.armed = out; man.part("one_", out)
+	var t := man.skel.global_transform * man.g(man.at["sword_r"]); var hilt := t * (Knight.BLADE * 0.10); var on := false; if not blow.is_empty(): on = blow.t > blow.at - 0.12 and blow.t < blow.at + 0.13
+	trail.go(dt, hilt, t * (Knight.BLADE * 0.98), on, (mount.b.global_position - last_hilt) if mount else Vector3.ZERO); if mount: last_hilt = mount.b.global_position
 
 # ---- holding on while it fights
 func buck(dt: float, mv: Vector2, look: float):

@@ -55,11 +55,13 @@ func play(n: String, p: Vector3, rate := 1.0, strong := 1.0, db := 0.0):
 
 func foot(who: Object, p: Vector3, rate: float):
 	if who is Knight: play("step", p, rate, 0.8, -3.0)
+	elif who.skin: play("stamp", p, rate, 0.75 * who.size, -3.0)
+	elif who.kind == "wolf": play("step", p, rate, 0.6, -9.0)
 	else: play("hoof", p, rate, 1.0, -2.0 if who.size > 0.95 else -7.0)
 
 func state(s: String): what = s; since = 0.0
 
-func won(_m: Wild): what = "WON"; since = 0.0; one("won", -4.0)
+func won(_m): what = "WON"; since = 0.0; one("won", -4.0)
 
 func one(n: String, db := 0.0):
 	var s := pick(n); if s == null: return
@@ -77,7 +79,13 @@ func go(dt: float, game):
 		Hero.GRAB: aim.fight = 0.35; aim.calm = 0.3
 		Hero.BUCK: aim.fight = 1.0; aim.beat = 0.7
 		Hero.RIDE:
-			var k := smoothstep(3.0, 9.0, h.speed); aim.ride = 0.30 + 0.60 * k; aim.gallop = 0.85 * k; aim.horn = 0.95 * k * (1.0 if since > 1.0 else 0.0); aim.calm = 0.5 * (1.0 - k)
+			if game.pack.hunting(): aim.fight = 1.0; aim.chase = 0.8; aim.beat = 0.8
+			var k := smoothstep(3.0, 9.0, h.speed) * (0.0 if game.pack.hunting() else 1.0); aim.ride = 0.30 + 0.60 * k; aim.gallop = 0.85 * k; aim.horn = 0.95 * k * (1.0 if since > 1.0 else 0.0); aim.calm = 0.5 * (1.0 - k)
+		Hero.CLING: aim.fight = 0.9 if not h.mount.tame else 0.4; aim.beat = 0.8
+		Hero.TOP:
+			if game.pack.state == Pack.HOWL: aim.fight = 0.5
+			elif game.pack.hunting(): aim.fight = 1.0; aim.beat = 1.0; aim.chase = 0.9
+			else: var k := smoothstep(2.0, 7.0, h.speed); aim.horn = 0.6 + 0.4 * k; aim.ride = 0.5 + 0.4 * k; aim.beat = 0.75 * k; aim.gallop = 0.6 * smoothstep(7.0, 11.0, h.speed)
 	for i in names.size():
 		var n: String = names[i]; level[n] = move_toward(level[n], aim[n], dt * (1.6 if aim[n] > level[n] else 0.7)); layers.set_sync_stream_volume(i, linear_to_db(maxf(level[n] * tunes, 0.001)))
 	bird -= dt

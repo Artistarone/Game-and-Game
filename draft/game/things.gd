@@ -9,6 +9,10 @@ static func add(x: float, z: float, r: float, h := 9.0):
 	if not grid.has(k): grid[k] = []
 	grid[k].append(Vector4(x, z, r, h))
 
+static func take(at: Vector2):
+	var g = grid.get(Vector2i(floori(at.x / S), floori(at.y / S)))
+	if g: for i in range(g.size() - 1, -1, -1): if absf(g[i].x - at.x) < 0.01 and absf(g[i].y - at.y) < 0.01: g.remove_at(i)
+
 static func fill():
 	grid.clear(); var j = JSON.parse_string(Raw.text("res://land/things.json"))
 	for k in j:

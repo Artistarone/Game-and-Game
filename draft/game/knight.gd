@@ -10,6 +10,8 @@ var front: Chain
 var ride := {}                       # weights of the postures on a back
 var grip := 0.0                      # how firmly the hands are on the neck
 var bones := {}
+var armed := false
+const BLADE := Vector3(-0.3251, -0.6660, 0.6713)        # where the sword in his hand points on the resting figure
 
 func _init():
 	super("res://models/knight.glb")
@@ -37,6 +39,13 @@ func hold_on(b: Beast, w := 1.0, right := true, left := true):
 		if not s[2]: continue
 		var p := inv * b.carried(n, Vector3(b.grip.x * s[1], b.grip.y, b.grip.z)); var wr: int = at["hand_" + s[0]]; var turned := g(wr).basis
 		reach(at["upperarm_" + s[0]], at["lowerarm_" + s[0]], wr, p, Vector3(s[1] * 0.9, -0.25, -0.5), w); face(wr, turned.get_rotation_quaternion())
+
+func plant(b: Beast, z: float, w: float):
+	# the feet stand on the skin of a big one, wherever it curves away
+	var W := b.skel.global_transform * b.carry(z); var in_ := W.affine_inverse() * skel.global_transform; var out_ := in_.affine_inverse(); var base := (W.affine_inverse() * global_position); var y0 := b.skin.over(base.z, base.x)
+	for s in ["l", "r"]:
+		var n: int = at["foot_" + s]; var t := g(n); var q := in_ * t.origin; q.y += clampf(b.skin.over(q.z, q.x) - y0 + base.y - base.y, -0.5, 0.35); var knee := (g(at["calf_" + s]).origin - (g(at["thigh_" + s]).origin + t.origin) * 0.5).normalized()
+		reach(at["thigh_" + s], at["calf_" + s], n, out_ * q, knee, w); face(n, t.basis.get_rotation_quaternion())
 
 func cloth(dt: float, wind: Vector3, b: Beast = null):
 	var w := skel.global_transform; var J := func(n: String) -> Vector3: return w * g(at[n]).origin

@@ -15,6 +15,11 @@ var cel: ShaderMaterial
 var feet := PackedVector4Array()
 var tex: ImageTexture
 static var meshes := {}
+static var me: World
+var stand := {}                                  # where something stands -> what is drawn there, and all its places
+var falling: Array = []
+var bits: Bits
+var broke: Callable                              # told when something breaks: what, where, how big
 
 static var S_ := PackedFloat32Array()            # the heights of the sleeping mountain, 2 m apart, and where it lies
 static var S_at := Vector3.ZERO
@@ -44,12 +49,12 @@ static func way(z: float) -> float:
 	return 60.0 * sin(z / 260.0) - 22.0 * sin(z / 95.0 + 0.6)
 
 func _init():
-	H = Raw.bytes("res://land/heights.f32").to_float32_array()
+	me = self; H = Raw.bytes("res://land/heights.f32").to_float32_array()
 	var im := Image.create_from_data(N, N, false, Image.FORMAT_RF, H.to_byte_array())
 	tex = ImageTexture.create_from_image(im)
 	feet.resize(8)
 	cel = ShaderMaterial.new(); cel.shader = load("res://shaders/cel.gdshader")
-	light(); ground(); things(); tufts(); sleeper()
+	bits = Bits.new(); bits.paint = cel; add_child(bits); light(); ground(); things(); tufts(); sleeper()
 
 func light():
 	env = Environment.new()
@@ -159,8 +164,51 @@ func things():
 		for q in j[k]:
 			var p := Vector3(q[0], high(q[0], q[1]) - 0.06 * q[2], q[1])
 			var t := Transform3D(Basis(Vector3.UP, q[3]).scaled(Vector3.ONE * q[2]), p)
-			put(near, t, 0.0, 85.0 if tree else (260.0 if k.begins_with("bush") or k.begins_with("rock") else 700.0))
-			if far: put(far, t, 85.0, 700.0)
+			var n := [put(near, t, 0.0, 85.0 if tree else (260.0 if k.begins_with("bush") or k.begins_with("rock") else 700.0))]
+			if far: n.append(put(far, t, 85.0, 700.0))
+			stand[Vector2(q[0], q[1])] = {"n": n, "at": [Vector2(q[0], q[1])], "size": q[2], "kind": k}
+
+func fell(o: Vector4, dir: Vector3, hard: float):
+	# a tree goes over, a stone goes to pieces
+	Things.take(Vector2(o.x, o.y)); var e = stand.get(Vector2(o.x, o.y)); if e == null: return
+	for q in e.at: Things.take(q); stand.erase(q)
+	var p := Vector3(o.x, high(o.x, o.y), o.y); var tree: bool = o.w > 5.0; var s: float = e.size
+	if tree:
+		var up := (high(p.x + dir.x * 6.0, p.z + dir.z * 6.0) - p.y) / 6.0
+		falling.append({"n": e.n, "t": e.n.map(func(m): return m.transform), "p": p, "axis": Vector3.UP.cross(dir).normalized(), "a": 0.0, "v": 0.5 + hard * 0.09, "end": PI * 0.5 - atan(up) - 0.05, "s": s, "dir": dir, "hit": false, "leaf": "leaf" if e.kind.begins_with("oak") else "needle"})
+		bits.burst("wood", p + Vector3.UP * 1.1, 7, 0.34 * sqrt(s), dir * hard * 0.45 + Vector3.UP * 2.0, 2.6); bits.burst(falling[-1].leaf, p + Vector3.UP * 3.6 * s, 12, 0.42, dir * 1.5, 4.0)
+	else:
+		for m in e.n: m.visible = false
+		bits.burst("stone" if e.kind.begins_with("rock") else "wood", p + Vector3.UP * 0.4, 12, 0.55 * clampf(s, 0.5, 1.6), dir * hard * 0.8 + Vector3.UP * 3.0, 3.4)
+	if broke.is_valid(): broke.call("crack" if tree else "smash", p + Vector3.UP, s)
+
+var hidden: Array = []
+func clear_view(from: Vector3, to: Vector3):
+	# trees that stand between the camera and him are not drawn for as long as they do
+	var now: Array = []; var d := to - from; var l := d.length(); if l > 4.0:
+		d /= l
+		for k in range(0, int(l - 3.0), 3):
+			var q := from + d * k
+			for o in Things.near(q, 2.6):
+				if o.w < 5.0: continue
+				var e = stand.get(Vector2(o.x, o.y)); if e == null or now.has(e): continue
+				var r := Vector2(o.x - q.x, o.y - q.z).length(); if r < 1.9 * e.size + 0.5 and q.y < high(o.x, o.y) + 8.0 * e.size: now.append(e)
+	for e in hidden: if not now.has(e): for m in e.n: m.visible = true
+	for e in now: for m in e.n: m.visible = false
+	hidden = now
+
+func go(dt: float):
+	bits.go(dt)
+	for e in falling:
+		e.v += (0.8 + 6.0 * sin(e.a)) * dt / sqrt(e.s); e.a += e.v * dt
+		if e.a >= e.end:
+			e.a = e.end
+			if not e.hit:
+				e.hit = true; for k in 3: bits.burst(e.leaf, e.p + e.dir * (2.0 + 1.8 * k) * e.s + Vector3.UP * 0.5, 5, 0.42, Vector3.UP * 2.0, 3.0)
+				if broke.is_valid(): broke.call("crash", e.p + e.dir * 4.0 * e.s, e.s)
+			e.v = -e.v * 0.24 if e.v > 0.9 else 0.0
+		var t := Transform3D(Basis(e.axis, e.a), e.p) * Transform3D(Basis(), -e.p); for i in e.n.size(): e.n[i].transform = t * e.t[i]
+	falling = falling.filter(func(e): return not (e.a >= e.end and e.v == 0.0))
 
 func put(mesh: Mesh, t: Transform3D, from := 0.0, to := 0.0) -> MeshInstance3D:
 	var m := MeshInstance3D.new(); m.mesh = mesh; m.transform = t; m.material_override = cel
