@@ -3,7 +3,7 @@
 import { COLOURS, LETTERS, lab, tidy, write, type Shown } from '../sim/ink.ts'
 import { TITLE } from '../sim/pictures.ts'
 import { clamp } from '../sim/rng.ts'
-import { bring, type Dots, type Wish } from './bring.ts'
+import { bring, grounded, type Dots, type Wish } from './bring.ts'
 import { enlarge } from './pictures.ts'
 import type { Sound } from './sound.ts'
 import { crossMark, h, svg } from './ui.ts'
@@ -30,6 +30,8 @@ const SHAPES: [string, number, number][] = [['정사각', 256, 256], ['가로로
 const GROUNDS: [Wish['ground'], string][] = [['keep', '바탕 그대로'], ['edge', '둘레만 지우기'], ['all', '모두 지우기']]
 /** How many steps can be taken back. */
 const STEPS = 60
+/** How much finer than its dots a drawing is shown, so that it stays clean when one goes close. */
+const FINE = 4
 const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`
 
 interface Sheet {
@@ -213,7 +215,7 @@ export class Desk {
       this.renew()
       this.drawInks()
     }
-    const plain = bring(dots, { ground: 'keep', colours: 4 })?.plain
+    const plain = grounded(dots)
     const n = h('span', { class: 'num' }, String(wish.colours))
     this.strip.replaceChildren(...[
       plain ? tabs(GROUNDS.map(([g, name]) => h('button', { 'aria-pressed': String(wish.ground === g), onclick: (e: Event) => {
@@ -233,7 +235,7 @@ export class Desk {
       h('button', { class: 'close', disabled: !this.past.length, title: '되돌리기 (Ctrl+Z)', 'aria-label': '되돌리기', onclick: () => this.back() }, svg(BACK)),
       h('button', { class: 'close', disabled: !this.ahead.length, title: '다시 하기 (Ctrl+Y)', 'aria-label': '다시 하기', onclick: () => this.forth() }, svg(ON)))
   }
-  private tell(text?: string, ms = 0) {
+  tell(text?: string, ms = 0) {
     this.word.textContent = text ?? (this.finger ? '두 손가락으로 벌리면 커집니다' : '휠 확대, 가운데 단추 옮기기, 오른쪽 단추 색 집기, Shift 곧게, [ ] 굵기')
     this.word.classList.toggle('loud', text !== undefined)
     this.hushed = ms ? performance.now() + ms : 0
@@ -604,19 +606,19 @@ export class Desk {
   /** Works out anew how a part of it looks. How an edge runs is seen from further off, so the whole is done when the hand rests. */
   private renew(x0 = 0, y0 = 0, x1 = this.s.w, y1 = this.s.h) {
     const { w, h, pal, px } = this.s
-    if (this.fine.width !== w * 2 || this.fine.height !== h * 2) {
-      this.fine.width = w * 2
-      this.fine.height = h * 2
+    if (this.fine.width !== w * FINE || this.fine.height !== h * FINE) {
+      this.fine.width = w * FINE
+      this.fine.height = h * FINE
     }
     const [l, t] = [Math.max(0, x0 - 18), Math.max(0, y0 - 18)]
     const [r, b] = [Math.min(w, x1 + 18), Math.min(h, y1 + 18)]
     if (r <= l || b <= t || x1 <= 0 || y1 <= 0 || x0 >= w || y0 >= h) return
     const part = new Uint8Array((r - l) * (b - t))
     for (let y = t; y < b; y++) part.set(px.subarray(y * w + l, y * w + r), (y - t) * (r - l))
-    const f = enlarge({ w: r - l, h: b - t, pal, px: part })
+    const f = enlarge({ w: r - l, h: b - t, pal, px: part }, FINE)
     // The outermost dots of a part do not know their neighbours.
-    const [cl, ct, cr, cb] = [l > 0 ? 16 : 0, t > 0 ? 16 : 0, r < w ? 16 : 0, b < h ? 16 : 0]
-    this.fine.getContext('2d')!.putImageData(new ImageData(f.data, f.w, f.h), l * 2, t * 2, cl, ct, f.w - cl - cr, f.h - ct - cb)
+    const [cl, ct, cr, cb] = [l > 0, t > 0, r < w, b < h].map((q) => (q ? 8 * FINE : 0))
+    this.fine.getContext('2d')!.putImageData(new ImageData(f.data, f.w, f.h), l * FINE, t * FINE, cl, ct, f.w - cl - cr, f.h - ct - cb)
     this.stale = true
   }
   /** Called in every frame. */
@@ -698,6 +700,10 @@ export class Desk {
     const dots = new Uint8ClampedArray(w * h * 4)
     px.forEach((c, i) => c && dots.set([pal[c - 1] >> 16, (pal[c - 1] >> 8) & 255, pal[c - 1] & 255, 255], i * 4))
     return bring({ w, h, data: dots }, { ground: 'keep', colours: COLOURS })?.data ?? ''
+  }
+  /** Whether nothing was drawn here so far. */
+  get fresh(): boolean {
+    return !this.past.length && !this.first
   }
   /** Puts the drawing into the sketchbook. */
   finish() {

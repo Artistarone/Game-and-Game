@@ -121,7 +121,7 @@ class Album {
       const shown = read(s.data)
       const c = this.small.get(s.id)
       if (!shown || !c) continue
-      const p = onPaper(shown, Math.max(shown.w, shown.h) <= 96)
+      const p = onPaper(shown, Math.max(shown.w, shown.h) <= 96 ? 2 : 1)
       c.width = p.width
       c.height = p.height
       c.getContext('2d')!.drawImage(p, 0, 0)

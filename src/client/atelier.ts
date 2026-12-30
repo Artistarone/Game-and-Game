@@ -6,6 +6,7 @@ import { read } from '../sim/ink.ts'
 import { watchers } from '../sim/law.ts'
 import { mine } from '../sim/locks.ts'
 import { flowers, HOLDERS, short, spots, stretch, TAKES, TITLE, type Art, type Spot } from '../sim/pictures.ts'
+import { clamp } from '../sim/rng.ts'
 import type { Struct } from '../sim/world.ts'
 import { album, PAGES, share, type Sketch } from './album.ts'
 import { open as openFile } from './bring.ts'
@@ -37,6 +38,8 @@ export class Atelier {
   private busy = 0
   private sure = ''
   private sig = ''
+  /** Puts away the picture that is being looked at closely. */
+  private shut: (() => void) | null = null
   private readonly host: Host
   private readonly root: HTMLElement
   private readonly redraw: () => void
@@ -218,6 +221,7 @@ export class Atelier {
   /** Sits down at the desk, with an empty sheet, a drawing of one's own, or a picture out of a file. */
   begin(s?: Sketch, from?: Partial<Start>) {
     if (this.desk) return
+    this.shut?.()
     if (!s && album.full) return this.hint(`화첩은 ${PAGES}장까지입니다. 지난 그림을 지우면 자리가 납니다`, 4)
     const { sound } = this.host
     sound.read()
@@ -238,11 +242,21 @@ export class Atelier {
     input.addEventListener('change', () => input.files?.[0] && void this.take(input.files[0]))
     input.click()
   }
-  /** Turns a file into a drawing. */
+  /** Turns a file into a drawing. An empty sheet on the desk makes room for it, one that was drawn on does not. */
   async take(file: File) {
-    if (this.desk) return
+    const full = () => {
+      const busy = !!this.desk && !this.desk.fresh
+      if (busy) this.desk!.tell('지금 그림을 화첩에 넣으면 새 파일을 펼 수 있습니다', 3500)
+      return busy
+    }
+    if (full()) return
     const dots = await openFile(file)
-    if (!dots) return this.refuse('그림으로 읽을 수 없는 파일입니다')
+    if (full()) return
+    if (!dots) {
+      const why = '그림으로 읽을 수 없는 파일입니다'
+      return this.desk ? this.desk.tell(why, 3500) : this.refuse(why)
+    }
+    this.desk?.close(null)
     const name = file.name.replace(/\.[a-z0-9]+$/i, '').normalize('NFC').replace(/[_-]+/g, ' ').trim()
     // Pictures out of the clipboard have no name of their own.
     this.begin(undefined, { name: album.name(/^image$/i.test(name) || !name ? undefined : name.slice(0, TITLE)), dots })
@@ -253,11 +267,13 @@ export class Atelier {
   /** Shows a picture as large as it goes, with what there is to say about it. */
   look(a: Art, at?: Struct) {
     const { w, me, act, sound, settings, applySettings } = this.host
-    document.getElementById('gaze')?.remove()
+    this.shut?.()
     const shut = () => {
       removeEventListener('keydown', keys, true)
       e.remove()
+      this.shut = null
     }
+    this.shut = shut
     const keys = (k: KeyboardEvent) => {
       if (k.code !== 'Escape' && k.code !== 'Enter' && k.code !== 'Space') return
       k.stopImmediatePropagation()
@@ -265,14 +281,10 @@ export class Atelier {
       shut()
     }
     const pic = w.pictures.get(a.id)
-    const c = document.createElement('canvas')
-    const paper = gallery.open(a.id) ? gallery.paper(a.id) : null
-    if (paper) {
-      c.width = paper.width
-      c.height = paper.height
-      c.style.setProperty('--r', String(paper.width / paper.height))
-      c.getContext('2d')!.drawImage(paper, 0, 0)
-    }
+    const seen = gallery.open(a.id) ? gallery.shown(a.id, 0) : null
+    // So close that every edge has to be as fine as the screen.
+    const paper = seen && onPaper(seen, clamp(Math.ceil((Math.min(innerWidth, innerHeight) * Math.min(2, devicePixelRatio || 1)) / Math.max(seen.w, seen.h)), 2, 8))
+    paper?.style.setProperty('--r', String(paper.width / paper.height))
     const others = at && !mine(me, at)
     const eyes = others && at.own ? watchers(w, me).filter((q) => q.band === (at.own === 'village' ? 'settler' : at.own)) : []
     const steal = others && HOLDERS.includes(at.piece) ? h('button', { class: 'soft danger', onclick: () => {
@@ -282,7 +294,7 @@ export class Atelier {
     } }, at.own ? '몰래 떼어 가기' : '떼어 가기') : null
     const hidden = pic && pic.by !== me.id
     const e = h('div', { id: 'gaze', role: 'dialog', 'aria-label': a.title, onclick: (q: Event) => q.target === e && shut() }, h('figure', null,
-      paper ? h('div', { class: 'paper' }, c) : h('p', { class: 'empty' }, gallery.open(a.id) ? '그림이 아직 도착하지 않았습니다.' : '가려 둔 그림입니다.'),
+      paper ? h('div', { class: 'paper' }, paper) : h('p', { class: 'empty' }, gallery.open(a.id) ? '그림이 아직 도착하지 않았습니다.' : '가려 둔 그림입니다.'),
       h('figcaption', null, h('b', null, a.title), h('span', null, `${a.by} 그림. ${told(a)}`),
         steal && at!.own ? h('span', { class: eyes.length ? 'bad' : 'good' }, eyes.length ? `보는 눈: ${eyes.map((q) => q.name).join(', ')}` : '보는 눈이 없습니다') : null,
         h('div', { class: 'line' }, steal, hidden ? h('button', { class: 'soft', onclick: () => {

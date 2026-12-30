@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { read, type Shown } from '../sim/ink.ts'
 import type { World } from '../sim/world.ts'
 import { grainTexture, stylize, U } from './style.ts'
+import { redraw } from './trace.ts'
 
 /** Which colour lies nearest to every dot one can see through, or a dark seam would show from afar. */
 function spread(s: Shown): Uint8Array {
@@ -29,97 +30,9 @@ function spread(s: Shown): Uint8Array {
   }
   return near
 }
-/** Dots along an edge that are looked at in one direction, at most. */
-const REACH = 40
-/**
- * Straightens the steps along every edge that runs in one direction: where one colour ends a dot higher or lower than beside
- * it, the edge is taken to lean from one step to the next. `lay` hears which half of which dot gives way to which other
- * colour, and how much of it.
- */
-function straighten(px: Uint8Array, n: number, m: number, along: number, across: number, rare: Uint32Array, lay: (i: number, j: number, u: number, v: number, c: number, part: number) => void) {
-  const get = (i: number, j: number) => (i < 0 || j < 0 || i >= n || j >= m ? -1 : px[i * along + j * across])
-  /** Which way the edge goes on beyond one of its ends, one dot up or one dot down, and for how long it stays there. */
-  const turn = (i: number, j: number, a: number, b: number, way: number): [step: number, long: number] => {
-    let up = get(i, j - 1) === b
-    let down = get(i, j) === a
-    if (up && down) {
-      // Two dots that only touch at their corners belong together if there are few of them.
-      if (rare[b] < rare[a]) down = false
-      else up = false
-    }
-    // Further than one dot means that it is a corner and meant to be one.
-    if (!up && !down) return [0, 0]
-    const c = up ? b : a
-    const k = up ? j - 1 : j
-    const next = up ? j - 2 : j + 1
-    if (get(i, next) === c) return [0, 0]
-    let long = 1
-    while (long < REACH && get(i + way * long, k) === c && get(i + way * long, next) === (up ? a : b)) long++
-    return [up ? -1 : 1, long]
-  }
-  for (let j = 1; j < m; j++) {
-    const row = j * across
-    for (let i = 0; i < n;) {
-      const a = px[i * along + row - across]
-      const b = px[i * along + row]
-      if (a === b) {
-        i++
-        continue
-      }
-      let end = i + 1
-      while (end < n && px[end * along + row - across] === a && px[end * along + row] === b) end++
-      const l = end - i
-      const [p, near] = turn(i - 1, j, a, b, -1)
-      const [q, far] = turn(end, j, a, b, 1)
-      if (p || q) {
-        const even = p * q < 0 && l <= Math.max(near, far) * 3 + 2
-        const half = p && q ? l / 2 : l
-        const [r0, r1] = [Math.min(half, near / 2 + 1), Math.min(half, far / 2 + 1)]
-        for (let k = 0; k < l * 2; k++) {
-          const t = k / 2 + 0.25
-          const d = even ? p * 0.5 + ((q - p) * 0.5 * t) / l : p * 0.5 * Math.max(0, 1 - t / r0) + q * 0.5 * Math.max(0, 1 - (l - t) / r1)
-          if (d > 0) lay(i + (k >> 1), j, k & 1, 0, a, d * 2)
-          else if (d < 0) lay(i + (k >> 1), j - 1, k & 1, 1, b, -d * 2)
-        }
-      }
-      i = end
-    }
-  }
-}
-/** Four dots for each one that was drawn, with the steps along the edges made straight. */
-export function enlarge(s: Shown): { w: number; h: number; data: Uint8ClampedArray<ArrayBuffer> } {
-  const { w, h, px, pal } = s
-  const near = spread(s)
-  const W = w * 2
-  const data = new Uint8ClampedArray(W * h * 2 * 4)
-  const rare = new Uint32Array(pal.length + 1)
-  for (const c of px) rare[c]++
-  /** What else is on each of the small dots, and how much of it. */
-  const other = new Uint8Array(W * h * 2)
-  const part = new Float32Array(W * h * 2)
-  const lay = (o: number, c: number, k: number) => {
-    if (k <= part[o]) return
-    part[o] = k
-    other[o] = c
-  }
-  straighten(px, w, h, 1, w, rare, (x, y, u, v, c, k) => lay((y * 2 + v) * W + x * 2 + u, c, k))
-  straighten(px, h, w, w, 1, rare, (y, x, v, u, c, k) => lay((y * 2 + v) * W + x * 2 + u, c, k))
-  for (let y = 0; y < h * 2; y++) for (let x = 0; x < W; x++) {
-    const i = (y >> 1) * w + (x >> 1)
-    const o = y * W + x
-    const c = px[i]
-    const k = part[o]
-    const d = k ? other[o] : c
-    // A colour next to nothing keeps its own colour and only thins out.
-    const p = pal[(c || d || near[i]) - 1] ?? 0
-    const q = pal[(d || c || near[i]) - 1] ?? 0
-    for (let e = 0; e < 3; e++) {
-      const z = 16 - e * 8
-      data[o * 4 + e] = ((q >> z) & 255) * k + ((p >> z) & 255) * (1 - k)
-    }
-    data[o * 4 + 3] = 255 * ((d ? k : 0) + (c ? 1 - k : 0))
-  }
-  return { w: W, h: h * 2, data }
+/** So many times as large, with clean lines instead of dots. */
+export function enlarge(s: Shown, k = 2): { w: number; h: number; data: Uint8ClampedArray<ArrayBuffer> } {
+  return { w: s.w * k, h: s.h * k, data: redraw(s, k, spread(s)) }
 }
 /** As it was drawn, dot for dot. */
 function plain(s: Shown) {
@@ -131,9 +44,9 @@ function plain(s: Shown) {
   }
   return { w: s.w, h: s.h, data }
 }
-/** On a sheet of its own, for windows and for cloth that is painted together with it. */
-export function onPaper(s: Shown, fine = true): HTMLCanvasElement {
-  const { w, h, data } = fine ? enlarge(s) : plain(s)
+/** On a sheet of its own, for windows and for cloth that is painted together with it. Once as large is dot for dot. */
+export function onPaper(s: Shown, k = 2): HTMLCanvasElement {
+  const { w, h, data } = k > 1 ? enlarge(s, k) : plain(s)
   const c = document.createElement('canvas')
   c.width = w
   c.height = h

@@ -67,9 +67,10 @@
 | 가방 그림 | `src/client/things.ts`, `icons.ts` |
 | 창의 색 | `src/style.css`의 맨 위 |
 | 처음부터 화첩에 있는 그림 | `tools/starters.mjs`를 고치고 `node tools/starters.mjs`로 다시 굽기 |
-| 사람이 그린 그림의 가장자리, 천과 회벽에 얹힌 느낌 | `src/client/pictures.ts` |
+| 사람이 그린 그림의 선을 곡선으로 다시 따는 법 | `src/client/trace.ts` |
+| 그 그림이 천과 회벽에 얹힌 느낌 | `src/client/pictures.ts` |
 | 액자, 벽화, 이젤, 깔개, 깃발 | `src/client/frames.ts`, 망토는 `person.ts`, 돛은 `hulls.ts` |
-| 로고나 사진을 들여올 때 색을 줄이는 법 | `src/client/bring.ts` |
+| 로고나 사진을 들여올 때 색을 줄이고, 가는 선과 본래의 색을 지키는 법 | `src/client/bring.ts` |
 
 ## 보면서 고치기
 
