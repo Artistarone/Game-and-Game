@@ -52,6 +52,9 @@ float fb( vec2 p ) { return vn( p ) * 0.55 + vn( p * 2.1 + 7.3 ) * 0.28 + vn( p 
 /** How far the shade of a tree reaches. */
 const BROAD: Partial<Record<NodeKind, number>> = { oak: 3, birch: 2.2, pine: 2.2, snowpine: 2.4, datepalm: 1.9, moonTree: 2.3, duskTree: 2.9, ginkgo: 1.7, greatStump: 1.5 }
 
+/** Deeper than this the bed of the sea is not drawn. */
+const DROP = 3.2
+
 /** The ground of one island. It lies where the island lies, but counts from the island's own middle. */
 export class Ground {
   readonly mesh = new THREE.Mesh()
@@ -317,7 +320,7 @@ export class Ground {
       const a = j * N + i
       const [p, q, r, u] = [t.heights[a], t.heights[a + 1], t.heights[a + N], t.heights[a + N + 1]]
       const top = Math.max(p, q, r, u)
-      if (top < -3.2) continue
+      if (top < -DROP) continue
       // On a cliff the fold follows the edge. Nobody can stand there, so it need not match the rules.
       if (top - Math.min(p, q, r, u) > 1.05 && Math.abs(p - u) < Math.abs(q - r)) idx.push(a, a + N, a + N + 1, a, a + N + 1, a + 1)
       else idx.push(a, a + N, a + 1, a + 1, a + N, a + N + 1)
@@ -403,7 +406,9 @@ export class Water {
           vec3 c = mix( shallow, mid, smoothstep( 0.08, 0.9, depth ) );
           c = mix( c, deep, smoothstep( 0.9, 3.4, depth ) );
           float a = max( mix( 0.38, 0.95, smoothstep( 0.0, 1.0, depth ) ), smoothstep( 2.2, 3.2, depth ) );
-          // Nothing lies below the open sea that could show through.
+          // One looks through the water at a slant. Where that leads to where the bed is no longer drawn, nothing shows through.
+          vec3 eye = vW - cameraPosition;
+          a = max( a, smoothstep( ${(DROP - 1).toFixed(1)}, ${(DROP - 0.1).toFixed(1)}, - ground( p + eye.xz / max( 0.2 * length( eye.xz ), - eye.y ) * ( ${DROP.toFixed(1)} + uLevel ) ) ) );
           a = max( a, smoothstep( 112.0, 122.0, max( abs( p.x ), abs( p.y ) ) ) );
           // Warm water, milky with what it has brought up from below.
           float hot = smoothstep( uSpring.z, uSpring.z * 0.8, length( p - uSpring.xy ) );

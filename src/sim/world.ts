@@ -566,7 +566,14 @@ export class World implements Ground {
     if (kept && (this.mirror || kept.lay === lay)) this.restore(kept)
     this.changes = told
     // Where somebody has built nothing stands in the way.
-    for (const s of this.structs.values()) if (Math.abs(s.x - l.ox) < HALF && Math.abs(s.z - l.oz) < HALF) this.trim(s)
+    for (const s of this.structs.values()) if (Math.abs(s.x - l.ox) < HALF && Math.abs(s.z - l.oz) < HALF) {
+      this.trim(s)
+      // Islands kept by older versions have piers that lie on the bed of the sea.
+      if (s.piece === 'dock' && s.y < 0) {
+        s.y = this.floorHeight(s.tx, s.tz, 'dock').y
+        this.changes?.structs.add(s.id)
+      }
+    }
     if (!this.mirror) settleLand(this, l)
     this.emit({ t: 'land', id: l.id })
   }
@@ -2209,8 +2216,9 @@ export class World implements Ground {
   }
   private propList: Struct[] = []
 
-  private floorHeight(tx: number, tz: number, piece: PieceId = 'floor'): { y: number } | string {
-    const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => this.floors.get(tileKey(tx + a, tz + b))).find(Boolean)
+  /** How high a floor would lie here, and why it may not, if so. */
+  private floorHeight(tx: number, tz: number, piece: PieceId = 'floor'): { y: number; why?: string } {
+    const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([a, b]) => this.floors.get(tileKey(tx + a, tz + b))).find((f) => f && f.y > 0)
     let lo = Infinity
     let hi = -Infinity
     for (let i = 0; i <= 2; i++)
@@ -2221,16 +2229,15 @@ export class World implements Ground {
       }
     if (piece === 'dock') {
       // On posts, out over the water, from land or from another floor.
-      if (lo < -4.7) return '물이 너무 깊어 기둥이 닿지 않습니다'
-      if (!near && lo < -1.1) return '뭍이나 다른 바닥에 이어서 놓습니다'
       const y = near?.y ?? Math.max(0.72, hi + 0.14)
-      return hi > y + 0.03 ? '땅이 바닥보다 높습니다' : { y }
+      if (lo < -4.7) return { y, why: '물이 너무 깊어 기둥이 닿지 않습니다' }
+      if (!near && lo < -1.1) return { y, why: '뭍이나 다른 바닥에 이어서 놓습니다' }
+      return hi > y + 0.03 ? { y, why: '땅이 바닥보다 높습니다' } : { y }
     }
-    if (lo < -1.1) return '물이 너무 깊습니다'
     const y = near?.y ?? Math.max(0.5, hi + 0.14)
-    if (hi > y + 0.03) return '땅이 바닥보다 높습니다'
-    if (y - lo > 1.7) return '땅이 너무 가파릅니다'
-    return { y }
+    if (lo < -1.1) return { y, why: '물이 너무 깊습니다' }
+    if (hi > y + 0.03) return { y, why: '땅이 바닥보다 높습니다' }
+    return y - lo > 1.7 ? { y, why: '땅이 너무 가파릅니다' } : { y }
   }
   private blockers(tx: number, tz: number, pad = 0.15): Node[] {
     const out: Node[] = []
@@ -2252,11 +2259,11 @@ export class World implements Ground {
     }
     if (layer === 'floor') {
       const at = { x: tx * 2 + 1, z: tz * 2 + 1, tx, tz, r: 0 }
-      const y = this.floorHeight(tx, tz, piece)
-      const gy = typeof y === 'string' ? this.terrain.h(at.x, at.z) + 0.1 : y.y
+      const { y, why } = this.floorHeight(tx, tz, piece)
+      const gy = why && piece !== 'dock' ? this.terrain.h(at.x, at.z) + 0.1 : y
       const no = (why: string) => ({ ok: false as const, why, ...at, y: gy })
       if (this.floors.has(tileKey(tx, tz))) return no('이미 바닥이 있습니다')
-      if (typeof y === 'string') return no(y)
+      if (why) return no(why)
       const b = this.blockers(tx, tz).find((n) => !n.gone && NODES[n.kind].solid > 0)
       if (b) return no(`${NODES[b.kind].name}${josa(NODES[b.kind].name, '이', '가')} 막고 있습니다`)
       return { ok: true, ...at, y: gy }
@@ -2529,8 +2536,9 @@ export class World implements Ground {
       id: this.nextId++, piece, mat, x, z, y: this.groundY(x, z), r, tx: tileOf(x), tz: tileOf(z), paid: this.bill(piece, mat), born: -99, ...(own ? { own } : {}),
     }
     if (layer === 'floor') {
-      const y = this.floorHeight(s.tx, s.tz, piece)
-      s.y = typeof y === 'string' ? this.terrain.h(x, z) + 0.15 : y.y
+      const { y, why } = this.floorHeight(s.tx, s.tz, piece)
+      // The piers of the harbour stand in water that is deeper than others may build in.
+      s.y = why && piece !== 'dock' ? this.terrain.h(x, z) + 0.15 : y
     }
     if (layer === 'roof') s.y = (this.floors.get(tileKey(s.tx, s.tz))?.y ?? s.y) + 2.5
     if (layer === 'edge') s.y = (this.floors.get(tileKey(s.tx, s.tz)) ?? this.floors.get(r === 0 ? tileKey(s.tx, s.tz - 1) : tileKey(s.tx - 1, s.tz)))?.y ?? this.terrain.h(x, z)

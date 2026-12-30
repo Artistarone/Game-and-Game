@@ -4,7 +4,7 @@ import { aimAt, World, type Player } from '../src/sim/world.ts'
 import { makeAnimal } from '../src/sim/animals.ts'
 import { maxHp } from '../src/sim/fight.ts'
 import { berth, CAMP, TREASURES } from '../src/sim/abroad.ts'
-import { RED_SHORE, SNOW_SHORE, WHALER } from '../src/sim/lands.ts'
+import { PIERS, QUAY, RED_SHORE, SNOW_SHORE, WHALER } from '../src/sim/lands.ts'
 import { CARAVAN, HARBOUR, WHALERS } from '../src/sim/people.ts'
 import { board, chart, launch, type Boat } from '../src/sim/sea.ts'
 import { choices, choose } from '../src/sim/talk.ts'
@@ -184,6 +184,28 @@ test('everyone across the sea has a place to be at every hour', () => {
     assert.ok(q, t.name)
     assert.ok(w.stands(root[t.id[0]][0] + t.post[0], root[t.id[0]][1] + t.post[1]), `${t.name} stands on firm ground`)
     assert.ok((t.hello?.length ?? 0) >= 3 && (t.tales?.length ?? 0) >= 4, `${t.name} has something to say`)
+  }
+})
+test('one can walk out on the piers of the harbour, also where they were kept lying under water', () => {
+  const { w } = on('port', 28, -9)
+  const l = w.terrain.land('port')
+  const docks = (v: World) => [...v.structs.values()].filter((s) => s.piece === 'dock')
+  assert.equal(docks(w).length, PIERS.reduce((n, p) => n + p.n * p.w, 0))
+  // That is how older versions kept them.
+  const old = JSON.parse(JSON.stringify(w.save())) as ReturnType<World['save']>
+  for (const s of old.structs) if (s.piece === 'dock') s.y = w.terrain.h(s.x, s.z) + 0.15
+  for (const v of [w, World.load(old)]) {
+    const p = v.players.find((q) => !q.mind)!
+    v.arriveAt(l.ox, l.oz)
+    for (const d of docks(v)) assert.ok(d.y > v.tide(4.8) + 0.3 && Math.abs(d.y - QUAY.y) < 0.3, `a pier at ${d.y}`)
+    for (const e of PIERS) {
+      const [x, z] = [l.ox + e.x + (e.n - 1) * 2, l.oz + e.z]
+      Object.assign(p, { x: l.ox + 28, z, y: v.groundY(l.ox + 28, z), hp: 100, food: 100 })
+      v.goTo(p, x, z)
+      run(v, 14, () => Math.hypot(p.x - x, p.z - z) < 1)
+      assert.ok(Math.hypot(p.x - x, p.z - z) < 1 && !p.swim, `came to ${(p.x - l.ox).toFixed(1)}, ${(p.z - l.oz).toFixed(1)}`)
+      assert.ok(v.groundY(p.x, p.z) > 1)
+    }
   }
 })
 test('in the harbour one can lose a bet, win a fight, and buy a ship', () => {
