@@ -154,7 +154,8 @@ func step(dt: float):
 	p.x = to.x; p.z = to.z; put(dt)
 
 func put(dt: float):
-	var ground := World.high(p.x, p.z); b.speed = speed; b.roll = lerpf(b.roll, clampf(-spin * speed * 0.022, -0.34, 0.34), 1.0 - exp(-dt * 7.0))
+	var ground := World.high(p.x, p.z); if not air and not big and dt > 0.0 and ground < p.y - 1.7: air = true; vy = 0.0; fell = 0.0; total = 1.0      # over an edge
+	b.speed = speed; b.roll = lerpf(b.roll, clampf(-spin * speed * 0.022, -0.34, 0.34), 1.0 - exp(-dt * 7.0))
 	if air:
 		vy -= 13.0 * dt; p.y += vy * dt; fell += dt; var left := land(); b.leap = clampf(0.17 + 0.65 * fell / maxf(fell + left, 0.05), 0.17, 0.86); b.lift = 0.0
 		if p.y <= ground and vy < 0.0: air = false; lag = clampf(p.y - ground, -1.6, 0.0); p.y = ground; b.leap = -1.0; b.nose = 0.0; sinking = minf(-vy, 11.0) * 0.32

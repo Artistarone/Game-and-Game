@@ -22,10 +22,22 @@ var prey: Wild
 var hold := Vector2.ZERO
 var fast := false
 var react := 0.0
+var falls := 0
+var caught := false
 
 func think(dt: float):
 	if OS.get_environment("ROBOT") == "wild": wild_hands(dt); return
+	if OS.get_environment("ROBOT") == "still": return
 	t += dt; var h: Hero = g.hero; var w: Dictionary = h.want; w.move = Vector2.ZERO; w.run = false
+	if OS.get_environment("ROBOT") == "falls":                                             # over the edge again and again: once he catches a leg on the way down, once he falls to the ground
+		if World.aloft and h.state == Hero.FOOT and h.a > 1.0: w.move = toward(h.p + Vector3(signf(h.p.x) * 40.0, 0, 0)); w.run = true; caught = false; return
+		if h.state == Hero.AIR:
+			if World.aloft and h.a < dt * 0.5: falls += 1
+			if falls % 2 == 1:
+				var near_: Vector3 = g.giant.at; var least_ := 1e9
+				for l in g.giant.legs: var q: Vector3 = g.giant.on_axis(l, 70.0, false); if q.distance_to(h.p) < least_: least_ = q.distance_to(h.p); near_ = q
+				w.move = toward(near_); if not h.way_up.is_empty(): w.leap = true
+			return
 	var giant: Wild = g.herds[2][0]
 	if g.giant.state == Giant.WALK and not World.aloft and h.state in [Hero.TOP, Hero.RIDE, Hero.FOOT] and g.giant.t > 6.0:
 		var best := {}; var least := 1e9                                              # to the foot that stands longest
@@ -33,13 +45,22 @@ func think(dt: float):
 			var d: float = h.p.distance_to(l.p if not l.swing else l.to) + (0.0 if l.swing or l.u < 0.7 else 60.0); if d < least: least = d; best = l
 		w.move = toward(best.p if not best.swing else best.to); w.run = least > 60.0; if not h.way_up.is_empty() and not best.swing: w.leap = true
 		return
+	if OS.get_environment("ROBOT") == "deer" and World.aloft and h.state in [Hero.FOOT, Hero.RIDE, Hero.BUCK, Hero.AIR] and not h.firsts.has("shaken"):      # catches a deer up there and rides it to the oak
+		if h.state == Hero.BUCK: w.move = Vector2(-h.pull if absf(h.tilt) > 0.1 and signf(h.tilt) != signf(h.pull) else (h.tilt * 1.5 if absf(h.tilt) > 0.3 else 0.0), 0).limit_length(1.0); return
+		if h.state == Hero.FOOT:
+			var best: Wild = null; var least := 1e9
+			for x in g.all: if x.p.distance_to(h.p) < least and not x.tame: least = x.p.distance_to(h.p); best = x
+			if best: w.move = toward(best.p + Vector3(sin(best.b.yaw), 0, cos(best.b.yaw)) * best.speed * 0.4); w.run = h.a > 1.0; if h.chance and least < 6.0: w.leap = true
+			return
 	if World.aloft and h.state in [Hero.FOOT, Hero.RIDE]:
 		var to := Giant.upwards(h.p); if h.p.distance_to(Hero.OAK) < 22.0: to = Hero.OAK + Vector3(0, 0, 2.0)
 		w.move = toward(to); w.run = true; if h.near_oak and h.a > 0.6: w.leap = true
 		if g.logs and fmod(g.T, 3.0) < dt: print("%.2f      at %s towards %s speed %.1f" % [g.T, h.p.round(), to.round(), h.speed])
 		return
 	match h.state:
-		Hero.CROWN: if absf(h.tilt) > 0.1: w.move = Vector2(-signf(h.pull) if h.pull != 0.0 and signf(h.tilt) != signf(h.pull) else signf(h.tilt) * 0.6, 0)
+		Hero.CROWN: if absf(h.tilt) > 0.1 and not (clumsy and not h.firsts.has("shaken")): w.move = Vector2(-signf(h.pull) if h.pull != 0.0 and signf(h.tilt) != signf(h.pull) else signf(h.tilt) * 0.6, 0)
+		Hero.RULE when OS.has_environment("HEAD"):                                       # HEAD=<x>,<z>: goes there
+			if h.going > 28.0: var q := OS.get_environment("HEAD").split_floats(","); var d: Vector3 = g.giant.M.basis.orthonormalized().inverse() * (Vector3(q[0], 0, q[1]) - g.giant.at); var a := wrapf(atan2(d.x, d.z) - g.eye.yaw, -PI, PI); w.move = Vector2(-sin(a), cos(a)); w.run = true
 		Hero.RULE: if h.going > 28.0: w.move = Vector2(0.35 if fmod(h.going, 50.0) > 30.0 else 0.0, 1.0); w.run = fmod(h.going, 40.0) > 22.0; w.leap = fmod(h.going, 23.0) < dt
 		Hero.WAKE: if t > 1.6: w.move = Vector2(0, 1)
 		Hero.FOOT:

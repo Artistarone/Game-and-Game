@@ -102,6 +102,12 @@ func eye(s: float):
 
 func lids(e: Dictionary): var o: float = e.open; e.up.rotation.x = -0.66 * o; e.low.rotation.x = 0.40 * o; e.ball.visible = o > 0.01
 
+func stood():
+	# it stands already
+	state = WALK; t = 0.0; up = Vector2.ONE; glow = 1.0; World.S_on = false; var R := Basis(Vector3.UP, yaw)
+	for l in legs: l.p = neutral(l, R); l.p.y = ground.call(l.p.x, l.p.z); l.from = l.p; l.to = l.p; l.u = 1.0; l.swing = false
+	pose(); transform = M
+
 func open_eyes(o: float): for e in eyes: e.open = o; lids(e)
 
 func alive(k: float): for m in parts: m.material_override.set_shader_parameter("alive", k)
@@ -173,6 +179,15 @@ func outside(l: Dictionary, p: Vector3, guess: float, room: float, own: bool) ->
 	var o := p if own else M.affine_inverse() * p; var u := guess; var y := Vector3.UP; var c := o
 	for k in 4: var q := line(l, u); y = (q[1] as Basis).y if u > 16.0 else (l.foot.transform.basis as Basis).y; c = on_axis(l, u, true); u = clampf(u + (o - c).dot(y), 0.5, 149.0)
 	c = on_axis(l, u, true); var d := o - c; d -= y * d.dot(y); return maxf(0.0, (spot(l, u, round_at(l, o, u)) - c).length() + room - d.length())
+
+func keep_out(p: Vector3, room: float) -> Vector3:
+	# whoever falls past its legs does not fall through them; p in the valley
+	if state != WALK: return p
+	for l in legs:
+		var u: float = p.y - l.p.y; if u < 3.0 or u > TOP_U: continue
+		var q := on_axis(l, clampf(u, 1.0, 148.0), false); if Vector2(q.x - p.x, q.z - p.z).length() > 58.0 * size: continue
+		var need := outside(l, p, clampf(u, 1.0, 148.0), room, false); if need > 0.0: var d := Vector3(p.x - q.x, 0, p.z - q.z); p += d.normalized() * need if d.length() > 0.1 else Vector3(need, 0, 0)
+	return p
 
 func leg_near(p: Vector3, dir: Vector3, reach: float) -> Dictionary:
 	# the leg that a leap from p (in the valley) would reach, if there is one
@@ -279,8 +294,11 @@ func steer(dir: Vector3, push_: float, fast: bool):
 	# where he looks, there it goes
 	if push_ < 0.1: want = 0.0; return
 	var x := at + dir * 260.0; var edge := maxf(absf(x.x), absf(x.z)); if edge > 760.0: dir = (dir - Vector3(at.x, 0, at.z).normalized() * smoothstep(760.0, 980.0, edge) * 1.6).normalized()      # it does not leave the land it knows
+	for o in others:                                                                 # and two mountains do not walk through each other
+		var d: Vector3 = o.at - at; d.y = 0.0; var m := d.length(); d = d.normalized(); var into := dir.dot(d); if m < 640.0 and into > 0.0: dir = (dir - d * into * smoothstep(640.0, 400.0, m) * 1.25).normalized()
 	want_yaw = atan2(-dir.x, -dir.z); want = (19.0 if fast else 10.0) * push_
 
+var others: Array[Giant] = []                    # others of its kind that walk about
 func stomp():
 	if state != WALK or not pound.is_empty(): return
 	var best := {}; for l in legs: if l.kind == "front" and not l.swing and (best.is_empty() or l.u < best.u): best = l

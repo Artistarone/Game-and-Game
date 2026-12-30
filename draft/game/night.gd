@@ -25,7 +25,9 @@ func go(dt: float, game):
 	if game.day.hour < 4.5: return
 	if others.is_empty(): come(game)
 	for i in others.size():
-		var o := others[i]; o.want = [5.0, 6.5, 4.0][i]; o.want_yaw = o.yaw + 0.0; o.walk(dt); o.pose(); o.transform = o.M
+		var o := others[i]; o.want = [5.0, 6.5, 4.0][i]; o.want_yaw = o.yaw; var d_: Vector3 = o.at - game.giant.at; d_.y = 0.0; var m_ := d_.length()
+		if m_ < 700.0: var side := signf(d_.cross(o.ahead()).y + 0.01); var go_ := (d_.normalized() + d_.normalized().rotated(Vector3.UP, 1.2 * side)).normalized(); o.want_yaw = atan2(-go_.x, -go_.z); o.want = lerpf(13.0, o.want, smoothstep(380.0, 700.0, m_))      # they give way to each other
+		o.walk(dt); o.pose(); o.transform = o.M
 	if game.won_at > 0.0 and not called and game.w > game.won_at + 8.5:                                       # one of them has heard it
 		called = true; others[0].raise = 6.0; var d: Vector3 = others[0].at - game.giant.at; d.y = 0.0; var q: Vector3 = game.in_valley(game.hero.hips) + d.normalized() * 260.0 + Vector3.UP * 30.0
 		if World.aloft: q = game.giant.M.affine_inverse() * q
@@ -35,8 +37,11 @@ func come(game):
 	# where they walk: one before the rising sun, one to the side, one behind
 	var a0 := deg_to_rad(game.day.dawn)
 	for e in [[-0.42, 1180.0, 1.0, 1.5], [1.75, 1500.0, 1.35, -1.2], [-2.35, 1350.0, 0.8, 0.9]]:
-		var a: float = a0 + e[0]; var p: Vector3 = game.giant.at + Vector3(sin(a), 0, cos(a)) * e[1]; p.y = 8.0; var head: float = a + e[3]                                  # the way it walks
-		var g := Giant.new(p, atan2(-sin(head), -cos(head)), func(_x, _z): return 8.0, e[2], false); g.up = Vector2.ONE; g.state = Giant.WALK; g.alive(0.35); g.speed = 5.0
+		var a: float = a0 + e[0]; var p: Vector3 = game.giant.at + Vector3(sin(a), 0, cos(a)) * e[1]; p.y = ground_(p.x, p.z); var head: float = a + e[3]                                  # the way it walks
+		var g := Giant.new(p, atan2(-sin(head), -cos(head)), ground_, e[2], false); g.up = Vector2.ONE; g.state = Giant.WALK; g.alive(0.35); g.speed = 5.0
 		for m in g.find_children("*", "MeshInstance3D", true, false): m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		for l in g.legs: var h: Vector3 = l.hip; l.p = p + Basis(Vector3.UP, g.yaw) * Vector3(h.x * 1.05, 0, h.z) * float(e[2]); l.p.y = 8.0; l.yaw = g.yaw; l.to = l.p; l.from = l.p
+		for l in g.legs: var h: Vector3 = l.hip; l.p = p + Basis(Vector3.UP, g.yaw) * Vector3(h.x * 1.05, 0, h.z) * float(e[2]); l.p.y = ground_(l.p.x, l.p.z); l.yaw = g.yaw; l.to = l.p; l.from = l.p
 		add_child(g); others.append(g)
+	game.giant.others = others
+
+static func ground_(x: float, z: float) -> float: return lerpf(World.ground_(x, z), 8.0, smoothstep(880.0, 1000.0, maxf(absf(x), absf(z))))

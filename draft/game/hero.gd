@@ -155,9 +155,20 @@ func foot(dt: float, dir: Vector3, push_: float):
 		elif not way_up.is_empty(): leap_at(way_up)
 		else: vel = ahead() * speed * 1.02; vel.y = 5.6; to(AIR); game.sound("jump", p)
 
+func bump(dt: float):
+	# flies on, but not into a wall: there he slides along it
+	var to_ := p + vel * dt; var g := World.high(to_.x, to_.z)
+	if g > to_.y + 0.8 and g > World.high(p.x, p.z) + 0.5:
+		var n := World.normal(to_.x, to_.z, 0.7); n.y = 0.0; n = n.normalized() if n.length() > 0.05 else -vel.normalized(); var into := vel.dot(n); if into < 0.0: vel -= n * into; to_ = p + vel * dt; g = World.high(to_.x, to_.z)
+		if g > to_.y + 0.8 and g > World.high(p.x, p.z) + 0.5: vel.x = 0.0; vel.z = 0.0; to_ = p + vel * dt
+	p = to_
+	if not World.aloft and p.y > World.ground_(p.x, p.z) + 4.0:                          # nor through the legs of the mountain
+		var o_: Vector3 = game.giant.keep_out(p, 0.7); var d := o_ - p
+		if d != Vector3.ZERO: p = o_; d = d.normalized(); var into := vel.dot(d); if into < 0.0: vel -= d * into
+
 func air(dt: float, dir: Vector3, push_: float):
 	vel.y -= FALL * dt; if push_ > 0.1: var h := Vector3(vel.x, 0, vel.z); h = h.move_toward(dir * maxf(h.length(), 3.0), dt * 9.0); vel.x = h.x; vel.z = h.z; yaw += clampf(wrapf(atan2(dir.x, dir.z) - yaw, -PI, PI), -4.0 * dt, 4.0 * dt)
-	p += vel * dt; var q := Things.push(p, 0.34); p.x = q.x; p.z = q.z; speed = Vector2(vel.x, vel.z).length(); going = 0.0
+	bump(dt); var q := Things.push(p, 0.34); p.x = q.x; p.z = q.z; speed = Vector2(vel.x, vel.z).length(); going = 0.0
 	var reach_ := smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(0.30, 0.55, a)) * smoothstep(3.0, 6.0, speed); show(dt, {"leap": reach_ * 0.5, "fall": 1.0 - reach_ * 0.5}, 12.0); place(upright(), dt)
 	chance = game.nearest(p, dir if push_ > 0.1 else ahead(), 7.5, null)
 	if want.leap and chance: leap_to(chance); return
@@ -363,7 +374,8 @@ func ride(dt: float, dir: Vector3, push_: float, _m: Vector2):
 	var slope := (World.high(m.p.x + f.x * 2.0, m.p.z + f.z * 2.0) - World.high(m.p.x, m.p.z)) / 2.0; top *= clampf(1.04 - maxf(slope, 0.0) * 0.7, 0.3, 1.04); if slope > 1.35: top = 0.0
 	if not m.air and not want.leap and m.speed > 0.5 and m.gap_ahead():                       # it will not go over the edge unless it is told to leap
 		top = 0.0; m.speed = move_toward(m.speed, 0.0, dt * 34.0); if m.wait <= 0.0: m.wait = 2.0; game.sound("snort", m.p, m)
-	m.wait -= dt
+	m.wait -= dt; near_oak = World.aloft and Vector2(m.p.x - OAK.x, m.p.z - OAK.z).length() < 5.0 and not game.giant.calm and game.giant.state == Giant.WALK
+	if near_oak and want.leap: m.mode = Wild.FOLLOW; m.wait = 3.0; m.b.buck = 0.0; m.b.bend = 0.0; p = hips - Vector3.UP * 0.9; mount = null; hold_fast(); return      # from its back to the tree
 	if not m.air:
 		m.spin = move_toward(m.spin, s, dt * 11.0); m.speed = move_toward(m.speed, top, dt * (6.5 if top > m.speed and m.speed < 9.0 else (3.6 if top > m.speed else 5.5)))
 		way_up = game.giant.leg_near(m.p + Vector3.UP * 1.5, dir if push_ > 0.1 else f, 7.5) if not World.aloft else {}
@@ -395,7 +407,7 @@ func hop_off():
 func tumble_from(v: Vector3): vel = v; to(TUMBLE); turned = 0.0; game.shake(0.3)
 
 func tumble(dt: float):
-	vel.y -= FALL * dt; p += vel * dt; var g := World.high(p.x, p.z); var q := Things.push(p, 0.4); p.x = q.x; p.z = q.z
+	vel.y -= FALL * dt; bump(dt); var g := World.high(p.x, p.z); var q := Things.push(p, 0.4); p.x = q.x; p.z = q.z
 	if p.y < g: 
 		if vel.y < -2.5: game.land(p, 1.3); game.sound("fall", p)
 		p.y = g; vel.y = -vel.y * 0.22 if vel.y < -3.0 else 0.0; vel.x *= 0.80; vel.z *= 0.80

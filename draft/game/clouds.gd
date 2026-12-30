@@ -32,12 +32,13 @@ func go(dt: float, game):
 	w += dt; var h: Hero = game.hero; var g: Giant = game.giant
 	if closed > 0.0 or game.day.hour > 2.6 and (h.state == Hero.CLIMB and h.lu > 12.0 or World.aloft) or game.day.fixed and game.day.hour > 2.9: closed = move_toward(closed, 1.0, dt / 22.0)
 	if game.day.fixed and game.day.hour > 2.9: closed = 1.0
-	if game.won_at > 0.0 and game.w > game.won_at + 62.0: hole = move_toward(hole, clampf(1010.0 - maxf(absf(g.at.x), absf(g.at.z)), 140.0, 470.0), dt * 7.0)
+	if game.won_at > 0.0 and game.w > game.won_at + 62.0: hole = move_toward(hole, 850.0, dt * lerpf(9.0, 26.0, smoothstep(0.0, 300.0, hole)))         # first below the mountain, then the whole valley lies open in the ring of the clouds
 	visible = closed > 0.001; if not visible: return
 	World.me.sea(closed)
 	ring_t += dt; ring.z = ring_t * 95.0; ring.w = smoothstep(5.0, 1.0, ring_t)
 	var c: Vector3 = game.in_valley(game.cam.global_position); var legs := PackedVector4Array(); var high: Vector3 = game.day.high_; var low: Vector3 = game.day.low_
 	for l in g.legs: var q: Vector3 = g.on_axis(l, 70.0, false) if not World.aloft else g.M * g.on_axis(l, 70.0, true); legs.append(Vector4(q.x, q.z, 44.0, 0.0 if g.state < Giant.WALK else 1.0))
+	var mid_ := Vector2(g.at.x, g.at.z); mid_ *= clampf((880.0 - hole) / maxf(mid_.length(), 1.0), 0.0, 1.0)
 	for s in sheets:
-		var m: ShaderMaterial = s[1]; var step_: float = s[2] * 2.0; m.set_shader_parameter("mid", Vector2(roundf(c.x / step_) * step_, roundf(c.z / step_) * step_)); m.set_shader_parameter("eye", c); m.set_shader_parameter("closed", closed); m.set_shader_parameter("legs", legs); m.set_shader_parameter("hole", Vector4(g.at.x, g.at.z, hole, 0)); m.set_shader_parameter("ring", ring)
+		var m: ShaderMaterial = s[1]; var step_: float = s[2] * 2.0; m.set_shader_parameter("mid", Vector2(roundf(c.x / step_) * step_, roundf(c.z / step_) * step_)); m.set_shader_parameter("eye", c); m.set_shader_parameter("closed", closed); m.set_shader_parameter("legs", legs); m.set_shader_parameter("hole", Vector4(mid_.x, mid_.y, hole, 0)); m.set_shader_parameter("ring", ring)
 		m.set_shader_parameter("high_", high); m.set_shader_parameter("low_", low); m.set_shader_parameter("glow", game.day.glow); m.set_shader_parameter("to_sun", World.me.beam.z)

@@ -41,7 +41,7 @@ func _ready():
 	seed(int(OS.get_environment("SEED")) if OS.has_environment("SEED") else (11 if robot else int(Time.get_unix_time_from_system())))
 	keys(); world = World.new(); add_child(world); Things.fill()
 	cam = Camera3D.new(); cam.near = 0.08; cam.far = 3000.0; add_child(cam); world.board(cam); cam.current = true; eye = Eye.new(cam)
-	giant = Giant.new(World.S_at, 0.0, World.ground_); add_child(giant); giant.grow(); giant.on_foot = footfall; giant.transform = giant.M
+	giant = Giant.new(World.S_at, 0.0, World.ground_); add_child(giant); giant.grow(); giant.on_foot = footfall; giant.transform = giant.M; lying(true)
 	puffs = Puffs.new(); add_child(puffs); birds = Birds.new(); add_child(birds); ear = Ear.new(); add_child(ear); hud = Hud.new(); hud.game = self; add_child(hud)
 	var z := float(OS.get_environment("START")) if OS.has_environment("START") else start; var y0 := atan2(World.way(z + 46.0) + 6.0 - World.way(z), 46.0); hero = Hero.new(self, Vector3(World.way(z), 0, z), y0); add_child(hero.man); eye.yaw = y0
 	herd("stag", 0, Vector3(World.way(-554.0) + 6.0, 0, -554.0), 1, 6); herd("stag", 1, Vector3(World.way(-385.0) - 14.0, 0, -385.0), 1, 5); giants(2, z + 1.0 if OS.has_environment("ON") else -118.0)
@@ -49,6 +49,7 @@ func _ready():
 	if OS.has_environment("ON"):
 		var m: Wild = herds[2][0]; m.b.yaw = y0; m.put(0.0); m.mode = Wild.HELD; m.tame = true; hero.mount = m; hero.yaw = y0; hero.cz = m.b.seat.z; hero.ca = 0.0; hero.weights = {"top_sit": 1.0}; hero.firsts = {"top": true, "climb": true}; hero.to(Hero.TOP); hero.jolt = false; hud.veil = 0.0
 		if OS.get_environment("PACK") == "over": pack.state = Pack.OVER
+	if OS.has_environment("UP"): up_there(OS.get_environment("UP"))
 	puffs.heard = func(who, _foot, p): ear.foot(who, p, hero.rate)
 	if logs: print("ready after %.1f s" % (Time.get_ticks_msec() / 1000.0))
 	if OS.has_environment("AT"): for s in OS.get_environment("AT").split(","): stops.append(float(s))
@@ -60,6 +61,13 @@ func _ready():
 		record = AudioEffectRecord.new(); AudioServer.add_bus_effect(0, record); record.set_recording_active(true); return
 	if out != "" or robot: RenderingServer.render_loop_enabled = false; get_viewport().scaling_3d_scale = float(OS.get_environment("SCALE")) if OS.has_environment("SCALE") else 1.0; set_process(false); play_alone()
 	else: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+func up_there(how: String):
+	# for checks: begins on the head of the mountain, UP=oak in front of the tree, UP=ride when it has accepted him, UP=back on its meadow
+	if how == "asleep":                                                             # on its back before it wakes
+		pack.state = Pack.OVER; hero.mount = null; hud.veil = 0.0; hero.firsts = {"top": true, "climb": true}; hero.p = giant.M * Vector3(40, 0, -60); hero.p.y = World.high(hero.p.x, hero.p.z); eye.first = true; hero.to(Hero.FOOT); hero.jolt = false; return
+	lying(false); pack.state = Pack.OVER; giant.stood(); hero.mount = null; hero.leg = {}; hud.veil = 0.0; hero.firsts = {"top": true, "climb": true, "rock": true, "aloft": true}; board(); hero.p = Vector3(66, 0, -96) if how == "back" else Vector3(1.0, 0, -168.0); hero.p.y = World.high(hero.p.x, hero.p.z); hero.yaw = PI; eye.yaw = PI; eye.first = true; eye.tip = 0.12; hero.to(Hero.FOOT); hero.jolt = false; day.first = false; day.hour = 4.0 if how != "ride" else 5.2; clouds.closed = 1.0
+	if how == "ride": hero.p = Hero.BROW; hero.p.y = World.high(hero.p.x, hero.p.z); accepted(); hero.to(Hero.RULE); hero.going = 0.0
 
 func herd(lead: String, n: int, at: Vector3, stags: int, does: int):
 	var list: Array = []
@@ -147,7 +155,8 @@ func step(real: float):
 		if n > 0: middle[i] = c / n
 	for e in later: if w >= e[0]: e[1].call()
 	later = later.filter(func(e): return w < e[0])
-	giant.go(dt, self); hero.go(dt, eye.yaw); if not World.aloft: pack.go(dt)
+	var faced := giant.yaw; giant.go(dt, self); if World.aloft and hero.state == Hero.RULE: eye.yaw = wrapf(eye.yaw - wrapf(giant.yaw - faced, -PI, PI), -PI, PI); eye.yaw0 -= wrapf(giant.yaw - faced, -PI, PI)      # he looks the same way while it turns under him
+	hero.go(dt, eye.yaw); if not World.aloft: pack.go(dt)
 	world.go(dt); if World.aloft: world.below(giant.M)
 	day.go(dt, self); clouds.go(dt, self); night.go(dt, self); if World.aloft and frames % 3 == 0: below(dt * 3.0)
 	if logs and OS.has_environment("CLIMBS") and hero.state == Hero.CLIMB and fmod(T, 0.5) < real: var o_ := giant.M.affine_inverse() * cam.global_position; var c_ := giant.on_axis(hero.leg, hero.lu, true); var hp_ := giant.M.affine_inverse() * hero.p; print("%.2f lu %.1f la %.2f  he %s  camera %s  from axis: he %.1f camera %.1f  out %.1f  dist %.1f  leg %s" % [T, hero.lu, hero.la, hp_.round(), o_.round(), Vector2(hp_.x - c_.x, hp_.z - c_.z).length(), Vector2(o_.x - c_.x, o_.z - c_.z).length(), eye.out_, eye.dist, hero.leg.kind])
@@ -156,6 +165,7 @@ func step(real: float):
 	for i in all.size():
 		var x := all[i]
 		if x == hero.mount or not x.b.visible: continue
+		if World.aloft and x.p.y < -40.0: home_again(x); continue
 		if x.far and (frames + i) % 3 != 0: continue
 		x.think(dt * (3.0 if x.far else 1.0), self)
 		if not x.far: hooves(x.b)
@@ -291,6 +301,19 @@ func shift(x: Transform3D):
 	hero.p = x * hero.p; hero.yaw = turn.call(hero.yaw); hero.vel = r * hero.vel; hero.hips = x * hero.hips; hero.hips_v = r * hero.hips_v; hero.carry = r * hero.carry; hero.last_hilt = x * hero.last_hilt; hero.man.global_transform = Transform3D(r * hero.man.global_transform.basis, x * hero.man.global_transform.origin); hero.man.cape.shift(x); hero.man.front.shift(x); hero.man.skel.force_update_all_bone_transforms()
 	eye.at = x * eye.at; eye.yaw = turn.call(eye.yaw); eye.show_t = 0.0; puffs.shift(x); world.bits.shift(x); birds.clear()
 
+func lying(on: bool):
+	# as long as it sleeps, what grows on the mountain stands in the valley like everything else
+	var c := Vector2(World.S_at.x, World.S_at.z)
+	for k in giant.stand.keys():
+		var q: Vector2 = k + c
+		if on: var e: Dictionary = giant.stand[k].duplicate(); e["at"] = [q]; world.stand[q] = e
+		elif world.stand.has(q): world.stand.erase(q)
+		else: giant.stand.erase(k); var g: Array = giant.grid.get(Vector2i(floori(k.x / Things.S), floori(k.y / Things.S)), []); for i in range(g.size() - 1, -1, -1): if absf(g[i].x - k.x) < 0.01 and absf(g[i].y - k.y) < 0.01: g.remove_at(i)
+	for g in giant.grid.values():
+		for o in g:
+			if on: Things.add(o.x + c.x, o.y + c.y, o.z, o.w)
+			else: Things.take(Vector2(o.x + c.x, o.y + c.y))
+
 func board():
 	# onto the mountain: its space is the world now
 	shift(giant.M.affine_inverse()); swap(); world.change(true); world.below(giant.M); giant.transform = Transform3D(); if logs: print("%.2f  he is on the mountain" % T)
@@ -326,6 +349,7 @@ func awake(m: Giant):
 func rises(m: Giant):
 	# it gets up; whoever is on it goes along or falls off
 	if logs: print("%.2f  it gets up" % T)
+	world.clear_view(Vector3.ZERO, Vector3.ZERO); lying(false)
 	var q := m.M.affine_inverse() * hero.p; var on_it := false; World.aloft = true; on_it = World.high(q.x, q.z) > -20.0 and hero.p.y > World.ground_(hero.p.x, hero.p.z) + 9.0; World.aloft = false; World.S_on = false
 	if on_it:                                                                       # he is on its back already
 		if hero.mount: var b := hero.mount; b.mode = Wild.FOLLOW if b.tame else Wild.GRAZE; b.b.buck = 0.0; hero.p = hero.hips - Vector3.UP * 0.8; hero.mount = null; hero.rage = 0.0; hero.blow = {}
@@ -357,7 +381,7 @@ func heaves(side: float): ear.play("grind", giant.face(), 0.9 + 0.2 * randf(), 1
 func accepted():
 	# from now on it carries him
 	if logs: print("%.2f  the mountain carries him" % T)
-	giant.calm = true; giant.raise = 6.0; won_at = w; ear.play("mountain", giant.face(), 0.9, 1.2, 6.0); ear.state("SUNRISE"); hud.state("SUNRISE")
+	giant.calm = true; giant.raise = 6.0; won_at = w; var f := giant.ahead(); day.dawn = rad_to_deg(atan2(f.x, f.z)) + 11.0; ear.play("mountain", giant.face(), 0.9, 1.2, 6.0); ear.state("SUNRISE"); hud.state("SUNRISE")
 
 func footfall(l: Dictionary, hard := 1.0):
 	# a foot of the mountain comes down
