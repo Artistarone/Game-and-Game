@@ -5,7 +5,7 @@ import { item, nameOf } from '../sim/data.ts'
 import { read } from '../sim/ink.ts'
 import { watchers } from '../sim/law.ts'
 import { mine } from '../sim/locks.ts'
-import { flowers, HOLDERS, short, spots, TAKES, TITLE, type Art, type Spot } from '../sim/pictures.ts'
+import { flowers, HOLDERS, short, spots, stretch, TAKES, TITLE, type Art, type Spot } from '../sim/pictures.ts'
 import type { Struct } from '../sim/world.ts'
 import { album, PAGES, share, type Sketch } from './album.ts'
 import { open as openFile } from './bring.ts'
@@ -26,6 +26,8 @@ const FILE = 'M12 15.500V4.500M7.500 9L12 4.500 16.500 9M4.500 15v4.500h15V15'
 
 export class Atelier {
   desk: Desk | null = null
+  /** What the pointer is on in the list of places, so that it can be told apart out there. */
+  over = -1
   /** What one stands before. */
   private at: Struct | null = null
   private sel = ''
@@ -76,6 +78,7 @@ export class Atelier {
 
   draw(): [title: string, ...Kid[]] {
     const { w, me, icons, act, sound } = this.host
+    this.over = -1
     const at = this.at ? w.structs.get(this.at.id) : undefined
     const [name, bare] = (at && PLACES[at.piece]) ?? ['화첩', '']
     const s = album.find(this.sel)
@@ -138,14 +141,27 @@ export class Atelier {
       f()
       this.redraw()
     } }, label)
-    // What one stands before comes first.
-    const here = [...this.near].sort((a, b) => Number(b.n === at?.id && b.on === 's') - Number(a.n === at?.id && a.on === 's'))
+    // Whoever has gone up to something wants to paint that and nothing else.
+    const own = at && this.near.filter((q) => q.on === 's' && q.n === at.id)
+    const here = own?.length ? own : this.near
     return h('div', { class: 'leaf' },
       h('div', { class: 'top' }, h('div', { class: 'paper' }, big), h('div', null, name, h('small', null, shown ? `${shown.w} × ${shown.h}, 색 ${shown.pal.length}` : ''),
         h('div', { class: 'line' }, chip('고치기', () => this.begin(s)), chip('사본', () => this.copy(s)),
           this.sure === s.key ? chip('정말 지우기', () => this.drop(s), ' sure') : chip('지우기', () => (this.sure = s.key))))),
-      here.length ? h('div', { class: 'spots' }, here.slice(0, 7).map((q) => this.row(s, q)))
+      here.length ? h('div', { class: 'spots' }, here.slice(0, 6).map((q) => this.row(s, q)), shown && this.wide(s, shown.w / shown.h, here))
         : h('p', { class: 'empty' }, '이젤, 액자, 벽화, 깃발, 깔개, 팻말 곁에서 그릴 수 있습니다. 두른 망토와 내 돛배의 돛에도 그립니다.'))
+  }
+  /** A wide drawing on several pieces of plaster at once. */
+  private wide(s: Sketch, ratio: number, here: Spot[]): HTMLElement | null {
+    const { w, me, icons } = this.host
+    const first = here.find((q) => q.key === 'mural')?.s
+    const all = first ? stretch(w, me, first, ratio) : []
+    if (all.length < 2) return null
+    const [has, n] = [flowers(w, me), all.length * TAKES.mural!.flowers]
+    const wait = this.busy > performance.now()
+    return h('div', { onpointerenter: () => (this.over = first!.id), onpointerleave: () => (this.over = -1) }, h('img', { src: icons.piece('mural', first!.mat), alt: '' }), h('b', null, `벽 ${all.length}칸에 크게`),
+      h('small', null, h('span', { class: has < n ? 'few' : '' }, `꽃 ${Math.min(has, 99)}/${n}`)),
+      h('button', { class: 'chip sure', disabled: has < n || wait, title: has < n ? `물감으로 쓸 꽃이 ${n}송이 있어야 합니다` : '', onclick: () => this.paint(s, all.map((q) => q.id)) }, wait ? '펴는 중' : '그리기'))
   }
   private row(s: Sketch, q: Spot): HTMLElement {
     const { w, me, icons } = this.host
@@ -155,7 +171,7 @@ export class Atelier {
     const need = (label: string, n: number, has: number) => h('span', { class: has < n ? 'few' : '' }, `${label} ${Math.min(has, 99)}/${n}`)
     const boat = q.on === 'b' ? w.boats.get(q.n) : undefined
     const img = q.s ? icons.piece(q.s.piece, q.s.mat) : boat ? icons.piece('sail', boat.mat) : icons.item(me.gear.back!)
-    return h('div', null, h('img', { src: img, alt: '' }), h('b', null, PLACES[q.key]![0]),
+    return h('div', { onpointerenter: () => (this.over = q.on === 's' ? q.n : -1), onpointerleave: () => (this.over = -1) }, h('img', { src: img, alt: '' }), h('b', null, PLACES[q.key]![0]),
       h('small', null, need('꽃', t.flowers, flowers(w, me)), t.fiber ? need(item('fiber').name, t.fiber, w.count(me, 'fiber')) : null),
       q.art && q.n !== this.at?.id ? h('button', { class: 'chip', onclick: () => this.clear(q) }, q.s && HOLDERS.includes(q.s.piece) ? '떼기' : '지우기') : null,
       h('button', { class: 'chip sure', disabled: !!no || wait, title: no ?? '', onclick: () => this.paint(s, q) }, wait ? '펴는 중' : '그리기'))
@@ -165,19 +181,21 @@ export class Atelier {
     this.hint(why, 3.5)
     this.host.sound.no()
   }
-  private paint(s: Sketch, q: Spot) {
+  private paint(s: Sketch, q: Spot | number[]) {
     const { act, sound } = this.host
     this.busy = performance.now() + 9000
     sound.tick()
     this.redraw()
     share(this.host, s, (why) => {
       if (why) return this.refuse(why)
-      act('paint', [q.on, q.n, s.id], (no) => {
+      const then = (no: string | null) => {
         if (no) return this.refuse(no)
         this.busy = 0
         // One wants to see it.
         this.hide()
-      })
+      }
+      if (Array.isArray(q)) act('across', [q, s.id], then)
+      else act('paint', [q.on, q.n, s.id], then)
     })
   }
 
@@ -252,6 +270,7 @@ export class Atelier {
     if (paper) {
       c.width = paper.width
       c.height = paper.height
+      c.style.setProperty('--r', String(paper.width / paper.height))
       c.getContext('2d')!.drawImage(paper, 0, 0)
     }
     const others = at && !mine(me, at)

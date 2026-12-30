@@ -27,7 +27,12 @@ export function tend(w: World, p: Player, s: Struct) {
 }
 /** The hands are done with a field. */
 export function finishToil(w: World, p: Player, a: Extract<Act, { k: 'toil' }>) {
-  if (a.art && a.on) return void painted(w, p, a.on, a.id ?? 0, a.art)
+  if (a.art && a.on) {
+    const no = painted(w, p, a.on, a.id ?? 0, a.art)
+    // On to the next piece of the same wall.
+    if (!no && a.rest?.length) p.goal = { t: 'struct', id: a.rest[0], art: a.art, rest: a.rest.slice(1) }
+    return
+  }
   const s = a.id === undefined ? undefined : w.structs.get(a.id)
   if (s && a.what === 'pick') return pried(w, p, s)
   if (!s || s.piece !== 'plot') return

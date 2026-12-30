@@ -9,8 +9,12 @@ import { lapse } from '../src/sim/lapse.ts'
 import { homes, odds, shut } from '../src/sim/locks.ts'
 import { nameOf, statsOf, type ItemId, type PieceId, type Stack } from '../src/sim/data.ts'
 import { grown } from '../src/sim/field.ts'
-import { Desk, Shelf, type ShelfError } from '../src/net/shelf.ts'
+import { idOf } from '../src/sim/ink.ts'
+import { PART, sweep } from '../src/sim/pictures.ts'
+import { Desk, Shelf, ShelfError } from '../src/net/shelf.ts'
 import { idle, wake, type Keep } from '../src/net/keep.ts'
+import { unfold } from '../src/net/pack.ts'
+import { STARTERS } from '../src/client/starters.ts'
 
 const LOOK = { skin: 0, hair: 0, hairColor: 0, build: 0 }
 const S = (id: ItemId, n = 1): Stack => ({ id, n })
@@ -388,4 +392,77 @@ test('time passes more slowly where nobody is', () => {
   assert.ok(Math.abs(days(0.25) - 900 / 840) < 1e-9)
   assert.ok(days(1) > 3 && days(8) < 12 && days(24) < 17 && days(24 * 365) < 45)
   for (let h = 0.1; h < 5000; h *= 1.3) assert.ok(days(h * 1.3) > days(h) || days(h) >= 43)
+})
+
+test('drawings lie on sheets of their own, are written once, and come back with the island', async () => {
+  const desk = new Desk()
+  const clock = () => desk.now
+  const papers = desk.as()
+  const { write } = papers
+  const wrote: string[] = []
+  let full = false
+  papers.write = (name, what) => {
+    if (full && name.startsWith('isle/art')) return Promise.reject(new ShelfError('room'))
+    wrote.push(name)
+    return write(name, what)
+  }
+  const shelf = new Shelf(papers)
+  const arts = () => wrote.filter((n) => n.startsWith('isle/art')).length
+  /** Brings a drawing along and hangs it up. */
+  const bring = (w: World, p: Player, k: number) => {
+    const [name, data] = STARTERS[k]
+    const id = idOf(data)
+    const n = Math.ceil(data.length / PART)
+    for (let i = 0; i < n; i++) assert.equal(carryOut(w, p, 'lend', [id, name, i, n, data.slice(i * PART, (i + 1) * PART)]), null)
+    const s = w.raise('easel', p.x + k * 2, p.z + 3, 'oak', 0)
+    s.by = p.id
+    s.art = { id, title: name, by: p.name, q: 1, no: 1 }
+    return { id, data, s: s.id }
+  }
+  const a = (await wake(shelf, 'a', WHO('sol', '솔'), null, clock))!
+  const one = bring(a.w, a.me, 0)
+  await goOn(desk, a.keep, 70)
+  assert.equal(arts(), 1)
+  assert.ok(desk.sheets.get('isle/art-0')!.includes(one.data))
+  assert.ok(!(await unfold((await shelf.look())!.s)).includes(one.data))
+  // A window that is loaded anew does not carry them along either.
+  const mine = JSON.parse(JSON.stringify(a.keep.mine()))
+  assert.ok(!JSON.stringify(mine).includes(one.data))
+  desk.now += 2000
+  const again = (await wake(shelf, 'a', WHO('sol', '솔'), mine, clock))!
+  assert.equal(again.w.pictures.get(one.id)?.data, one.data)
+  await again.keep.leave()
+  desk.now += 2000
+  const b = (await wake(shelf, 'b', WHO('dol', '돌'), null, clock))!
+  assert.equal(b.w.pictures.get(one.id)?.data, one.data)
+  assert.equal(b.w.structs.get(one.s)?.art?.id, one.id)
+  assert.equal(arts(), 1)
+  // Another one comes along, and the first is taken down.
+  const two = bring(b.w, b.me, 1)
+  b.w.structs.get(one.s)!.art = undefined
+  sweep(b.w)
+  await goOn(desk, b.keep, 40)
+  assert.equal(arts(), 2)
+  // It is not thrown away before the island on the shelf has forgotten it.
+  assert.ok(desk.sheets.get('isle/art-0')!.includes(one.data) && desk.sheets.get('isle/art-0')!.includes(two.data))
+  const three = bring(b.w, b.me, 2)
+  await goOn(desk, b.keep, 40)
+  assert.ok(!desk.sheets.get('isle/art-0')!.includes(one.data) && desk.sheets.get('isle/art-0')!.includes(three.data))
+  // Where there is no room for another sheet it stays with the island.
+  full = true
+  const four = bring(b.w, b.me, 3)
+  await b.keep.leave()
+  assert.equal(b.keep.trouble, null)
+  desk.now += 2000
+  full = false
+  const c = (await wake(shelf, 'c', WHO('sol', '솔'), null, clock))!
+  for (const q of [two, three, four]) assert.equal(c.w.pictures.get(q.id)?.data, q.data)
+  await c.keep.leave()
+  desk.now += 2000
+  assert.ok(desk.sheets.get('isle/art-0')!.includes(four.data))
+  // A sheet that is gone takes its drawings with it, and nothing else.
+  desk.sheets.delete('isle/art-0')
+  const d = (await wake(shelf, 'd', WHO('dol', '돌'), null, clock))!
+  assert.equal(d.w.pictures.size, 0)
+  assert.ok(d.w.structs.has(two.s) && !d.w.structs.get(two.s)!.art)
 })

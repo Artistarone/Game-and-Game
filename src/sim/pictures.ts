@@ -8,7 +8,7 @@ import { mine, robbed } from './locks.ts'
 import { range } from './rng.ts'
 import type { Boat } from './sea.ts'
 import { daubed } from './tastes.ts'
-import type { Player, Struct, World } from './world.ts'
+import { hangKey, type Player, type Struct, type World } from './world.ts'
 
 /** A drawing somebody has brought into this world. */
 export interface Picture {
@@ -125,6 +125,8 @@ export function sketch(w: World, id: string, i: number): [n: number, text: strin
 /** On what: something that stands or hangs somewhere, the sail of the ship one is on, or the cape one wears. */
 export type On = 's' | 'b' | 'w'
 type Canvas = { key: PieceId | 'cape'; s?: Struct; b?: Boat; cape?: Stack }
+/** What somebody has painted on an easel is theirs until they take it along, whoever the easel belongs to. */
+const byHand = (w: World, p: Player, s: Struct) => s.piece === 'easel' && s.art?.by === p.name && w.pictures.get(s.art.id)?.by === p.id
 /** What is to be painted on, or why it cannot be. */
 export function canvas(w: World, p: Player, on: On, n: number): Canvas | string {
   if (on === 'w') return p.gear.back?.id === 'cape' ? { key: 'cape', cape: p.gear.back } : '망토를 두르고 있어야 합니다'
@@ -136,7 +138,7 @@ export function canvas(w: World, p: Player, on: On, n: number): Canvas | string 
   if (!s || !TAKES[s.piece]) return '여기에는 그릴 수 없습니다'
   if (Math.hypot(s.x - p.x, s.z - p.z) > 5) return '너무 멉니다'
   // An easel that nobody uses is there for everybody.
-  const no = s.piece === 'easel' && !s.own && !s.art ? null : w.others(p, s)
+  const no = (s.piece === 'easel' && !s.own && !s.art) || byHand(w, p, s) ? null : w.others(p, s)
   return no ?? { key: s.piece, s }
 }
 export interface Spot {
@@ -186,6 +188,41 @@ export function paint(w: World, p: Player, on: On, n: number, id: string | null)
   // A cape is not painted but embroidered.
   p.act = { k: 'toil', what: on === 'w' ? 'sew' : 'paint', t: 0, len: (c.key === 'mural' ? 4.2 : 3.2) / (1 + p.skills.paint / 160), on, art: id, ...(c.s ? { id: n } : {}), ...(c.key === 'rug' ? { low: true } : {}) }
   return null
+}
+/** A piece of plaster is two metres wide and a little higher than that. */
+const PLASTER = 1.06
+/** Pieces of bare plaster side by side, as many as it takes for a drawing that is so many times wider than it is high. */
+export function stretch(w: World, p: Player, s: Struct, wide: number): Struct[] {
+  const need = Math.min(6, Math.ceil(wide * PLASTER - 0.25))
+  const [dx, dz] = s.r % 2 ? [0, 1] : [1, 0]
+  const out = [s]
+  let ways = [-1, 1]
+  for (let k = 1; ways.length && out.length < need; k++) ways = ways.filter((way) => {
+    const q = w.hangs.get(hangKey(s.tx + dx * way * k, s.tz + dz * way * k, s.r))
+    return out.length < need && q?.piece === 'mural' && !q.art && q.y === s.y && !w.others(p, q) && out.push(q)
+  })
+  // From the end that is closer to the other one.
+  out.sort((a, b) => a.x - b.x || a.z - b.z)
+  const far = (q: Struct) => Math.hypot(q.x - p.x, q.z - p.z)
+  return far(out[0]) > far(out[out.length - 1]) ? out.reverse() : out
+}
+/** Paints one drawing across several pieces of a wall, one after the other. */
+export function across(w: World, p: Player, ids: number[], id: string): string | null {
+  if (p.dead || p.swim) return null
+  const all = ids.map((n) => w.structs.get(n))
+  if (!all.length || all.some((s) => s?.piece !== 'mural' || Math.hypot(s.x - p.x, s.z - p.z) > 14)) return '여기에는 그릴 수 없습니다'
+  if (!w.pictures.has(id)) return '그림을 찾을 수 없습니다'
+  const need = TAKES.mural!.flowers * ids.length
+  if (flowers(w, p) < need) return `물감으로 쓸 꽃이 ${need}송이 있어야 합니다`
+  w.halt(p)
+  p.goal = { t: 'struct', id: ids[0], art: id, rest: ids.slice(1) }
+  return null
+}
+/** Has come to the next piece of it. */
+export function onward(w: World, p: Player, n: number, id: string, rest?: number[]) {
+  const no = paint(w, p, 's', n, id)
+  if (no) w.say(p, no)
+  else if (p.act.k === 'toil' && rest?.length) p.act.rest = rest
 }
 /** The last stroke. */
 export function painted(w: World, p: Player, on: On, n: number, id: string): string | null {
@@ -244,10 +281,12 @@ export function takeDown(w: World, p: Player, n: number): string | null {
   if (Math.hypot(s.x - p.x, s.z - p.z) > 5) return '너무 멉니다'
   if (!p.bag.includes(null)) return '가방에 자리가 없습니다'
   const q = asItem(s.art)
+  const free = byHand(w, p, s)
   s.art = undefined
   w.changes?.structs.add(s.id)
   w.give(p, q)
   w.emit({ t: 'hung', by: p.id, id: n, x: s.x, z: s.z, on: false })
+  if (free) return null
   if (s.own) taken(w, p, s, PRICE * 2)
   else if (!mine(p, s) && p.id !== 'me') robbed(w, p, s, q)
   return null

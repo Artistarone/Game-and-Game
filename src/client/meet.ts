@@ -6,6 +6,7 @@ import { item, nameOf, statsOf, type Stack } from '../sim/data.ts'
 import { deft, feel, moodOf, watchers } from '../sim/law.ts'
 import { JOBS, LINES } from '../sim/people.ts'
 import { choices, type Choice, type Topic } from '../sim/talk.ts'
+import { curious } from '../sim/tastes.ts'
 import { ask, bid, likes, wants, weigh, worth, type Lot } from '../sim/trade.ts'
 import type { Player } from '../sim/world.ts'
 import { album, share, type Sketch } from './album.ts'
@@ -289,7 +290,7 @@ export class Meet {
       if (id === 'pay') this.arrest = false
       if (a?.open === 'trade') return this.trade()
       if (a?.open === 'show') {
-        this.say(pick(this.who.band === 'raider' ? ['그림? 어디 한번 보자.', '꺼내 봐. 웃기면 가만 안 둔다.'] : ['그림이요? 어디 봐요.', '오, 뭘 그렸는데?', '이리 가까이 들어 봐.']))
+        this.say(pick(curious(this.who)))
         return this.open('show')
       }
       if (a?.open === 'pocket') {

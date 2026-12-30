@@ -1043,7 +1043,7 @@ class Game {
       this.nodes.dirty = true
     }
     if (!this.ui?.build.on) {
-      const s = f?.target.t === 'struct' ? f.target.id : -1
+      const s = f?.target.t === 'struct' ? f.target.id : (this.ui?.atelier.over ?? -1)
       if (s !== this.houses.hover) {
         this.houses.hover = s
         this.houses.dirty = true
@@ -1176,7 +1176,7 @@ class Game {
       case 'gain':
         if (!mine) break
         sound.pop()
-        ui.log(e.make ? nameOf({ id: e.id, make: e.make }) : item(e.id).name, { icon: this.icons.kind(e.id), key: e.id, n: e.n })
+        ui.log(e.make ? nameOf({ id: e.id, make: e.make }) : item(e.id).name, { icon: e.make?.art ? this.icons.item(e) : this.icons.kind(e.id), key: e.id + (e.make?.art ?? ''), n: e.n })
         break
       case 'skill': {
         if (!mine) break
@@ -1561,7 +1561,7 @@ class Game {
           break
         }
         sound.made(e.q)
-        ui.log(`‘${title}’${josa(title, '을', '를')} 그렸습니다`, { skill: true })
+        ui.log(`‘${title}’${josa(title, '을', '를')} 그렸습니다`, { skill: true, key: `art:${e.art}` })
         if (e.q >= 2) ui.news(`‘${title}’`, e.q === 3 ? '붓끝에서 걸작이 나왔습니다' : '뛰어난 솜씨로 그려졌습니다')
         break
       }

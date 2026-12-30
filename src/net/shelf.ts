@@ -1,6 +1,8 @@
 // Where the island for all is kept while nobody is on it: a few sheets of paper that are still there tomorrow.
 // Whoever looks after the island holds the key to the shelf, and only they put it back.
 
+import { LETTERS } from '../sim/ink.ts'
+import { isId, type Picture } from '../sim/pictures.ts'
 import { num, word } from './wire.ts'
 
 type Body = Record<string, unknown>
@@ -98,6 +100,71 @@ export class Shelf {
   hold = (who: string) => this.papers.take(KEY, who, HELD)
   /** Nobody can hand the key back, but it can be held for so short a time that the next one has it at once. */
   drop = (who: string) => this.papers.take(KEY, who, 1000)
+}
+
+// ------------------------------------------------- drawings
+
+/** A drawing on its way to the shelf: on which sheet it lies, if not with the island itself. */
+export type Filed = Picture & { at?: number }
+const LEAVES = 8
+const leaf = (i: number) => `isle/art-${i}`
+/**
+ * The island is put back every few seconds, but a drawing never changes. So they lie on sheets of their own, and those are
+ * only written on when another one has come along.
+ */
+export class Folder {
+  private readonly papers: Papers
+  private readonly leaves = Array.from({ length: LEAVES }, () => new Map<string, string>())
+  /** Those the island on the shelf speaks of. They stay there, even if nobody here has them any more. */
+  private told = new Set<string>()
+  constructor(papers: Papers) {
+    this.papers = papers
+  }
+  /** Fetches those that lie elsewhere. What cannot be found there is gone for good. */
+  async open(list: Filed[]): Promise<Picture[]> {
+    const from = new Set(list.map((q) => q.at).filter((i): i is number => i !== undefined && i in this.leaves))
+    await Promise.all([...from].map(async (i) => {
+      const all = (await this.papers.read(leaf(i)))?.all
+      if (typeof all === 'object' && all) for (const [id, s] of Object.entries(all)) if (isId(id)) this.leaves[i].set(id, word(s, LETTERS))
+    }))
+    this.told = new Set(list.map((q) => q.id))
+    return list.flatMap(({ at, ...q }) => {
+      const data = q.data || (at === undefined ? '' : this.leaves[at]?.get(q.id)) || ''
+      return data ? [{ ...q, data }] : []
+    })
+  }
+  /** The same list without what lies there already. */
+  short(list: Picture[]): Filed[] {
+    return list.map((q) => {
+      const at = this.leaves.findIndex((l) => l.has(q.id))
+      return at < 0 ? q : { ...q, data: '', at }
+    })
+  }
+  /** Puts away what has come along since. Where that does not work a drawing stays with the island. */
+  async put(list: Picture[]): Promise<Filed[]> {
+    const here = new Set(list.map((q) => q.id))
+    const touched = new Map<Map<string, string>, string[]>()
+    for (const q of list) {
+      if (!q.data || this.leaves.some((l) => l.has(q.id))) continue
+      const l = this.leaves.find((l) => {
+        let n = q.data.length + 40
+        for (const [id, s] of l) if (here.has(id) || this.told.has(id)) n += s.length + 40
+        return n <= ROOM
+      })
+      if (!l) continue
+      l.set(q.id, q.data)
+      touched.set(l, [...(touched.get(l) ?? []), q.id])
+    }
+    for (const [l, fresh] of touched) {
+      for (const id of l.keys()) if (!here.has(id) && !this.told.has(id)) l.delete(id)
+      await this.papers.write(leaf(this.leaves.indexOf(l)), { all: Object.fromEntries(l) }).catch(() => fresh.forEach((id) => l.delete(id)))
+    }
+    return this.short(list)
+  }
+  /** The island on the shelf now speaks of these. */
+  lies(list: Filed[]) {
+    this.told = new Set(list.map((q) => q.id))
+  }
 }
 
 // ------------------------------------------------- where the game is shown as an artifact

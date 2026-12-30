@@ -95,11 +95,30 @@ export class Icons {
     this.done.set(key, url)
     return url
   }
+  /** A cape with what is embroidered on its back. */
+  private emblem(key: string, s: Pick<Stack, 'id' | 'make'>, art: HTMLCanvasElement): string {
+    const name = `${key}*${s.make!.art}`
+    const had = this.done.get(name)
+    if (had) return had
+    this.take(name, () => iconGeo(s), iconTurn(s.id))
+    const c = document.createElement('canvas')
+    c.width = c.height = SIZE
+    const g = c.getContext('2d')!
+    g.drawImage(this.gl.domElement, 0, 0)
+    const k = (SIZE * 0.42) / Math.max(art.width, art.height)
+    g.imageSmoothingQuality = 'high'
+    g.drawImage(art, (SIZE - art.width * k) / 2, SIZE * 0.52 - (art.height * k) / 2, art.width * k, art.height * k)
+    const url = c.toDataURL('image/webp', 0.92)
+    this.done.set(name, url)
+    return url
+  }
   item(s: Pick<Stack, 'id' | 'make'>): string {
     const art = s.id === 'painting' ? s.make?.art : undefined
     const paper = gallery.open(art) ? gallery.paper(art) : null
     if (paper) return this.painting(art!, paper)
     const key = s.id + (s.make ? s.make.parts.join() + (s.make.dye ?? '') : '')
+    const worn = s.id === 'cape' && gallery.open(s.make?.art) ? gallery.paper(s.make!.art) : null
+    if (worn) return this.emblem(key, s, worn)
     return this.take(key, () => iconGeo(s), iconTurn(s.id))
   }
   kind(id: ItemId): string {

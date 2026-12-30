@@ -8,7 +8,7 @@ import { washedUp } from '../sim/company.ts'
 import { DAY_SECONDS, World, type Look, type Player } from '../sim/world.ts'
 import { plain, slim, squeeze, unfold } from './pack.ts'
 import { flatLook } from './wire.ts'
-import { HELD, ShelfError, type Kept, type Shelf, type Trouble } from './shelf.ts'
+import { Folder, HELD, ShelfError, type Kept, type Shelf, type Trouble } from './shelf.ts'
 
 type Saved = ReturnType<World['save']>
 export const ISLE = '모두의 섬'
@@ -54,6 +54,7 @@ export class Keep {
   readonly w: World
   readonly turn: number
   private readonly shelf: Shelf
+  private readonly folder: Folder
   private readonly holder: string
   /** The clock on the wall, because no other one goes on while the whole machine sleeps. */
   private readonly clock: () => number
@@ -69,8 +70,9 @@ export class Keep {
   private busy = 0
   private left = false
 
-  constructor(shelf: Shelf, w: World, holder: string, turn: number, until: number, clock: () => number) {
+  constructor(shelf: Shelf, folder: Folder, w: World, holder: string, turn: number, until: number, clock: () => number) {
     this.shelf = shelf
+    this.folder = folder
     this.w = w
     this.holder = holder
     this.turn = turn
@@ -131,9 +133,12 @@ export class Keep {
     const d = this.w.save()
     const head = this.head()
     return this.next(async () => {
-      const s = await pack(d)
+      if (this.lost || this.clock() > this.until) return false
+      const pictures = await this.folder.put(d.pictures)
+      const s = await pack({ ...d, pictures })
       if (this.lost || this.clock() > this.until) return false
       await this.shelf.put({ ...head, s })
+      this.folder.lies(pictures)
       this.trouble = null
       return true
     }).catch((e: unknown) => {
@@ -161,13 +166,18 @@ export class Keep {
   /** The window is being closed and nothing can be waited for: maybe it still gets there. */
   part() {
     if (this.left || this.lost || this.clock() > this.until) return
-    const s = plain(JSON.stringify(this.w.save()))
+    const s = plain(JSON.stringify(this.now()))
     if (s.length < 220_000) this.shelf.put({ ...this.head(), s }).catch(() => {})
     this.shelf.drop(this.holder).catch(() => {})
   }
+  /** As it is at this moment, without the drawings that lie on the shelf. */
+  private now(): Saved {
+    const d = this.w.save()
+    return { ...d, pictures: this.folder.short(d.pictures) }
+  }
   /** What this window needs to go on with it after having been loaded anew. */
   mine(): Mine {
-    return { island: this.w.save(), turn: this.turn }
+    return { island: this.now(), turn: this.turn }
   }
 }
 
@@ -179,6 +189,8 @@ export type Woken = { w: World; me: Player; keep: Keep; fresh: boolean; days: nu
 export async function wake(shelf: Shelf, holder: string, who: Who, mine: Mine | null = null, clock = () => Date.now()): Promise<Woken | null> {
   const from = clock()
   if (!(await shelf.hold(holder))) return null
+  const folder = new Folder(shelf.papers)
+  const whole = async (d: Saved): Promise<Saved> => ({ ...d, pictures: await folder.open(d.pictures ?? []) })
   try {
     const k = await shelf.look()
     let d: Saved | null = null
@@ -192,12 +204,12 @@ export async function wake(shelf: Shelf, holder: string, who: Who, mine: Mine | 
       d = same ? mine.island : await unpack(k.s).catch(() => null)
       if (d && !same) await shelf.behind(k).catch(() => {})
     }
-    let w: World | null = d && open(d, who.id)
+    let w: World | null = d && open(await whole(d), who.id)
     if (k && !w) {
       // What lies on top cannot be read any more. The one before it is better than none.
       for (const o of await shelf.older()) {
         const q = await unpack(o.s).catch(() => null)
-        if (q && (w = open(q, who.id))) break
+        if (q && (w = open(await whole(q), who.id))) break
       }
       if (!w) throw new ShelfError('odd', 'cannot be read')
     }
@@ -207,7 +219,7 @@ export async function wake(shelf: Shelf, holder: string, who: Who, mine: Mine | 
     lapse(w, idle(sec))
     if (w.days - was > 1) w.days = Math.floor(w.days + 1 - MORNING) + MORNING
     const { me, fresh } = settle(w, who)
-    const keep = new Keep(shelf, w, holder, turn, from + HELD - SAFE, clock)
+    const keep = new Keep(shelf, folder, w, holder, turn, from + HELD - SAFE, clock)
     if (!(await keep.save()) && keep.trouble) throw new ShelfError(keep.trouble)
     if (keep.lost) return null
     return { w, me, keep, fresh, days: w.days - was }

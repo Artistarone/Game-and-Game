@@ -7,7 +7,7 @@ import { SLOTS, type Slot } from './fight.ts'
 import { castLine, pull } from './field.ts'
 import { loot, pinch } from './law.ts'
 import { fasten, loosen, mine, shut, whose } from './locks.ts'
-import { hang, isId, lend, paint, PART, sketch, takeDown, TITLE, type On } from './pictures.ts'
+import { across, hang, isId, lend, paint, PART, sketch, takeDown, TITLE, type On } from './pictures.ts'
 import { boatOf, haulOut, leaveBoat, mend } from './sea.ts'
 import { show } from './tastes.ts'
 import { choices, choose, greet, halted, hear, mime, post, type Answer, type Mime, type Topic } from './talk.ts'
@@ -34,6 +34,8 @@ const target: Check<Target> = (v): v is Target => {
   const { t, id: who } = v as Target
   return t === 'person' ? id(who) : one(['node', 'struct', 'pile', 'keeper', 'boat', 'animal'] as const)(t) && int(who)
 }
+/** What may be asked for from outside, and nothing that happens to come along with it. */
+const only = (t: Target): Target => ({ t: t.t, id: t.id, ...('hit' in t && t.hit ? { hit: true } : {}), ...('sly' in t && t.sly ? { sly: true } : {}) } as Target)
 /** Something with things inside: what stands somewhere, or a boat. */
 export type Place = ['s' | 'b', number]
 const place: Check<Place> = (v): v is Place => Array.isArray(v) && v.length === 2 && (v[0] === 's' || v[0] === 'b') && int(v[1])
@@ -71,7 +73,7 @@ export const ORDERS = {
     // Whoever walks on another screen is on their way already.
     if (p.led && !afloat) p.led.to = null
   }, true),
-  use: order([target], (w, p, t) => w.use(p, t), true),
+  use: order([target], (w, p, t) => w.use(p, only(t)), true),
   halt: order([], (w, p) => w.halt(p), true),
   roll: order([num, num], (w, p, x, z) => w.roll(p, x, z), true),
   rise: order([], (w, p) => {
@@ -98,6 +100,7 @@ export const ORDERS = {
   lend: order([isId, word(TITLE), small, small, word(PART)], (w, p, pic, name, i, n, text) => lend(w, p, pic, name, i, n, text)),
   sketch: order([isId, small], (w, _p, pic, i) => sketch(w, pic, i)),
   paint: order([one<On>(['s', 'b', 'w']), int, (v): v is string | null => v === null || isId(v)], (w, p, on, n, pic) => paint(w, p, on, n, pic)),
+  across: order([many(int, 6), isId], (w, p, ids, pic) => across(w, p, ids, pic)),
   hang: order([int, small], (w, p, n, i) => hang(w, p, n, i)),
   takeDown: order([int], (w, p, n) => takeDown(w, p, n)),
   show: order([id, isId], (w, p, who, pic) => {

@@ -26,7 +26,7 @@ import { chill, skyAt, type Sky } from './sky.ts'
 import type { Mime } from './talk.ts'
 import { placeAt, PLACES, type PlaceId } from './places.ts'
 import { mine, nameFor, tackle } from './locks.ts'
-import { asItem, HOLDERS, shelve, sweep, type Art, type On, type Picture } from './pictures.ts'
+import { asItem, HOLDERS, onward, shelve, sweep, type Art, type On, type Picture } from './pictures.ts'
 import { beyond, tickGates } from './gates.ts'
 import { brighten } from './mist.ts'
 import { GATE_HALF } from './lands.ts'
@@ -128,7 +128,8 @@ export interface Pile {
 }
 
 /** With `hit` one means harm, without it one only walks up. */
-export type Target = { t: 'node' | 'struct' | 'pile' | 'keeper' | 'boat'; id: number } | { t: 'animal'; id: number; hit?: boolean } | { t: 'person'; id: string; hit?: boolean; sly?: boolean }
+/** What one is on the way to. With a drawing in mind, it is painted there, and then on whatever else is on the list. */
+export type Target = { t: 'node' | 'struct' | 'pile' | 'keeper' | 'boat'; id: number; art?: string; rest?: number[] } | { t: 'animal'; id: number; hit?: boolean } | { t: 'person'; id: string; hit?: boolean; sly?: boolean }
 export type Act =
   | { k: 'idle' }
   | { k: 'work'; id: number; t: number; len: number; hit: boolean; tool: 'axe' | 'pick' | 'hand' }
@@ -137,7 +138,7 @@ export type Act =
   | { k: 'craft'; recipe: string; picks: ItemId[]; t: number; len: number }
   | { k: 'roll'; t: number; len: number; dx: number; dz: number }
   | { k: 'eat'; t: number; len: number }
-  | { k: 'toil'; what: Toil; t: number; len: number; id?: number; on?: On; art?: string; low?: boolean }
+  | { k: 'toil'; what: Toil; t: number; len: number; id?: number; on?: On; art?: string; low?: boolean; rest?: number[] }
   | { k: 'fish'; x: number; z: number; t: number; bite: number; told: boolean }
   | { k: 'mime'; what: Mime; t: number; len: number }
   | { k: 'sit' }
@@ -1992,6 +1993,7 @@ export class World implements Ground {
       const s = this.structs.get(g.id)!
       p.goal = null
       if (PIECES[s.piece].layer === 'hang') p.dir = s.r * (Math.PI / 2) + Math.PI
+      if (g.t === 'struct' && g.art) return onward(this, p, g.id, g.art, g.rest)
       if (s.piece === 'plot') return tend(this, p, s)
       if (s.piece === 'chair') {
         if (this.players.some((q) => q !== p && !q.dead && q.act.k !== 'work' && Math.hypot(q.x - s.x, q.z - s.z) < 0.35)) return this.say(p, '누가 앉아 있습니다')
@@ -2625,7 +2627,7 @@ export class World implements Ground {
       extra: [...this.nodes.values()].filter((n) => n.id > this.baseCount && n.id < FIRST(1)),
       boats: [...this.boats.values()].filter((b) => b.own !== 'pirate').map((b) => ({ ...b, v: 0 })),
       beastBack: this.beastBack, whale: this.whale, pirateBack: this.pirateBack, gloom: this.gloom,
-      pictures: [...this.pictures.values()].map((q) => ({ ...q, fresh: undefined })),
+      pictures: [...this.pictures.values()].map((q): Picture => ({ ...q, fresh: undefined })),
       structs: [...this.structs.values()].map((s) => ({ ...s, born: -99 })), piles: [...this.piles.values()],
       animals: this.animals.filter((a) => a.sp !== 'sprite' && a.sp !== 'shark').map((a) => ({ ...a, foe: null, prey: null, st: 'idle' as const, t: 1, cast: null, auras: [], cds: {}, lead: undefined })),
       keeper: this.keeper, stoneBack: this.stoneBack, camp: this.camp, village: this.village, raidDay: this.raidDay, plot: this.plot, tales: this.tales, pins: this.pins, names: this.names,

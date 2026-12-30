@@ -317,6 +317,9 @@ export function homeward(w: World, p: Player): boolean {
 
 // --------------------------------------------------------------------- without asking
 
+/** What they may say when one is about to show them something. */
+export const curious = (q: Player): string[] => (q.band === 'raider' ? ['그림? 어디 한번 보자.', '꺼내 봐. 웃기면 가만 안 둔다.']
+  : /(요|니다)[.!?…]*$/.test(TASTES[q.id]?.fine ?? '') ? ['그림이요? 어디 봐요.', '직접 그린 거예요? 보여 주세요.'] : ['그림? 어디 보자.', '오, 뭘 그렸는데?', '이리 가까이 들어 봐.'])
 /** Somebody has painted on a wall that is not theirs. Whoever sees it and likes it has seen nothing. */
 export function daubed(w: World, p: Player, s: Struct) {
   const wall = w.edges.get(edgeKey(...edgeOf(s.tx, s.tz, s.r)))
