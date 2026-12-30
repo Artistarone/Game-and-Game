@@ -18,7 +18,16 @@ var swing_to := 1.0
 var swinging := 0.0
 var over := 0.0
 
-func _init(cam_: Camera3D): cam = cam_
+func _init(cam_: Camera3D):
+	cam = cam_
+	if OS.has_environment("CAM"): for q in OS.get_environment("CAM").split(";"): path.append(q.split_floats(","))
+
+var path: Array[PackedFloat64Array] = []         # CAM=<s>,<x>,<height above the ground>,<z>,<looks at x>,<y>,<z>,<fov>;… : a camera of its own in the valley, for a film
+func own(s: float):
+	var i := 0
+	while i < path.size() - 2 and path[i + 1][0] <= s: i += 1
+	var a := path[i]; var b := path[mini(i + 1, path.size() - 1)]; var k := clampf((s - a[0]) / maxf(b[0] - a[0], 0.01), 0.0, 1.0); var v := []; for j in 8: v.append(lerpf(a[j], b[j], k))
+	cam.look_at_from_position(Vector3(v[1], World.ground_(v[1], v[3]) + v[2], v[3]), Vector3(v[4], v[5], v[6])); cam.fov = v[7]; var z := shake * shake * 0.4; cam.h_offset = z * 0.35 * sin(t * 41.0); cam.v_offset = z * 0.35 * sin(t * 47.0 + 1.0)
 
 var show_at := Vector3.ZERO                       # something worth seeing: it turns there by itself for a while, unless the mouse is moved
 var show_t := 0.0
@@ -103,9 +112,26 @@ func go(dt: float, hero: Hero, world: World):
 	over = lerpf(over, over_, 1.0 - exp(-dt * 3.0)); eye.y += over
 	if hero.state != Hero.RULE or dist < 12.0: for k in 3:                                                                   # nothing of the land between him and the camera
 		var q := at.lerp(eye, 0.35 + 0.25 * k); var land := World.high(q.x, q.z) + 0.25 - q.y; if land > 0.0: eye.y += land * 1.3
+	back_off(dt, hero)
 	shake = maxf(0.0, shake - dt * 1.4); var z := shake * shake; roll = lerpf(roll, clampf(-hero.mount.spin * 0.018, -0.05, 0.05) if hero.state in [Hero.RIDE, Hero.TOP] else 0.0, 1.0 - exp(-dt * 4.0))
-	cam.look_at_from_position(eye, at + f * 6.0 + r * side * 0.5 + Vector3.UP * raised); cam.rotate_object_local(Vector3.BACK, roll + z * 0.07 * sin(t * 37.0)); cam.h_offset = z * 0.35 * sin(t * 41.0); cam.v_offset = z * 0.35 * sin(t * 47.0 + 1.0); cam.fov = fov
+	cam.look_at_from_position(eye, at + f * 6.0 + r * side * 0.5 + Vector3.UP * raised); cam.rotate_object_local(Vector3.BACK, roll + z * 0.07 * sin(t * 37.0)); cam.h_offset = z * 0.35 * sin(t * 41.0); cam.v_offset = z * 0.35 * sin(t * 47.0 + 1.0); cam.fov = fov; if whole > 0.0: stand_back(hero, world)
+	if not path.is_empty(): own(hero.game.T)
 	world.look(cam)
+
+var whole := 0.0                                 # it goes far back once, so that the whole mountain is seen getting up behind him
+func back_off(dt: float, hero: Hero):
+	var g: Giant = hero.game.giant; var to_ := 0.0
+	if not World.aloft and hero.state in [Hero.FOOT, Hero.AIR, Hero.TUMBLE, Hero.RISE, Hero.RIDE, Hero.TOP] and (g.state == Giant.RISE and g.t > 1.0 or g.state == Giant.WALK and whole > 0.0 and g.t < 3.4) and Vector2(hero.p.x - g.at.x, hero.p.z - g.at.z).length() < 420.0:
+		to_ = 0.0 if hero.want.move.length() > 0.3 and (g.state == Giant.WALK or g.t > 0.8 * Giant.WAY_UP) else 1.0
+	whole = move_toward(whole, to_, dt / (4.6 if to_ > 0.0 else 3.4))
+
+func stand_back(hero: Hero, world: World):
+	var g: Giant = hero.game.giant; var k := whole * whole * whole * (whole * (whole * 6.0 - 15.0) + 10.0); var mid := g.M * Vector3(0, 0, -40); var d := mid - at; d.y = 0.0; var near := show_at - at
+	var yw := yaw + wrapf(atan2(d.x, d.z) - atan2(near.x, near.z), -PI, PI); var f := Vector3(sin(yw), 0, cos(yw)); var r := Vector3(-cos(yw), 0, sin(yw)); var l := clampf(290.0 - d.length(), 14.0, 90.0) * (1.0 if hero.mount else 0.6)
+	var e := at - f * l; e -= r * signf(world.sun.transform.basis.z.dot(r)) * 0.16 * l; var low := World.high(e.x, e.z) + 1.7; var h := World.high(hero.p.x, hero.p.z) + 2.0
+	for i in range(1, 9): var q := Vector3(hero.p.x, 0, hero.p.z).lerp(Vector3(e.x, 0, e.z), i / 8.0); low = maxf(low, h + (World.high(q.x, q.z) + 0.9 - h) / (i / 8.0))      # he stays in the picture
+	e.y = low; var q_ := g.face() - e; var up := minf(maxf(lerpf(0.17, 0.375, smoothstep(0.0, 0.8, g.up.x)), atan2(q_.y, Vector2(q_.x, q_.z).length()) - 0.355), 0.50) + clampf(-atan2(near.y, Vector2(near.x, near.z).length()) + 0.10, -0.62, 0.3) - tip; var c := cam.global_transform; var b := Basis.looking_at(Vector3(f.x * cos(up), sin(up), f.z * cos(up)))
+	var o := c.origin.lerp(e, k); o.y += 5.0 * sin(PI * k); o.y = maxf(o.y, World.high(o.x, o.z) + 0.5); cam.global_transform = Transform3D(Basis(c.basis.get_rotation_quaternion().slerp(b.get_rotation_quaternion(), k)), o); cam.fov = lerpf(cam.fov, 70.0, k)
 
 var lift := 0.0
 var drop := 0.0

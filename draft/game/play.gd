@@ -173,7 +173,7 @@ func step(real: float):
 		x.think(dt * (3.0 if x.far else 1.0), self)
 		if not x.far: hooves(x.b)
 	if hero.mount: hooves(hero.mount.b)
-	frames += 1; puffs.go(dt); tread(); eye.go(real, hero, world); world.spared = Vector2(Hero.OAK.x, Hero.OAK.z) if hero.state == Hero.CROWN else Vector2.INF; world.clear_view(cam.global_position, hero.hips); ear.go(real, self); hud.go(real)
+	frames += 1; puffs.go(dt); tread(); eye.go(real, hero, world); world.spared = Vector2(Hero.OAK.x, Hero.OAK.z) if hero.state == Hero.CROWN else Vector2.INF; world.clear_view(cam.global_position, hero.hips, [] if eye.whole < 0.3 else [giant.face(), giant.M * Vector3(0, 60, -60), giant.M * Vector3(92, 40, -80), giant.M * Vector3(-92, 40, -80)]); ear.go(real, self); hud.go(real)
 	if robot and not (hero.hips.is_finite() and cam.global_position.is_finite() and hero.hips.y > World.high(hero.hips.x, hero.hips.z) - 1.0 and absf(hero.p.x) < 995.0 and absf(hero.p.z) < 995.0) and frames % 30 == 0: print("%.2f  WRONG PLACE %s %s %s" % [T, Hero.NAMES[hero.state], hero.hips, cam.global_position])
 	if trace: var c := cam.global_position; var h := hero.hips; var k := hero.man.skel.global_transform * hero.man.g(hero.man.at["head"]).origin; trace.store_csv_line(PackedStringArray([str(T), str(hero.state), str(hero.rate), str(c.x), str(c.y), str(c.z), str(h.x), str(h.y), str(h.z), str(k.x), str(k.y), str(k.z), str(eye.yaw + eye.swing), str(cam.fov), str(hero.tilt), str(hero.p.x), str(hero.p.y), str(hero.p.z), str(hero.yaw), str(hero.mount.b.leap if hero.mount else -2.0), str(hero.mount.b.pitch_ if hero.mount else 0.0), str(hero.mount.b.lift if hero.mount else 0.0), str(hero.speed), str(eye.at.x), str(eye.at.y), str(eye.at.z), str(eye.dist)]))
 
@@ -358,14 +358,14 @@ func rises(m: Giant):
 		if hero.mount: var b := hero.mount; b.mode = Wild.FOLLOW if b.tame else Wild.GRAZE; b.b.buck = 0.0; hero.p = hero.hips - Vector3.UP * 0.8; hero.mount = null; hero.rage = 0.0; hero.blow = {}
 		hero.leg = {}; hero.vel = Vector3.UP * 2.0; board(); hero.to(Hero.AIR)
 	ear.play("quake", m.at + Vector3.UP * 20.0, 0.9, 1.4, 6.0); later.append([w + 6.0, func(): ear.play("quake", m.at + Vector3.UP * 40.0, 0.8, 1.4, 6.0)]); later.append([w + 3.0, func(): ear.play("grind", m.face(), 0.8, 1.2, 6.0)]); later.append([w + 9.0, func(): ear.play("grind", m.at + Vector3.UP * 60.0, 0.7, 1.2, 6.0)])
-	if not on_it: eye.show(m.at + Vector3(0, 110, -150), 15.0)
+	if not on_it: eye.show(m.at + Vector3(0, 110, -150), 20.5)
 	for i in 3: if middle[i].distance_to(hero.p) < 260.0: alarm(i)
 	for k in 6: birds.up(m.at + Vector3(randf_range(-110, 110), 0, randf_range(-160, -60)), 9, 20.0, m.at)
 	for k in 14: later.append([w + k * 1.1, func(): var a := randf() * TAU; puffs.burst(m.at + Vector3(sin(a) * 118.0, 0, cos(a) * 150.0), 34.0, 6, 5.0, 14.0)])
 
 func stands(m: Giant):
 	if logs: print("%.2f  it stands" % T)
-	ear.play("mountain", m.face(), 1.0, 1.2, 6.0); ear.state("STANDS"); m.nod_to.x = 0.16
+	ear.play("mountain", m.face(), 1.0, 1.2, 6.0); ear.state("STANDS"); m.calls = true
 
 func home_again(m: Wild):
 	# one of those that live up there, back on its meadow
@@ -407,8 +407,10 @@ func play_alone():
 		if brain: brain.think(1.0 / fps)
 		step(1.0 / fps); i += 1
 		if film < INF:
-			if T < film - 0.5 / fps: if i % 60 == 0: await get_tree().process_frame
-			if T < film - 0.5 / fps: continue
+			if T < film - 0.5 / fps:
+				RenderingServer.render_loop_enabled = false
+				if i % 60 == 0: await get_tree().process_frame
+				continue
 			if every > 1 and roundi((T - film) * fps) % every != 0: RenderingServer.render_loop_enabled = false; continue
 			RenderingServer.render_loop_enabled = true
 			for k in 1 if T > film + 0.6 / fps and every == 1 else 4: await RenderingServer.frame_post_draw

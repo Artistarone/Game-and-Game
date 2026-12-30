@@ -266,9 +266,9 @@ func go(dt: float, game):
 			glow = move_toward(glow, 1.0, dt * 0.22)
 			if t > 12.5: to(RISE); game.rises(self)
 		RISE:
-			glow = 1.0; var a := t / WAY_UP; up.x = 0.03 * smoothstep(0.0, 0.10, a) + 0.97 * ease_(clampf((a - 0.10) / 0.50, 0.0, 1.0)); up.y = 0.015 * smoothstep(0.02, 0.12, a) + 0.985 * ease_(clampf((a - 0.34) / 0.50, 0.0, 1.0)); throw = Vector2(0.055, 0.03) * sin((t - 0.84 * WAY_UP) * 4.4) * smoothstep(0.84, 0.90, a) * smoothstep(1.16, 0.98, a); nod_to.x = 0.10 * sin(a * PI)
+			glow = 1.0; var a := t / WAY_UP; up.x = 0.03 * smoothstep(0.0, 0.10, a) + 0.97 * ease_(clampf((a - 0.10) / 0.50, 0.0, 1.0)); up.y = 0.015 * smoothstep(0.02, 0.12, a) + 0.985 * ease_(clampf((a - 0.34) / 0.50, 0.0, 1.0)); throw = Vector2(0.055, 0.03) * sin((t - 0.80 * WAY_UP) * 4.4) * smoothstep(0.80, 0.87, a) * smoothstep(1.05, 0.90, a); nod_to.x = 0.10 * sin(a * PI)
 			game.shake(0.45 + 0.35 * sin(t * 1.7)); stone(dt, game)
-			if a > 1.16: throw = Vector2.ZERO; up = Vector2.ONE; to(WALK); game.stands(self)
+			if a > 1.05: throw = Vector2.ZERO; up = Vector2.ONE; to(WALK); game.stands(self)
 		WALK:
 			if game.hero.state == Hero.CROWN or game.hero.state == Hero.RULE: pass
 			elif calm and not World.aloft: want = 0.0                                    # it waits for him
@@ -283,6 +283,7 @@ func to(s: int): state = s; t = 0.0
 func ease_(x: float) -> float: return x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
 
 var raise := 0.0                                 # its head goes up, to call
+var calls := false                               # it has just got up
 var turning := -1.0                               # which way along the valley it is going: -1 back towards the first meadow
 func lead(_hp: Vector3):
 	# along the open valley, and round at its end
@@ -334,6 +335,7 @@ func seen(dt: float, hp: Vector3, _far: float):
 		e.ball.rotation = Vector3(-e.b, e.a, 0); e.wide = lerpf(e.wide, 0.17 + 0.03 * sin(w * 0.8) if e.open > 0.4 else 0.34, 1.0 - exp(-dt * 1.3)); e.m.set_shader_parameter("pupil", e.wide); lids(e)
 	if state == WALK or state == RISE:
 		if World.aloft: nod_to = Vector2.ZERO                                         # he stands on it: then it lifts all of itself
+		elif state == WALK and calls and t < 3.4: nod_to = Vector2(0.27, 0.0)            # on its feet, it lifts its head and calls
 		else: var q: Vector3 = M.affine_inverse() * hp - NECK; nod_to = Vector2(clampf(atan2(q.y, Vector2(q.x, q.z).length()) * 0.5, -0.22, 0.12), clampf(atan2(-q.x, -q.z) * 0.6, -0.30, 0.30) if q.z < 20.0 else 0.0)
 
 func stone(dt: float, game):

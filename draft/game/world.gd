@@ -217,10 +217,13 @@ func fell(o: Vector4, dir: Vector3, hard: float):
 
 var hidden: Array = []
 var spared := Vector2.INF                        # the tree he holds on to
-func clear_view(from: Vector3, to: Vector3):
-	# trees that stand, fall or lie between the camera and him are not drawn for as long as they do
-	var now: Array = []; var d := to - from; var l := d.length(); if l > 4.0:
-		d /= l; var end := from + d * (l - 2.6)
+func clear_view(from: Vector3, to: Vector3, also := []):
+	# trees that stand, fall or lie between the camera and him are not drawn for as long as they do; also: more that shall be seen from here, past the trees close by
+	var now: Array = []
+	for n in also.size() + 1:
+		var d: Vector3 = (to if n == 0 else also[n - 1]) - from; var l := d.length(); if l <= 4.0: continue
+		d /= l; if n > 0: l = minf(l, 64.0)
+		var end := from + d * (l - 2.6)
 		for k in range(0, int(l), 3):
 			for o in Things.near(from + d * k, 4.2):
 				if o.w < 5.0 or absf(o.x - spared.x) + absf(o.y - spared.y) < 0.1: continue

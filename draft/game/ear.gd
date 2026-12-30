@@ -122,6 +122,9 @@ func go(dt: float, game):
 	if game.giant.state in [Giant.STIR, Giant.RISE]: hush = 1.0
 	elif game.giant.state != Giant.AWAKE and game.giant.t > 5.0 or game.giant.state == Giant.ASLEEP: hush = move_toward(hush, 0.0, dt * 0.5)
 	if hush > 0.0 and not World.aloft: for n in names: aim[n] *= 1.0 - hush
+	var m_: Giant = game.giant
+	if not World.aloft and (m_.state == Giant.RISE or m_.state == Giant.WALK and m_.calls and m_.t < 8.0):      # the climb's tune grows while the mountain gets up
+		var k := smoothstep(2.0, 12.0, m_.t) if m_.state == Giant.RISE else 1.0; aim.climb = maxf(aim.climb, 0.9 * k); aim.beat = maxf(aim.beat, 0.4 * k * k)
 	for i in names.size():
 		var n: String = names[i]; level[n] = move_toward(level[n], aim[n], dt * (1.6 if aim[n] > level[n] else 0.7)); layers.set_sync_stream_volume(i, linear_to_db(maxf(level[n] * tunes, 0.001)))
 	if game.logs and OS.has_environment("HEAR") and fmod(game.w, 1.0) < dt: print("%.2f    heard: %s" % [game.w, ", ".join(names.filter(func(n): return level[n] > 0.02).map(func(n): return "%s %.2f" % [n, level[n]]))])
