@@ -91,17 +91,20 @@ func go(dt: float, hero: Hero, world: World):
 	speed = lerpf(speed, (dist - was_) / maxf(dt, 0.001), 1.0 - exp(-dt * 8.0)); fov = lerpf(fov, wide, 1.0 - exp(-dt * 3.0)); side = lerpf(side, s, 1.0 - exp(-dt * 2.0))
 	if quiet > (0.7 if on else 1.4) and (v > 2.0 and hero.state in [Hero.FOOT, Hero.RIDE, Hero.BUCK, Hero.GRAB, Hero.TOP] or hero.state in [Hero.CLING, Hero.CLIMB, Hero.GRASP]):                 # comes round behind him; while he climbs, to the side where he hangs
 		var aside: float = signf(hero.ca) * 0.95 if hero.state == Hero.CLING or hero.state == Hero.GRAB and hero.mount.big else (lerpf(0.62, 0.80, smoothstep(8.0, 50.0, hero.lu)) * hero.leg.get("s", 1.0) if hero.state in [Hero.CLIMB, Hero.GRASP] else 0.0); var d := wrapf(hero.yaw - yaw - aside, -PI, PI); var k := clampf((quiet - 0.7) * 1.2, 0.0, 1.0) * (1.9 if on else 1.0)
-		if absf(d) < 2.5 or hero.state in [Hero.CLING, Hero.CLIMB, Hero.GRASP]: yaw = wrapf(yaw + d * (1.0 - exp(-dt * k)), -PI, PI)
+		if hero.state in [Hero.CLING, Hero.CLIMB, Hero.GRASP]: coming = lerpf(coming, clampf(d * k, -1.5, 1.5), 1.0 - exp(-dt * 4.5)); yaw = wrapf(yaw + coming * dt, -PI, PI)      # begins gently: round a corner of the rock he turns at once
+		elif absf(d) < 2.5: yaw = wrapf(yaw + d * (1.0 - exp(-dt * k)), -PI, PI)
 		tip = lerpf(tip, 0.15 + (0.27 * hero.rage + 0.05 if hero.state == Hero.TOP else (-0.02 if hero.state in [Hero.CLIMB, Hero.GRASP] else 0.0)), 1.0 - exp(-dt * k * 0.6))
+	else: coming *= exp(-dt * 6.0)
 	show_t -= dt
 	if show_t > 0.0 and quiet > 0.8:
 		var d := show_at - at; var k := 1.0 - exp(-dt * 1.5 * minf((quiet - 0.8) * 1.5, 1.0)); yaw = wrapf(yaw + wrapf(atan2(d.x, d.z) - yaw, -PI, PI) * k, -PI, PI); tip = lerpf(tip, clampf(-atan2(d.y, Vector2(d.x, d.z).length()) + 0.10, -0.62, 0.3), k)
 	var yw := yaw + swing; var f := Vector3(sin(yw) * cos(tip), -sin(tip), cos(yw) * cos(tip)); var r := Vector3(-cos(yw), 0, sin(yw)); var eye := at - f * dist + r * side
 	if hero.state in [Hero.CLIMB, Hero.GRASP] and not hero.leg.is_empty():               # never inside the leg, and nothing of it between
 		var g_: Giant = hero.game.giant; var ax: Vector3 = g_.on_axis(hero.leg, hero.lu, World.aloft); var o := hero.p - ax; o.y = 0.0; o = o.normalized(); var need := 0.0
-		for f_ in [0.4, 0.7, 1.0]: need = maxf(need, g_.outside(hero.leg, at.lerp(eye, f_), hero.lu, 1.5 * f_, World.aloft) / f_)
-		out_ = maxf(need, lerpf(out_, need, 1.0 - exp(-dt * 2.0))); eye += o * out_
-	else: out_ = 0.0
+		for f_ in [0.4, 0.7, 1.0]: need = maxf(need, g_.outside(hero.leg, at.lerp(eye, f_), hero.lu, 4.4 * f_, World.aloft) / f_)
+		var w_ := 8.0 if need > out_ else 2.5; out_v += ((need - out_) * w_ - out_v * 2.0) * w_ * dt; out_ += out_v * dt; if out_ < need - 3.2: out_ = need - 3.2; out_v = maxf(out_v, 0.0)      # it gives way softly, but never into the rock
+		eye += o * out_
+	else: out_ = 0.0; out_v = 0.0
 	var raised := 0.0; if hero.state == Hero.RULE and dist > 12.0: var low := eye.y; eye = clear_of(eye, dt); eye.y += 7.0 * crane * smoothstep(60.0, 18.0, dist); raised = (eye.y - low) * smoothstep(140.0, 60.0, dist); eye.y += over_peaks(hero, f, up, eye.y, dt)          # it goes on looking the same way
 	var g := World.high(eye.x, eye.z) + 0.40; if eye.y < g: eye.y = g
 	var over_ := 0.0
@@ -152,11 +155,13 @@ func over_peaks(hero: Hero, f: Vector3, up: float, y: float, dt: float) -> float
 		high_ += t_ * [1.0, 2.0, 3.0, 4.0, 3.0, 2.0, 1.0][n] / 16.0
 	level = lerpf(level, high_, 1.0 - exp(-dt * 10.0)); return (level - y) * k
 
+var coming := 0.0                                 # how fast it is coming round
 var lift := 0.0
 var drop := 0.0
 var crane := 0.0                                 # it rises when the valley opens below
 var title_ := 0.0                                # it looks higher while the title stands above the mountain
 var out_ := 0.0
+var out_v := 0.0
 func clear_of(e: Vector3, dt: float) -> Vector3:
 	# from far: over the peaks of the one he rides, and never under the land below
 	var need := 0.0; for k in range(1, 9): var q := at.lerp(e, k / 8.0); need = maxf(need, (World.high(q.x, q.z) + lerpf(1.6, 7.0, smoothstep(20.0, 90.0, dist)) - q.y) * (1.0 if k == 8 else 8.0 / k * (0.5 + 0.5 * k / 8.0) * smoothstep(170.0, 70.0, dist)))

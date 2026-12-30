@@ -115,6 +115,7 @@ func place(t: Transform3D, dt: float):
 	if dt > 0.0: hips_v = hips_v.lerp((now - hips) / dt, 1.0 - exp(-dt * 20.0)) if hips != Vector3.ZERO else Vector3.ZERO
 	hips = now
 
+var pace := 0.0                                  # how fast he climbs, softened
 var aside := Vector3.ZERO                         # on ground as steep as a wall he keeps his body off the rock
 func lean_off(dt: float):
 	var n := World.normal(p.x, p.z, 0.8); var h := Vector3(n.x, 0, n.z); var k := 0.55 * smoothstep(1.1, 2.8, h.length() / maxf(n.y, 0.05)) if state in [FOOT, AIR, TUMBLE, RISE] and p.y < World.high(p.x, p.z) + 1.2 else 0.0
@@ -433,7 +434,10 @@ func leap_at(w: Dictionary):
 
 func rock() -> Transform3D:
 	# where he hangs, in the space he lives in now
-	var t: Transform3D = game.giant.on(leg, lu, la); if World.aloft: return t
+	var g: Giant = game.giant; var t: Transform3D = g.on(leg, lu, la); var w := 1.2 + 0.11 * pace; var out := (t.origin - g.on_axis(leg, lu, true)).normalized(); var above := []; var under := []; var off := 0.0
+	for i in 4: var d := w * (i + 1) * 0.25; above.append(g.spot(leg, minf(lu + d, 149.0), la)); under.append(g.spot(leg, maxf(lu - d, 0.5), la))
+	for i in 4: for j in 4: off = maxf(off, ((under[i] as Vector3).lerp(above[j], float(i + 1) / (i + j + 2)) - t.origin).dot(out))       # over a ledge he goes on a stretched line, not round every corner
+	t.origin += out * off; if World.aloft: return t
 	t = game.giant.M * t; return Transform3D(t.basis.orthonormalized(), t.origin)
 
 func grasp(dt: float):
@@ -456,7 +460,7 @@ func climb(dt: float, mv: Vector2):
 	else:
 		if want.leap and spring > 0.95 and absf(tilt) < 0.75: spring = 0.0; game.sound("jump", hips); game.pebbles(on, 4)
 		v = 2.5 * clampf(mv.y, -1.0, 1.0) * (1.0 - 0.70 * absf(pull)) * (1.0 - 0.6 * absf(tilt)); if jump: v = 5.9 / 0.62 * 1.5 * (1.0 - spring / 0.62) * clampf(1.3 - 0.5 * absf(pull), 0.4, 1.0)
-		lu += v * dt; var r := maxf(on.origin.distance_to(g.on_axis(leg, lu, World.aloft)), 8.0); la += mv.x * 2.2 * (1.0 - absf(pull)) * dt / r
+		pace = lerpf(pace, absf(v), 1.0 - exp(-dt * 8.0)); lu += v * dt / maxf(1.0, g.spot(leg, lu + 0.8, la).distance_to(g.spot(leg, maxf(lu - 0.8, 0.5), la)) / 1.6 * 0.95); var r := maxf(on.origin.distance_to(g.on_axis(leg, lu, World.aloft)), 8.0); la += mv.x * 2.2 * (1.0 - absf(pull)) * dt / r
 		if lu < 1.5 and v < 0.0: lets_go(false); return
 	var hand := floorf(climbed * 2.0); climbed += (absf(v) if not jump else v * 0.35) * dt / 1.15 * signf(v); if floorf(climbed * 2.0) != hand and slip <= 0.0: game.sound("grip", hips)
 	# further up only the outer side of the leg leads to the meadow
