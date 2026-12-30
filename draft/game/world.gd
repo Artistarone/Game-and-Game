@@ -32,12 +32,10 @@ var utex: ImageTexture
 var lawn: Array = []                             # the grass of the valley, and that of the mountain
 var turf: Array = []
 
+static var shoulder: Callable                     # and the shoulders of its legs, which stand up beside the meadow
+
 static func high(x: float, z: float) -> float:
-	if aloft:
-		var u := x + 150.0; var v := z + 240.0
-		if u < 0.0 or v < 0.0 or u >= 300.0 or v >= 420.0: return -400.0
-		var i := int(u); var j := int(v); u -= i; v -= j; var k := j * 301 + i; var a := U_[k]; var b := U_[k + 1]; var c := U_[k + 301]; var d := U_[k + 302]
-		return lerpf(lerpf(a, b, u), lerpf(c, d, u), v) if a > -50.0 and b > -50.0 and c > -50.0 and d > -50.0 else -400.0
+	if aloft: var h := hill(x, z); return maxf(h, shoulder.call(x, z)) if absf(x) > 62.0 and shoulder.is_valid() else h
 	var y := ground_(x, z)
 	if S_on:
 		var u := (x - S_at.x + 214.0) * 0.5; var v := (z - S_at.z + 240.0) * 0.5
@@ -45,6 +43,12 @@ static func high(x: float, z: float) -> float:
 			var i := int(u); var j := int(v); u -= i; v -= j; var k := j * 215 + i
 			return maxf(y, S_at.y + S_k * lerpf(lerpf(S_[k], S_[k + 1], u), lerpf(S_[k + 215], S_[k + 216], u), v))
 	return y
+
+static func hill(x: float, z: float) -> float:
+	var u := x + 150.0; var v := z + 240.0
+	if u < 0.0 or v < 0.0 or u >= 300.0 or v >= 420.0: return -400.0
+	var i := int(u); var j := int(v); u -= i; v -= j; var k := j * 301 + i; var a := U_[k]; var b := U_[k + 1]; var c := U_[k + 301]; var d := U_[k + 302]
+	return lerpf(lerpf(a, b, u), lerpf(c, d, u), v) if a > -50.0 and b > -50.0 and c > -50.0 and d > -50.0 else -400.0
 
 static func ground_(x: float, z: float) -> float:
 	var fx := clampf((x + SPAN * 0.5) * N / SPAN - 0.5, 0.0, N - 1.001)

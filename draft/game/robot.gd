@@ -30,7 +30,7 @@ func think(dt: float):
 	if OS.get_environment("ROBOT") == "still": return
 	t += dt; var h: Hero = g.hero; var w: Dictionary = h.want; w.move = Vector2.ZERO; w.run = false
 	if OS.get_environment("ROBOT") == "falls":                                             # over the edge again and again: once he catches a leg on the way down, once he falls to the ground
-		if World.aloft and h.state == Hero.FOOT and h.a > 1.0: w.move = toward(h.p + Vector3(signf(h.p.x) * 40.0, 0, 0)); w.run = true; caught = false; return
+		if World.aloft and h.state == Hero.FOOT and h.a > 1.0: w.move = toward(h.p + Vector3(signf(h.p.x) * 40.0, 0, 0)); w.run = true; caught = false; w.leap = World.high(h.p.x + signf(h.p.x) * 1.2, h.p.z) < -100.0 or h.speed < 0.5 and h.a > 2.0; return
 		if h.state == Hero.AIR:
 			if World.aloft and h.a < dt * 0.5: falls += 1
 			if falls % 2 == 1:

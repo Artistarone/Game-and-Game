@@ -123,11 +123,19 @@ func pose():
 	M = Transform3D(B * Basis.from_scale(Vector3(size, size * breath, size)), at + (Vector3(0, a, 0) + Basis(Vector3.UP, yaw) * sway) * size); var inv := M.affine_inverse()
 	head.basis = Basis(Vector3.UP, nod.y) * Basis(Vector3.RIGHT, nod.x)
 	for l in legs:
+		l["was"] = l.thigh.transform
 		var k := smoothstep(0.0, 0.8, up.x if l.kind == "front" else up.y); var flat := Basis(Vector3.UP, l.yaw) * Basis(Vector3.RIGHT, l.tip); var ankle: Vector3 = inv * (l.p + flat * Vector3(0, ANKLE * size, 0)); var hip: Vector3 = l.hip; var d := ankle - hip; var D := clampf(d.length(), 6.0, (L1 + L2) * 0.997); d = d.normalized(); ankle = hip + d * D
-		var pole := Vector3(l.s * 0.80, 0.62, -0.10).slerp(Vector3(l.s * 0.20, 0.0, -1.0).normalized(), k); var o := (pole - d * pole.dot(d)).normalized(); var ca := clampf((L1 * L1 + D * D - L2 * L2) / (2.0 * L1 * D), -1.0, 1.0); var knee: Vector3 = hip + (d * ca + o * sqrt(1.0 - ca * ca)) * L1; var x := d.cross(o).normalized()
-		l.knee = knee; l.ankle = ankle; l.thigh.transform = bone(hip, knee, x); l.shin.transform = bone(knee, ankle, x); l.foot.transform = Transform3D((inv.basis.orthonormalized() * flat).orthonormalized(), ankle)
+		var b_ := bent(hip, ankle, l.s, k); var knee: Vector3 = b_[0]; var x: Vector3 = b_[1]
+		l.knee = knee; l.ankle = ankle; l.thigh.transform = bone(hip, knee, x); l.shin.transform = bone(knee, ankle, x); l.foot.transform = Transform3D((inv.basis.orthonormalized() * flat).orthonormalized(), ankle); l["inv"] = (l.thigh.transform as Transform3D).affine_inverse()
+		var T: Basis = l.thigh.transform.basis; if l.s < 0.0: var F := Basis.from_scale(Vector3(-1, 1, 1)); T = F * T * F      # a left leg is a right one in a mirror
+		l["turn"] = T * (dome(l.kind).B as Basis) if up == Vector2.ONE else T; l["back"] = (l.turn as Basis).inverse()
 
-func bone(a: Vector3, b: Vector3, x: Vector3) -> Transform3D:
+static func bent(hip: Vector3, ankle: Vector3, s: float, k: float) -> Array:
+	# where the knee is, and the axis it turns round; k: 0 it lies, 1 it stands
+	var d := ankle - hip; var D := clampf(d.length(), 6.0, (L1 + L2) * 0.997); d = d.normalized(); var pole := Vector3(s * 0.80, 0.62, -0.10).slerp(Vector3(s * 0.20, 0.0, -1.0).normalized(), k); var o := (pole - d * pole.dot(d)).normalized(); var ca := clampf((L1 * L1 + D * D - L2 * L2) / (2.0 * L1 * D), -1.0, 1.0)
+	return [hip + (d * ca + o * sqrt(1.0 - ca * ca)) * L1, d.cross(o).normalized()]
+
+static func bone(a: Vector3, b: Vector3, x: Vector3) -> Transform3D:
 	var y := (a - b).normalized(); return Transform3D(Basis(x, y, x.cross(y)), a)
 
 # ---- the skin of its legs, for those who climb: u = metres from the sole upwards, a = round the leg (0 behind, a quarter to +x)
@@ -249,6 +257,92 @@ func cling(l: Dictionary, u: float, a: float, pace: float) -> Transform3D:
 	reach = most - 0.9 * m; var o := place_at(l, u, a, reach); var top := place_at(l, u + 1.8, a, most + 0.9 * m); stretch = top.distance_to(o) / 1.8
 	var t := (top - o).normalized(); var g := spot(l, mid, a + 0.05) - spot(l, mid, a - 0.05); var out := g.cross(t).normalized(); return Transform3D(Basis(t.cross(-out).normalized(), t, -out), o)
 
+# ---- its shoulders: they stand up beside the meadow and go with the legs; whoever comes over the edge stands on one of them first
+func leg_of(x: float, z: float) -> Dictionary: return legs[(2 if x > 0.0 else 0) + (1 if z < 10.0 else 0)]
+
+static var domes := {}                           # the tops of its thighs as they are while it stands: heights over the hip, 1 m apart, made smooth enough to walk on
+static func dome(k: String) -> Dictionary:
+	if domes.has(k): return domes[k]
+	var hip: Vector3 = HIP[k]; var b := bent(hip, Vector3(hip.x * 1.05, ANKLE - TALL, hip.z), 1.0, 1.0); var B := bone(hip, b[0], b[1]).basis; var inv := B.inverse(); var m := solid_("%s_thigh" % k); var raw := PackedFloat32Array(); raw.resize(65 * 97); var mid := PackedFloat32Array(); mid.resize(65 * 97); var out := PackedFloat32Array(); out.resize(65 * 97)
+	for j in 97:
+		for i in 65: var h: Dictionary = m.intersect_segment(inv * Vector3(i - 32, 70, j - 48), inv * Vector3(i - 32, -60, j - 48)); raw[j * 65 + i] = -99.0 if h.is_empty() else (B * (h.position as Vector3)).y
+	for step in 2:                                                                  # first the middle one of nine, which takes splinters and clefts away, then a soft mean
+		for j in 97:
+			for i in 65:
+				var n := j * 65 + i; var from: PackedFloat32Array = raw if step == 0 else mid; var o: float = from[n]; if o < -90.0 or i == 0 or j == 0 or i == 64 or j == 96: if step == 0: mid[n] = o
+				if o < -90.0 or i == 0 or j == 0 or i == 64 or j == 96: out[n] = o; continue
+				if step == 0:
+					var l := [o]; for a in [-66, -65, -64, -1, 1, 64, 65, 66]: if from[n + a] > -90.0: l.append(from[n + a])
+					l.sort(); mid[n] = l[l.size() / 2]
+				else:
+					var sum := o * 4.0; var w := 4.0
+					for a in [[-65, 2.0], [65, 2.0], [-1, 2.0], [1, 2.0], [-66, 1.0], [-64, 1.0], [64, 1.0], [66, 1.0]]: var y: float = from[n + a[0]]; if y > -90.0 and absf(y - o) < 4.0: sum += y * a[1]; w += a[1]
+					out[n] = sum / w
+	domes[k] = {"h": out, "B": inv}; return domes[k]
+
+func shoulder(x: float, z: float, low := 14.0) -> float:
+	# how high the shoulder of a leg stands at that place now; much too low where there is none
+	var l := leg_of(x, z); var c := Vector3((x - l.hip.x) * l.s, 0, z - l.hip.z); if state != WALK or absf(c.z) > 46.0 or absf(c.x) > 31.0: return -400.0
+	var d := dome(l.kind); var h: PackedFloat32Array = d.h; var R: Basis = l.turn; var back: Basis = l.back; var y := 30.0
+	for k in 3:
+		var w := back * Vector3(c.x, y, c.z); var u := w.x + 32.0; var v := w.z + 48.0; if u < 0.0 or v < 0.0 or u >= 64.0 or v >= 96.0: return -400.0
+		var i := int(u); var j := int(v); u -= i; v -= j; var n := j * 65 + i; var p := h[n]; var q := h[n + 1]; var r := h[n + 65]; var t := h[n + 66]
+		if p > -90.0 and q > -90.0 and r > -90.0 and t > -90.0: t = lerpf(lerpf(p, q, u), lerpf(r, t, u), v)
+		else:                                                                       # at its edge: from those places that are there
+			var g := [p, (1.0 - u) * (1.0 - v), q, u * (1.0 - v), r, (1.0 - u) * v, t, u * v]; var sum := 0.0; var all := 0.0
+			for a in [0, 2, 4, 6]: if g[a] > -90.0: sum += g[a] * g[a + 1]; all += g[a + 1]
+			if all < 0.5: return -400.0
+			t = sum / all
+		y = (R * Vector3(w.x, t, w.z)).y
+	y += l.hip.y; return y if y > low else -400.0
+
+func under(p: Vector3) -> int:
+	# on which shoulder somebody stands who is at p
+	if absf(p.x) < 62.0: return -1
+	var y := shoulder(p.x, p.z); return leg_of(p.x, p.z).i if y > World.hill(p.x, p.z) + 0.3 and p.y < y + 3.0 else -1
+
+func carry(p: Vector3) -> Vector3:
+	# where somebody who stands at p is taken by the shoulder under his feet
+	if absf(p.x) < 62.0 or shoulder(p.x, p.z) < maxf(World.hill(p.x, p.z), p.y - 1.5): return p
+	var l := leg_of(p.x, p.z); var q: Vector3 = l.thigh.transform * ((l.was as Transform3D).affine_inverse() * p); return Vector3(q.x, p.y, q.z)
+
+func fixed(n: Node3D, t: Transform3D) -> Dictionary: return {"n": n, "t": n.transform.affine_inverse() * t if n else t}      # a place that goes with a part of it
+func loose(h: Dictionary) -> Transform3D: return h.n.transform * h.t if h.n else h.t
+
+func first(l: Dictionary, a: Vector3, b: Vector3) -> Dictionary:
+	# the first rock on the way from a to b: of the body or of this leg's shoulder
+	var h: Dictionary = solid_("body").intersect_segment(a, b); var p: Vector3 = l.inv * a; var q: Vector3 = l.inv * b; p.x *= l.s; q.x *= l.s; var k: Dictionary = solid_("%s_thigh" % l.kind).intersect_segment(p, q)
+	if not k.is_empty(): var o: Vector3 = k.position; o.x *= l.s; o = l.thigh.transform * o; if h.is_empty() or o.distance_to(a) < (h.position as Vector3).distance_to(a): return {"at": o, "n": l.thigh}
+	return {} if h.is_empty() else {"at": h.position, "n": null}
+
+func hold_at(l: Dictionary, c: Vector3, into: Vector3) -> Dictionary:
+	# how he hangs on a wall: c is the middle of his body, in front of it or in it; he lies along a straight line over the rock
+	var side := into.cross(Vector3.UP); var n := 0.0; var sy := 0.0; var sd := 0.0; var syd := 0.0; var syy := 0.0; var got: Array[Vector2] = []; var on_: Node3D = null; var wide := [0.0, 0.0]
+	for i in 11:
+		var x := 0.0 if i < 9 else (0.7 if i == 9 else -0.7); var y := -1.2 + 0.3 * i if i < 9 else 0.0; var a := c + Vector3.UP * y + side * x - into * 16.0; var h := first(l, a, a + into * 44.0); if h.is_empty(): continue
+		var d := ((h.at as Vector3) - c).dot(into)
+		if i > 8: wide[i - 9] = d if absf(d - wide[i - 9]) < 1.6 else wide[i - 9]; continue
+		got.append(Vector2(y, d)); n += 1.0; sy += y; sd += d; syd += y * d; syy += y * y; if i == 4: on_ = h.n; wide = [d, d]
+	if n < 5.0: return {}
+	var m := clampf((syd * n - sy * sd) / maxf(syy * n - sy * sy, 0.01), -0.4, 1.2); var most := 1e9; for q in got: most = minf(most, q.y - m * q.x)
+	var z := Vector3.UP.cross(side * 1.4 + into * (wide[0] - wide[1])).normalized(); var t := (Vector3.UP + z * m).normalized(); z = (z - Vector3.UP * m).normalized(); return fixed(on_, Transform3D(Basis(t.cross(z), t, z), c + into * most - t * 0.9))
+
+func wall_above(l: Dictionary, on_: Transform3D) -> Array:
+	# from the end of the leg up the last wall: places to hold on to, and at the end one on top of the shoulder where he can stand; all in its own space
+	var o := on_.origin; var end := Vector3.ZERO; var in_ := Vector3.ZERO; var least := 1e9; var roof := func(q: Vector3) -> float: return maxf(World.hill(q.x, q.z), shoulder(q.x, q.z, -40.0))
+	for turn_ in [0.0, -0.35, 0.35, -0.7, 0.7, 100.0, 99.65, 100.35]:                  # first up to the top of it, and where that cannot be, to a ledge below
+		if turn_ > 50.0 and least < 1e8: break
+		var into := Basis(Vector3.UP, fposmod(turn_ + 10.0, 50.0) - 10.0) * Vector3(on_.basis.z.x, 0, on_.basis.z.z).normalized(); var side := into.cross(Vector3.UP)
+		for i in 56:
+			var d := 0.5 * i; if d + 6.0 * absf(turn_) >= least: break
+			var q := o + into * d; var y: float = roof.call(q); if y < maxf(15.5 if turn_ > 50.0 else 21.5, o.y + 1.5): continue
+			var y2: float = roof.call(q + into * 2.5); if y2 - y > 1.7 or y - y2 > 1.0 or absf(roof.call(q + side * 1.2) - y) > 1.2 or absf(roof.call(q - side * 1.2) - y) > 1.2: continue
+			q += into * 0.8; q.y = roof.call(q); least = d + 6.0 * absf(turn_); end = q; in_ = into; break
+	if least > 1e8: in_ = Vector3(-l.s, 0, 0); end = Vector3(84.0 * l.s, 0, l.hip.z + (-4.0 if l.kind == "front" else -3.0)); end.y = roof.call(end)
+	var list := []; var n := clampi(ceili((end.y - o.y) / 8.0), 1, 4)
+	for i in range(1, n): var c := Vector3(o.x, lerpf(o.y, end.y, float(i) / n) + 0.9, o.z); var h := hold_at(l, c, in_); if not h.is_empty(): list.append(h)
+	list.append(fixed(l.thigh if shoulder(end.x, end.z, -40.0) > World.hill(end.x, end.z) else null, Transform3D(Basis(Vector3.UP, atan2(in_.x, in_.z)), end))); return list
+
 func keep_out(p: Vector3, room: float) -> Vector3:
 	# whoever falls past its legs does not fall through them; p in the valley
 	if state != WALK: return p
@@ -279,7 +373,7 @@ func stride_time() -> float: return lerpf(16.0, 8.0, smoothstep(4.0, 22.0, speed
 func walk(dt: float):
 	speed = move_toward(speed, want, dt * (1.4 if want > speed else 2.0)); var turn := clampf(wrapf(want_yaw - yaw, -PI, PI) * 0.8, -1.0, 1.0) * lerpf(0.055, 0.085, clampf(speed / 20.0, 0.0, 1.0)) * clampf(speed / 3.0, 0.0, 1.0); spin = move_toward(spin, turn, dt * 0.035)
 	yaw = wrapf(yaw + spin * dt, -PI, PI); var f := ahead(); at.x += f.x * speed * dt; at.z += f.z * speed * dt; var T := stride_time(); var R := Basis(Vector3.UP, yaw); var stirring := speed > 0.25
-	if not stirring: for l in legs: if l.swing or neutral(l, R).distance_to(Vector3(l.p.x, 0, l.p.z)) > 11.0 * size: stirring = true
+	if not stirring: for l in legs: if l.swing or l.i != still and neutral(l, R).distance_to(Vector3(l.p.x, 0, l.p.z)) > 11.0 * size: stirring = true
 	if stirring: phase = fposmod(phase + dt / T, 1.0)
 	var sum := Vector2.ZERO
 	for l in legs:
@@ -288,7 +382,7 @@ func walk(dt: float):
 			pound.t += dt; var h: float = 44.0 * size * smoothstep(0.0, 1.5, pound.t) * (1.0 - pow(clampf((pound.t - 1.75) / 0.42, 0.0, 1.0), 2.0)); var was: Vector3 = l.p; l.p = Vector3(pound.p.x, pound.p.y + h, pound.p.z); l.tip = -0.30 * smoothstep(0.0, 1.2, pound.t) * smoothstep(2.17, 1.8, pound.t); l.a = l.a.lerp(((l.p - was) / maxf(dt, 0.001) - l.v) / maxf(dt, 0.001), 1.0 - exp(-dt * 6.0)); l.v = (l.p - was) / maxf(dt, 0.001); l.u = 1.0
 			if pound.t > 2.17: l.to = pound.p; pound = {}; land(l, 2.4)
 			sum += Vector2(pound.p.y if not pound.is_empty() else l.p.y, 0.0) * 0.25; continue
-		if stirring and u < air and not l.swing and u < 0.12: l.swing = true; l.from = l.p; l.yaw0 = l.yaw; l.u = u
+		if stirring and u < air and not l.swing and u < 0.12 and l.i != still: l.swing = true; l.from = l.p; l.yaw0 = l.yaw; l.u = u
 		if l.swing:
 			if u >= air or u < l.u - 0.5: land(l)
 			else:
@@ -341,7 +435,7 @@ func go(dt: float, game):
 		WALK:
 			if game.hero.state == Hero.CROWN or game.hero.state == Hero.RULE: pass
 			elif calm and not World.aloft: want = 0.0                                    # it waits for him
-			elif t > 5.0: want = 5.8; lead(hp)
+			elif t > 5.0: want = 5.8 if still < 0 else 0.0; lead(hp)
 			throw_v += ((throw_to - throw) * 9.0 - throw_v * 3.4) * dt; throw += throw_v * dt
 			if not pound.is_empty(): want = minf(want, 2.0)
 			walk(dt)
@@ -370,12 +464,13 @@ func steer(dir: Vector3, push_: float, fast: bool):
 	want_yaw = atan2(-dir.x, -dir.z); want = (19.0 if fast else 10.0) * push_
 
 var others: Array[Giant] = []                    # others of its kind that walk about
+var still := -1                                  # the leg over whose shoulder somebody climbs: it keeps that foot on the ground and waits
 func stomp():
 	if state != WALK or not pound.is_empty(): return
 	var best := {}; for l in legs: if l.kind == "front" and not l.swing and (best.is_empty() or l.u < best.u): best = l
 	if not best.is_empty(): pound = {"l": best, "t": 0.0, "p": best.p}
 
-const PATHS := [[Vector2(98, 98), Vector2(91, 94), Vector2(84, 62), Vector2(72, 28), Vector2(62, 4), Vector2(58, -40), Vector2(46, -92), Vector2(20, -122), Vector2(4, -140), Vector2(0, -160), Vector2(0, -174)], [Vector2(98, -80), Vector2(88, -83), Vector2(76, -88), Vector2(64, -96), Vector2(52, -105), Vector2(38, -114), Vector2(16, -128), Vector2(4, -140), Vector2(0, -160), Vector2(0, -174)]]
+const PATHS := [[Vector2(105, 111), Vector2(93, 100), Vector2(86, 90), Vector2(84, 62), Vector2(72, 28), Vector2(62, 4), Vector2(58, -40), Vector2(46, -92), Vector2(20, -122), Vector2(4, -140), Vector2(0, -160), Vector2(0, -174)], [Vector2(105, -67), Vector2(96, -75), Vector2(87, -84), Vector2(76, -90), Vector2(64, -96), Vector2(52, -105), Vector2(38, -114), Vector2(16, -128), Vector2(4, -140), Vector2(0, -160), Vector2(0, -174)]]
 static func upwards(p: Vector3, on_ := 13.0) -> Vector3:
 	# the way over its back to its head, for those who want to go there
 	var s := 1.0 if p.x >= 0.0 else -1.0; var q := Vector2(p.x * s, p.z); var best := 1e9; var to := Vector2.ZERO

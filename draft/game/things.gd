@@ -36,7 +36,7 @@ static func push(p: Vector3, r: float, _soft := 0.0) -> Vector3:
 	# out of everything that is higher than the feet, and not beyond the end of the land
 	p.x = clampf(p.x, -990.0, 990.0); p.z = clampf(p.z, -990.0, 990.0)
 	for o in near(p, r + 2.0):
-		if o.w < 90.0 and p.y > World.high(o.x, o.y) + o.w: continue
+		if o.w < 90.0 and p.y > World.high(o.x, o.y) + o.w or World.aloft and World.high(o.x, o.y) > World.hill(o.x, o.y) + 1.5: continue      # over it, or it stands under a shoulder of the mountain
 		var d := Vector2(p.x - o.x, p.z - o.y); var m := d.length()
 		if m < o.z + r: d = d / maxf(m, 0.001) * (o.z + r); p.x = o.x + d.x; p.z = o.y + d.y
 	return p

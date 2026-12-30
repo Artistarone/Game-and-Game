@@ -42,7 +42,7 @@ func _ready():
 	seed(int(OS.get_environment("SEED")) if OS.has_environment("SEED") else (11 if robot else int(Time.get_unix_time_from_system())))
 	keys(); world = World.new(); add_child(world); Things.fill()
 	cam = Camera3D.new(); cam.near = 0.08; cam.far = 3000.0; add_child(cam); world.board(cam); cam.current = true; eye = Eye.new(cam)
-	giant = Giant.new(World.S_at, 0.0, World.ground_); add_child(giant); giant.grow(); giant.on_foot = footfall; giant.transform = giant.M; lying(true)
+	giant = Giant.new(World.S_at, 0.0, World.ground_); add_child(giant); giant.grow(); Giant.dome("hind"); Giant.dome("front"); World.shoulder = giant.shoulder; giant.on_foot = footfall; giant.transform = giant.M; lying(true)
 	puffs = Puffs.new(); add_child(puffs); birds = Birds.new(); add_child(birds); ear = Ear.new(); add_child(ear); hud = Hud.new(); hud.game = self; add_child(hud)
 	var z := float(OS.get_environment("START")) if OS.has_environment("START") else start; var y0 := atan2(World.way(z + 46.0) + 6.0 - World.way(z), 46.0); hero = Hero.new(self, Vector3(World.way(z), 0, z), y0); add_child(hero.man); eye.yaw = y0
 	herd("stag", 0, Vector3(World.way(-554.0) + 6.0, 0, -554.0), 1, 6); herd("stag", 1, Vector3(World.way(-385.0) - 14.0, 0, -385.0), 1, 5); var on_ := OS.get_environment("ON") if OS.has_environment("ON") else riding; giants(2, z + 1.0 if on_ != "" else -118.0)
@@ -70,6 +70,9 @@ func up_there(how: String):
 		pack.state = Pack.OVER; hero.mount = null; hud.veil = 0.0; hero.firsts = {"top": true, "climb": true}; hero.p = giant.M * Vector3(40, 0, -60); hero.p.y = World.high(hero.p.x, hero.p.z); eye.first = true; hero.to(Hero.FOOT); hero.jolt = false; return
 	lying(false); pack.state = Pack.OVER
 	if OS.has_environment("SPOT"): var q := OS.get_environment("SPOT").split_floats(","); giant.at = Vector3(q[0], World.ground_(q[0], q[1]), q[1]); giant.yaw = deg_to_rad(q[2]); giant.want_yaw = giant.yaw          # for pictures: where the mountain stands
+	if how == "edge":                                                               # UP=edge: near the top of a leg, LEG=<0..3>, LA=<how far round from its outer side>
+		giant.stood(); hero.mount = null; hud.veil = 0.0; hero.firsts = {"top": true, "climb": true, "rock": true}; hero.leg = giant.legs[int(OS.get_environment("LEG"))]; hero.lu = 126.0; hero.la = wrapf(hero.leg.s * (PI * 0.5 + float(OS.get_environment("LA"))), -PI, PI)
+		hero.to(Hero.CLIMB); hero.jolt = false; hero.p = hero.rock().origin; hero.hips = hero.p; eye.first = true; day.first = false; day.hour = 3.6; clouds.closed = 1.0; return
 	giant.stood(); hero.mount = null; hero.leg = {}; hud.veil = 0.0; hero.firsts = {"top": true, "climb": true, "rock": true, "aloft": true}; board(); hero.p = Vector3(66, 0, -96) if how == "back" else Vector3(1.0, 0, -168.0); hero.p.y = World.high(hero.p.x, hero.p.z); hero.yaw = PI; eye.yaw = PI; eye.first = true; eye.tip = 0.12; hero.to(Hero.FOOT); hero.jolt = false; day.first = false; day.hour = 4.0 if how != "ride" else 5.2; clouds.closed = 1.0
 	if how == "ride": hero.p = Hero.BROW; hero.p.y = World.high(hero.p.x, hero.p.z); accepted(); hero.to(Hero.RULE); hero.going = 0.0; hero.a = -1.0 / 30.0
 
@@ -175,7 +178,7 @@ func step(real: float):
 		if not x.far: hooves(x.b)
 	if hero.mount: hooves(hero.mount.b)
 	frames += 1; puffs.go(dt); tread(); eye.go(real, hero, world); world.spared = Vector2(Hero.OAK.x, Hero.OAK.z) if hero.state == Hero.CROWN else Vector2.INF; world.clear_view(cam.global_position, hero.hips, [] if eye.whole < 0.3 else [giant.face(), giant.M * Vector3(0, 60, -60), giant.M * Vector3(92, 40, -80), giant.M * Vector3(-92, 40, -80)]); ear.go(real, self); hud.go(real)
-	if robot and not (hero.hips.is_finite() and cam.global_position.is_finite() and hero.hips.y > World.high(hero.hips.x, hero.hips.z) - 1.0 and absf(hero.p.x) < 995.0 and absf(hero.p.z) < 995.0) and frames % 30 == 0: print("%.2f  WRONG PLACE %s %s %s" % [T, Hero.NAMES[hero.state], hero.hips, cam.global_position])
+	if robot and not (hero.hips.is_finite() and cam.global_position.is_finite() and (hero.hips.y > World.high(hero.hips.x, hero.hips.z) - 1.0 or hero.state == Hero.VAULT) and absf(hero.p.x) < 995.0 and absf(hero.p.z) < 995.0) and frames % 30 == 0: print("%.2f  WRONG PLACE %s %s %s" % [T, Hero.NAMES[hero.state], hero.hips, cam.global_position])
 	if trace: var c := cam.global_position; var h := hero.hips; var k := hero.man.skel.global_transform * hero.man.g(hero.man.at["head"]).origin; trace.store_csv_line(PackedStringArray([str(T), str(hero.state), str(hero.rate), str(c.x), str(c.y), str(c.z), str(h.x), str(h.y), str(h.z), str(k.x), str(k.y), str(k.z), str(eye.yaw + eye.swing), str(cam.fov), str(hero.tilt), str(hero.p.x), str(hero.p.y), str(hero.p.z), str(hero.yaw), str(hero.mount.b.leap if hero.mount else -2.0), str(hero.mount.b.pitch_ if hero.mount else 0.0), str(hero.mount.b.lift if hero.mount else 0.0), str(hero.speed), str(eye.at.x), str(eye.at.y), str(eye.at.z), str(eye.dist)]))
 
 func tread():
