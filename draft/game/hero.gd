@@ -61,7 +61,7 @@ func go(dt: float, look: float):
 
 # ---- how he looks: weights of the movements, always on the way to where they should be
 func show(dt: float, aim: Dictionary, quick := 11.0, step_ := 0.0):
-	var k := 1.0 - exp(-dt * quick); var list := []; var st := man.stride(step_, dt)
+	var k := 1.0 - exp(-dt * quick); var list := []; var st: Array = man.stride(step_, dt)
 	for c in aim: if not weights.has(c): weights[c] = 0.0
 	for c in weights.keys():
 		weights[c] = lerpf(weights[c], aim.get(c, 0.0), k)
@@ -91,13 +91,15 @@ func foot(dt: float, dir: Vector3, push_: float):
 	going = going + dt if push_ > 0.7 else 0.0
 	var top := 0.0
 	if push_ > 0.1: top = (9.1 if want.run else lerpf(5.9, 8.6, smoothstep(0.7, 2.0, going))) * push_
-	var slope := (World.high(p.x + dir.x * 1.5, p.z + dir.z * 1.5) - World.high(p.x, p.z)) / 1.5; top *= clampf(1.05 - maxf(slope, 0.0) * 0.75, 0.25, 1.05); if slope > 1.15: top = 0.0
+	var slope := (World.high(p.x + dir.x * 1.5, p.z + dir.z * 1.5) - World.high(p.x, p.z)) / 1.5; top *= clampf(1.05 - maxf(slope, 0.0) * 0.75, 0.25, 1.05); if slope > 0.9: top = 1.7 * push_ if slope < 2.4 else 0.0
 	speed = move_toward(speed, top, dt * (13.0 if top > speed else 18.0))
 	if push_ > 0.1:
 		var d := wrapf(atan2(dir.x, dir.z) - yaw, -PI, PI); var most := lerpf(12.0, 5.0, clampf(speed / 9.0, 0.0, 1.0)); var s := clampf(d * 9.0, -most, most); spin = lerpf(spin, s, 1.0 - exp(-dt * 14.0)); yaw += spin * dt
 		if absf(d) > 1.9: speed = move_toward(speed, 2.0, dt * 40.0)
 	else: spin = 0.0
-	p += ahead() * speed * dt; var q := Things.push(p, 0.34); p.x = q.x; p.z = q.z; p.y = World.high(p.x, p.z)
+	var r := Things.walk(p, p + ahead() * speed * dt, 0.34, 2.4); p.x = r[0].x; p.z = r[0].z; p.y = World.high(p.x, p.z); if r[1] > 0.3: speed = move_toward(speed, minf(speed, 1.6), dt * 40.0 * r[1])
+	if speed > 4.0:                                                                       # vaults over what is low
+		for o in Things.near(p + ahead() * speed * 0.16, 0.35): if o.w < 1.1: vel = ahead() * speed; vel.y = 4.7; to(AIR); game.sound("jump", p); return
 	turned = lerpf(turned, clampf(-spin * speed * 0.014, -0.30, 0.30), 1.0 - exp(-dt * 9.0))
 	show(dt, {"foot": 1.0}, 12.0, speed); place(upright(0.0, turned), dt); game.steps(man)
 	chance = game.nearest(p, dir if push_ > 0.1 else ahead(), 7.0, null)
@@ -131,12 +133,13 @@ func grab(dt: float):
 	rate = lerpf(1.0, slow, smoothstep(0.02, 0.10, a) * (1.0 - smoothstep(0.62, 0.86, a)))
 	if not m.tame:                                                        # it runs on in fright
 		m.speed = move_toward(m.speed, 8.2, dt * 6.0); m.heading(m.clear(Vector3(sin(m.b.yaw), 0, cos(m.b.yaw)), 12.0), dt, 1.2)
-	m.b.lift = -0.16 * exp(-pow((a - 0.74) / 0.10, 2.0)); m.step(dt)
+	if a > 0.62 and a - dt <= 0.62: m.sinking = 3.4                                      # gives way under his weight
+	m.step(dt)
 	var toss := exp(-pow((a - 0.95) / 0.28, 2.0)) if not m.tame else 0.0
 	for n in ["neck_1", "neck_2", "head"]: if m.b.at.has(n) and a > 0.45: m.b.turn(m.b.at[n], Quaternion(Vector3.RIGHT, -0.16 * toss))
 	var on := man.seat(m.b); var start := frame_of(m) * from; var e := smoothstep(0.02, flight, a); var fly := start.interpolate_with(on, e); fly.origin.y += (0.34 + maxf(0.0, on.origin.y - start.origin.y) * 0.25) * sin(PI * clampf(a / flight, 0.0, 1.0))
 	var up := 1.0 - smoothstep(0.42, 0.66, a); var low := smoothstep(0.85, 1.35, a); show(dt, {"leap": up, "caught": (1.0 - up) * (1.0 - low), "low": low}, 22.0); place(fly, dt)
-	yaw = m.b.yaw; p = m.p; speed = m.speed; tilt = 0.0; slide = 0.0
+	yaw = lerp_angle(yaw, m.b.yaw, 1.0 - exp(-dt * 12.0)); p = start.origin.lerp(m.p, e); speed = m.speed; tilt = 0.0; slide = 0.0
 	man.hold_on(m.b, smoothstep(0.40, flight, a))
 	if a > 0.66 and going == 0.0: going = 1.0; game.sound("catch", hips); game.shake(0.35)
 	if a > (1.05 if m.tame else 1.25):
@@ -186,6 +189,9 @@ func ride(dt: float, dir: Vector3, push_: float, _m: Vector2):
 	if push_ > 0.1:
 		var d := wrapf(atan2(dir.x, dir.z) - b.yaw, -PI, PI); var most := lerpf(3.1, 1.55, clampf((m.speed - 3.0) / 11.0, 0.0, 1.0)); s = clampf(d * 3.2, -most, most); top = (14.6 if want.run else 9.6) * push_ * (1.0 - 0.30 * clampf(absf(d) - 0.4, 0.0, 1.0)); if absf(d) > 2.2: top = minf(top, 3.0)
 	var slope := (World.high(m.p.x + f.x * 2.0, m.p.z + f.z * 2.0) - World.high(m.p.x, m.p.z)) / 2.0; top *= clampf(1.04 - maxf(slope, 0.0) * 0.7, 0.3, 1.04); if slope > 1.35: top = 0.0
+	if not m.air and not want.leap and m.speed > 0.5 and m.gap_ahead():                       # it will not go over the edge unless it is told to leap
+		top = 0.0; m.speed = move_toward(m.speed, 0.0, dt * 34.0); if m.wait <= 0.0: m.wait = 2.0; game.sound("snort", m.p, m)
+	m.wait -= dt
 	if not m.air:
 		m.spin = move_toward(m.spin, s, dt * 11.0); m.speed = move_toward(m.speed, top, dt * (6.5 if top > m.speed and m.speed < 9.0 else (3.6 if top > m.speed else 5.5)))
 		if want.leap: m.hop(6.0 + m.speed * 0.13); game.sound("spring", m.p, m)

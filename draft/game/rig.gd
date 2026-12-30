@@ -15,9 +15,7 @@ var root := Vector3.ZERO
 
 func _init(path: String):
 	if not shelf.has(path):
-		var st := GLTFState.new(); var d := GLTFDocument.new()
-		if d.append_from_file(path, st) != OK: push_error("cannot read " + path)
-		shelf[path] = d.generate_scene(st)
+		shelf[path] = Raw.scene(path)
 	var proto: Node = shelf[path]
 	var ap: AnimationPlayer = proto.find_child("AnimationPlayer", true, false)
 	var n: Node = proto.duplicate()
@@ -45,7 +43,7 @@ static func paint(old: Material) -> ShaderMaterial:
 	if not paints.has(key):
 		var sm := ShaderMaterial.new(); sm.shader = load("res://shaders/cel.gdshader")
 		if key != "":
-			var im := Image.new(); im.load_png_from_buffer(FileAccess.get_file_as_bytes("res://models/%s.png" % key)); im.generate_mipmaps()
+			var im := Image.new(); im.load_png_from_buffer(Raw.bytes("res://models/%s.png" % key)); im.generate_mipmaps()
 			sm.set_shader_parameter("skin", ImageTexture.create_from_image(im)); sm.set_shader_parameter("has_skin", true)
 		paints[key] = sm
 	return paints[key]

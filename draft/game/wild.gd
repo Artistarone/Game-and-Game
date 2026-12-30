@@ -23,6 +23,9 @@ var fell := 0.0                                  # time in the air
 var total := 1.0
 var seen := 0.0
 var far := false
+var sink := 0.0                                  # gives way when it lands
+var sinking := 0.0
+var lag := 0.0                                   # what the body still has to rise after it has reached higher ground
 
 func _init(b_: Beast, kind_: String, herd_: int, at: Vector3, n: int):
 	b = b_; kind = kind_; herd = herd_; p = at; home = at; rng.seed = n * 77 + 5; b.yaw = rng.randf() * TAU; wait = rng.randf() * 6.0; goal = at; put(0.0)
@@ -61,7 +64,7 @@ func think(dt: float, game):
 			fear = 0.0 if far_ < 30.0 else fear + dt
 			if fear > 3.0 and far_ > 34.0: mode = GRAZE; home = p; goal = p; wait = 1.0 + rng.randf() * 3.0; return
 			var away := d.normalized(); var on := Vector3(World.way(p.z + 30.0) - p.x, 0, 30.0).normalized()          # down the valley, towards the mountain
-			var dir := (away * clampf(1.4 - far_ / 22.0, 0.15, 1.2) + on * 0.9 + game.together(self) * 0.9).normalized()
+			var dir: Vector3 = (away * clampf(1.4 - far_ / 22.0, 0.15, 1.2) + on * 0.9 + game.together(self) * 0.9).normalized()
 			dir = dir.rotated(Vector3.UP, 0.22 * sin(game.w * 0.9 + rng.seed))
 			var want := 8.0 + 0.6 * sin(game.w * 0.7 + rng.seed)
 			if far_ > 14.0: want -= minf(2.6, (far_ - 14.0) * 0.16)
@@ -98,7 +101,14 @@ func graze(dt: float, hero: Hero, far_: float):
 
 func run(dir: Vector3, want: float, dt: float):
 	heading(clear(dir, 5.0 + speed), dt, 2.0); speed = move_toward(speed, want, dt * (9.0 if want > speed else 5.0)); b.eat = move_toward(b.eat, 0.0, dt * 4.0)
-	b.bend = lerpf(b.bend, clampf(spin * 0.35, -0.5, 0.5), 1.0 - exp(-dt * 6.0)); step(dt)
+	b.bend = lerpf(b.bend, clampf(spin * 0.35, -0.5, 0.5), 1.0 - exp(-dt * 6.0))
+	if not air and speed > 5.0 and gap_ahead(): speed = maxf(speed, 9.5); hop(7.6)
+	step(dt)
+
+func gap_ahead() -> bool:
+	# the ground falls away in front of it
+	var f := Vector3(sin(b.yaw), 0, cos(b.yaw)); var r := 1.6 + speed * 0.16
+	return World.high(p.x + f.x * r, p.z + f.z * r) < p.y - 1.5 and World.high(p.x + f.x * (r + 1.5), p.z + f.z * (r + 1.5)) < p.y - 2.2
 
 func hop(up := 6.0):
 	if air: return false
@@ -106,18 +116,25 @@ func hop(up := 6.0):
 
 func step(dt: float):
 	# goes on, over the ground or through the air
-	var f := Vector3(sin(b.yaw), 0, cos(b.yaw)); p.x += f.x * speed * dt; p.z += f.z * speed * dt
-	var q := Things.push(p, 0.45 * b.size, 0.0 if air else 0.25); p.x = q.x; p.z = q.z
-	put(dt)
+	var f := Vector3(sin(b.yaw), 0, cos(b.yaw)) * speed * dt; var to := Vector3(p.x + f.x, p.y, p.z + f.z)
+	if air:
+		to = Things.push(to, 0.45 * b.size)
+		if World.high(to.x, to.z) > p.y + 1.1: to = Things.walk(p, to, 0.45 * b.size, 1.2)[0]; speed = move_toward(speed, 2.0, dt * 30.0)
+	else:
+		var r := Things.walk(p, to, 0.45 * b.size, 1.5); to = r[0]
+		if r[1] > 0.15: speed = move_toward(speed, minf(speed, 2.2), dt * 55.0 * r[1])
+	p.x = to.x; p.z = to.z; put(dt)
 
 func put(dt: float):
 	var ground := World.high(p.x, p.z); b.speed = speed; b.roll = lerpf(b.roll, clampf(-spin * speed * 0.022, -0.34, 0.34), 1.0 - exp(-dt * 7.0))
 	if air:
 		vy -= 13.0 * dt; p.y += vy * dt; fell += dt; var left := land(); b.leap = clampf(0.17 + 0.65 * fell / maxf(fell + left, 0.05), 0.17, 0.86); b.lift = 0.0
-		if p.y <= ground and vy < 0.0: air = false; p.y = ground; b.leap = -1.0; b.nose = 0.0
-		else: b.fly(p.x, p.y, p.z, clampf(-vy * 0.018, -0.14, 0.20)); b.go(dt); return
+		if p.y <= ground and vy < 0.0: air = false; lag = clampf(p.y - ground, -1.6, 0.0); p.y = ground; b.leap = -1.0; b.nose = 0.0; sinking = minf(-vy, 11.0) * 0.32
+		else: b.fly(p.x, p.y, p.z, clampf(-vy * 0.018, -0.14, 0.20), dt); b.go(dt); return
 	else: p.y = ground
-	b.stand_on(p.x, p.z)
+	var n := ceili(dt / 0.012); for i in n: sinking -= (sink * 230.0 + sinking * 21.0) * dt / n; sink += sinking * dt / n
+	if mode != HELD or b.buck < 0.01: lag *= exp(-dt * 11.0); b.lift = -clampf(sink, 0.0, 0.17) + lag
+	b.stand_on(p.x, p.z, dt)
 	if dt > 0.0: b.go(dt)
 
 func land() -> float:

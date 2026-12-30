@@ -16,7 +16,20 @@ var feet := PackedVector4Array()
 var tex: ImageTexture
 static var meshes := {}
 
+static var S_ := PackedFloat32Array()            # the heights of the sleeping mountain, 2 m apart, and where it lies
+static var S_at := Vector3.ZERO
+static var S_on := false
+
 static func high(x: float, z: float) -> float:
+	var y := ground_(x, z)
+	if S_on:
+		var u := (x - S_at.x + 214.0) * 0.5; var v := (z - S_at.z + 240.0) * 0.5
+		if u > 0.0 and v > 0.0 and u < 213.9 and v < 219.9:
+			var i := int(u); var j := int(v); u -= i; v -= j; var k := j * 215 + i
+			return maxf(y, S_at.y + lerpf(lerpf(S_[k], S_[k + 1], u), lerpf(S_[k + 215], S_[k + 216], u), v))
+	return y
+
+static func ground_(x: float, z: float) -> float:
 	var fx := clampf((x + SPAN * 0.5) * N / SPAN - 0.5, 0.0, N - 1.001)
 	var fz := clampf((z + SPAN * 0.5) * N / SPAN - 0.5, 0.0, N - 1.001)
 	var i := int(fx); var j := int(fz)
@@ -31,7 +44,7 @@ static func way(z: float) -> float:
 	return 60.0 * sin(z / 260.0) - 22.0 * sin(z / 95.0 + 0.6)
 
 func _init():
-	H = FileAccess.get_file_as_bytes("res://land/heights.f32").to_float32_array()
+	H = Raw.bytes("res://land/heights.f32").to_float32_array()
 	var im := Image.create_from_data(N, N, false, Image.FORMAT_RF, H.to_byte_array())
 	tex = ImageTexture.create_from_image(im)
 	feet.resize(8)
@@ -133,15 +146,13 @@ func ground():
 static func solid(path: String) -> ArrayMesh:
 	# all parts of a still model as one mesh
 	if meshes.has(path): return meshes[path]
-	var st := GLTFState.new(); var d := GLTFDocument.new()
-	if d.append_from_file(path, st) != OK: push_error("cannot read " + path)
-	var n := d.generate_scene(st); var out := ArrayMesh.new()
+	var n := Raw.scene(path); var out := ArrayMesh.new()
 	for m in n.find_children("*", "MeshInstance3D", true, false):
 		for i in m.mesh.get_surface_count(): out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, m.mesh.surface_get_arrays(i))
 	n.free(); meshes[path] = out; return out
 
 func things():
-	var j = JSON.parse_string(FileAccess.get_file_as_string("res://land/things.json"))
+	var j = JSON.parse_string(Raw.text("res://land/things.json"))
 	for k in j:
 		var near := solid("res://land/%s.glb" % k)
 		var tree: bool = k.begins_with("oak"); var far := solid("res://land/%s_far.glb" % k) if tree else null
@@ -168,8 +179,8 @@ func tufts():
 
 func sleeper():
 	# the mountain that will get up one day
-	var at_ := Vector3(way(620.0) * 0.5, high(0.0, 520.0) - 3.0, 640.0); var m := put(solid("res://land/sleeper.glb"), Transform3D(Basis(), at_)); m.name = "sleeper"
-	var pine := [solid("res://land/pine_0.glb"), solid("res://land/pine_1.glb")]; var j: Array = JSON.parse_string(FileAccess.get_file_as_string("res://land/sleeper.json"))
+	var at_ := Vector3(way(620.0) * 0.5, ground_(0.0, 520.0) - 3.0, 640.0); S_ = Raw.bytes("res://land/sleeper.f32").to_float32_array(); S_at = at_; S_on = true; var m := put(solid("res://land/sleeper.glb"), Transform3D(Basis(), at_)); m.name = "sleeper"
+	var pine := [solid("res://land/pine_0.glb"), solid("res://land/pine_1.glb")]; var j: Array = JSON.parse_string(Raw.text("res://land/sleeper.json"))
 	for k in 2:
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = pine[k]; mm.instance_count = j.size() / 2
 		for i in mm.instance_count: var q: Array = j[i * 2 + k]; mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[4]).scaled(Vector3.ONE * q[3]), Vector3(q[0], q[1] - 0.6, q[2])))

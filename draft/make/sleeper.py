@@ -21,4 +21,5 @@ if __name__ == '__main__':
     f_ = g[k[g].any(1)]; bake.still(f'{OUT}/sleeper.glb', [dict(name='stone', v=w, f=f_, n=nn, c=np.c_[np.clip(col, 0, 1), np.ones(len(w))], id=66, kind=1)]); print('faces', len(f_), 'top', y.max().round())
     from scipy.interpolate import LinearNDInterpolator
     rng = np.random.default_rng(6); p = np.c_[rng.uniform(-190, 190, 2600), rng.uniform(-215, 180, 2600)]; H = LinearNDInterpolator(v[:, [0, 2]], v[:, 1]); h = H(p); s = np.hypot(H(p + [3, 0]) - H(p - [3, 0]), H(p + [0, 3]) - H(p - [0, 3])) / 6; ok = (h > 3) & (h < 104) & (s < .95) & (noise2(p[:, 0], p[:, 1], 60, 71) > -.12); p, h = p[ok][:420], h[ok][:420]
+    X_, Z_ = np.meshgrid(np.arange(-214, 215, 2.), np.arange(-240, 201, 2.)); np.nan_to_num(H(X_, Z_), nan=-50).astype('<f4').tofile(f'{OUT}/sleeper.f32'); print('grid', X_.shape)                    # its heights, for those who climb it
     json.dump(np.round(np.c_[p[:, 0], h, p[:, 1], rng.uniform(.8, 1.5, len(p)), rng.uniform(0, 6.28, len(p))], 2).tolist(), open(f'{OUT}/sleeper.json', 'w')); print('trees', len(p))

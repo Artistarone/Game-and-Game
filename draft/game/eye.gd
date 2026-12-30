@@ -13,6 +13,9 @@ var t := 0.0
 var side := 0.55
 var roll := 0.0
 var first := true
+var swing := 0.0                                 # goes round to the side to watch a leap; the keys still mean what they meant
+var swing_to := 1.0
+var swinging := 0.0
 
 func _init(cam_: Camera3D): cam = cam_
 
@@ -24,10 +27,13 @@ func go(dt: float, hero: Hero, world: World):
 	var want := 4.3 + v * 0.06; var up := 1.55; var wide := 52.0 + v * 0.7; var s := 0.55
 	match hero.state:
 		Hero.WAKE: want = lerpf(3.2, 4.3, clampf(hero.going, 0.0, 1.0)); up = lerpf(0.55, 1.5, smoothstep(0.0, 1.0, hero.going)); s = 0.8
-		Hero.GRAB: want = 4.6; up = 1.75; wide = 48.0; s = 1.5
+		Hero.GRAB: want = 5.6; up = 1.65; wide = 47.0; s = 0.0
 		Hero.BUCK: want = 6.2 * big; up = 1.9 * big; wide = 56.0; s = 0.0
-		Hero.RIDE: want = (5.4 + v * 0.16) * big; up = (2.15 + v * 0.02) * big; wide = 52.0 + v * 1.25; s = 0.35
+		Hero.RIDE: want = (5.0 + v * 0.14) * big; up = (2.05 + v * 0.015) * big; wide = 52.0 + v * 1.25; s = 0.35
 	if on and hero.mount.air: want *= 1.10
+	if hero.state == Hero.GRAB and hero.a < 0.05: swing_to = 1.0 if world.sun.transform.basis.z.dot(Vector3(-cos(yaw), 0, sin(yaw))) > 0.0 else -1.0          # to the side the light comes from
+	var aim := swing_to * (1.05 if not hero.firsts.has("grab") else 0.6) if hero.state == Hero.GRAB else 0.0; var k_ := 26.0 if hero.state == Hero.GRAB else 7.0
+	swinging += ((aim - swing) * k_ - swinging * 2.0 * sqrt(k_)) * dt; swing += swinging * dt
 	var p := hero.p + Vector3.UP * up
 	if first: at = p; first = false; dist = want
 	var stiff := Vector3(14.0, 7.0, 14.0); if hero.state == Hero.GRAB: stiff = Vector3(9.0, 6.0, 9.0)
@@ -37,7 +43,7 @@ func go(dt: float, hero: Hero, world: World):
 		var d := wrapf(hero.yaw - yaw, -PI, PI); var k := clampf((quiet - 0.7) * 1.2, 0.0, 1.0) * (1.9 if on else 1.0)
 		if absf(d) < 2.5: yaw = wrapf(yaw + d * (1.0 - exp(-dt * k)), -PI, PI)
 		tip = lerpf(tip, 0.15, 1.0 - exp(-dt * k * 0.6))
-	var f := Vector3(sin(yaw) * cos(tip), -sin(tip), cos(yaw) * cos(tip)); var r := Vector3(-cos(yaw), 0, sin(yaw)); var eye := at - f * dist + r * side
+	var yw := yaw + swing; var f := Vector3(sin(yw) * cos(tip), -sin(tip), cos(yw) * cos(tip)); var r := Vector3(-cos(yw), 0, sin(yw)); var eye := at - f * dist + r * side
 	var g := World.high(eye.x, eye.z) + 0.40; if eye.y < g: eye.y = g
 	for k in 3:                                                                   # nothing of the land between him and the camera
 		var q := at.lerp(eye, 0.35 + 0.25 * k); var over := World.high(q.x, q.z) + 0.25 - q.y; if over > 0.0: eye.y += over * 1.3

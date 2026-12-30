@@ -19,9 +19,16 @@ def way(z):
     return 60 * np.sin(z / 260.) - 22 * np.sin(z / 95. + .6)
 
 
+def brook(x):
+    """a bed that water has cut across the valley: z of its middle"""
+    return 296 + 20 * np.sin(x / 58. + .8) + 7 * np.sin(x / 21.)
+
+
 def high(x, z):
     h = 11 * noise2(x, z, 230, 1) + 5.5 * noise2(x, z, 105, 2) + 1.7 * noise2(x, z, 44, 3) + .30 * noise2(x, z, 15, 4); d = np.abs(x - way(z)); valley = step(150, 30, d); h = h * (1 - .62 * valley) - 5.0 * valley + 7 * step(120, 420, d)
-    r = np.hypot(x, z * .96); rim = step(720, 1010, r + 60 * noise2(x, z, 150, 7)); h += rim * (95 + 55 * noise2(x, z, 120, 8) + 16 * noise2(x, z, 40, 9)); return h
+    r = np.hypot(x, z * .96); rim = step(720, 1010, r + 60 * noise2(x, z, 150, 7)); h += rim * (95 + 55 * noise2(x, z, 120, 8) + 16 * noise2(x, z, 40, 9))
+    side = np.abs(z - brook(x)) / np.sqrt(1 + (20 / 58. * np.cos(x / 58. + .8) + 7 / 21. * np.cos(x / 21.)) ** 2); off = np.abs(x - way(296)); ford = np.maximum(step(16, 4, np.abs(x - way(296) - 74)), step(16, 4, np.abs(x - way(296) + 66)))
+    return h - 5.2 * step(5.2, 2.0, side) * step(230, 150, off) * (1 - .82 * ford) + .35 * step(8.5, 5.2, side) * step(3.5, 5.2, side) * step(230, 150, off)
 
 
 if __name__ == '__main__':

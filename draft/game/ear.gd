@@ -1,0 +1,86 @@
+class_name Ear
+extends Node
+# What is heard.  Sounds lie in sound/ as they were calculated; the music has layers that run side by side and swell or fade.
+var pool: Array[AudioStreamPlayer3D] = []
+var flat: Array[AudioStreamPlayer] = []
+var next := 0
+var nextf := 0
+var sounds := {}
+var music: AudioStreamPlayer
+var layers: AudioStreamSynchronized
+var names: Array = ["calm", "chase", "beat", "fight", "ride", "horn", "gallop"]
+var level := {}                                  # how loud every layer is now, 0..1
+var aim := {}
+var air: AudioStreamPlayer
+var rush: AudioStreamPlayer
+var since := 0.0
+var what := "WAKE"
+var loud := 1.0
+var tunes := 1.0
+var dumb := false
+var bird := 2.0
+
+func _init():
+	if AudioServer.get_bus_effect_count(0) == 0: var lim := AudioEffectHardLimiter.new(); lim.ceiling_db = -1.0; AudioServer.add_bus_effect(0, lim)
+	dumb = Raw.bytes("res://sound/hoof_0.wav").is_empty()
+	for i in 30:
+		var a := AudioStreamPlayer3D.new(); a.unit_size = 5.0; a.max_distance = 110.0; a.attenuation_filter_cutoff_hz = 9000.0; a.panning_strength = 0.8; add_child(a); pool.append(a)
+	for i in 8: var a := AudioStreamPlayer.new(); add_child(a); flat.append(a)
+	if dumb: return
+	for f in Raw.names("res://sound"):
+		if f.ends_with(".wav"): sounds[f.get_basename()] = AudioStreamWAV.load_from_buffer(Raw.bytes("res://sound/" + f))
+	layers = AudioStreamSynchronized.new(); layers.stream_count = names.size()
+	for i in names.size():
+		var o := AudioStreamOggVorbis.load_from_buffer(Raw.bytes("res://sound/music_%s.ogg" % names[i])); o.loop = true; layers.set_sync_stream(i, o); layers.set_sync_stream_volume(i, -60.0); level[names[i]] = 0.0; aim[names[i]] = 0.0
+	music = AudioStreamPlayer.new(); music.stream = layers; music.volume_db = -7.5; add_child(music)
+	air = loop("wind", -20.0); rush = loop("rush", -60.0)
+
+func loop(n: String, db: float) -> AudioStreamPlayer:
+	var a := AudioStreamPlayer.new(); var s: AudioStreamWAV = sounds.get(n); if s: s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_end = int(s.get_length() * s.mix_rate)
+	a.stream = s; a.volume_db = db; add_child(a); return a
+
+func _ready():
+	if dumb: return
+	music.play(); air.play(); rush.play()
+
+func pick(n: String) -> AudioStream:
+	if sounds.has(n): return sounds[n]
+	var k := 0
+	while sounds.has("%s_%d" % [n, k]): k += 1
+	return sounds["%s_%d" % [n, randi() % k]] if k > 0 else null
+
+func play(n: String, p: Vector3, rate := 1.0, strong := 1.0, db := 0.0):
+	var s := pick(n); if s == null: return
+	var a := pool[next]; next = (next + 1) % pool.size(); a.stream = s; a.global_position = p; a.pitch_scale = lerpf(0.45, 1.0, rate) * randf_range(0.93, 1.07); a.volume_db = db + linear_to_db(clampf(strong, 0.05, 2.0)); a.play()
+
+func foot(who: Object, p: Vector3, rate: float):
+	if who is Knight: play("step", p, rate, 0.8, -3.0)
+	else: play("hoof", p, rate, 1.0, -2.0 if who.size > 0.95 else -7.0)
+
+func state(s: String): what = s; since = 0.0
+
+func won(_m: Wild): what = "WON"; since = 0.0; one("won", -4.0)
+
+func one(n: String, db := 0.0):
+	var s := pick(n); if s == null: return
+	var a := flat[nextf]; nextf = (nextf + 1) % flat.size(); a.stream = s; a.volume_db = db; a.play()
+
+func go(dt: float, game):
+	if dumb: return
+	since += dt; var h: Hero = game.hero; for n in names: aim[n] = 0.0
+	var hunt: bool = game.all.any(func(x): return x.mode == Wild.FLEE and x.p.distance_squared_to(h.p) < 3600.0)
+	match h.state:
+		Hero.WAKE: aim.calm = 0.7
+		Hero.FOOT, Hero.AIR, Hero.TUMBLE, Hero.RISE:
+			if hunt: aim.chase = 0.9; aim.beat = clampf(1.2 - 0.02 * game.near_flight(), 0.3, 0.9)
+			else: aim.calm = 0.8
+		Hero.GRAB: aim.fight = 0.35; aim.calm = 0.3
+		Hero.BUCK: aim.fight = 1.0; aim.beat = 0.7
+		Hero.RIDE:
+			var k := smoothstep(3.0, 9.0, h.speed); aim.ride = 0.30 + 0.60 * k; aim.gallop = 0.85 * k; aim.horn = 0.95 * k * (1.0 if since > 1.0 else 0.0); aim.calm = 0.5 * (1.0 - k)
+	for i in names.size():
+		var n: String = names[i]; level[n] = move_toward(level[n], aim[n], dt * (1.6 if aim[n] > level[n] else 0.7)); layers.set_sync_stream_volume(i, linear_to_db(maxf(level[n] * tunes, 0.001)))
+	bird -= dt
+	if bird < 0.0 and h.state != Hero.BUCK: bird = randf_range(1.5, 7.0); play("bird", h.p + Vector3(randf_range(-40, 40), 8.0, randf_range(-40, 40)), 1.0, 1.0, 4.0)
+	rush.volume_db = linear_to_db(maxf(0.001, 0.5 * smoothstep(5.0, 15.0, h.hips_v.length()))); rush.pitch_scale = lerpf(0.6, 1.0, h.rate) * (0.8 + h.speed * 0.02); air.volume_db = -19.0
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(loud, 0.001)))
