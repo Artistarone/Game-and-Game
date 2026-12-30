@@ -65,7 +65,7 @@ func go(dt: float, hero: Hero, world: World):
 		Hero.RULE:
 			if hero.a < dt * 0.5: by_hand = hero.firsts.has("ruled"); alone = not by_hand; tour = 0.0; yaw0 = yaw; hero.firsts["ruled"] = true
 			tour += dt; if tour > 3.0 and (quiet < 0.3 or hero.want.move.length() > 0.3): alone = false
-			if not by_hand: afar = lerpf(lerpf(8.0, 390.0, pow(smoothstep(2.0, 15.0, tour), 1.5)), HOME_, smoothstep(20.0, 29.5, tour))
+			if not by_hand: afar = lerpf(lerpf(8.0, 390.0, pow(smoothstep(2.0, 15.0, tour), 1.5)), HOME_, smoothstep(20.0, 31.0, tour))
 			if alone: yaw = wrapf(yaw0 + wrapf(PI - yaw0, -PI, PI) * smoothstep(0.0, 4.0, tour) + TAU * smoothstep(2.0, 27.0, tour), -PI, PI); tip = lerpf(tip, lerpf(0.10, 0.045, smoothstep(18.0, 24.0, tour)), 1.0 - exp(-dt * 0.8)); if tour > 27.0: alone = false
 			want = afar; up = 1.7; wide = 58.0; s = 0.0; crane = smoothstep(60.0, 420.0, hero.game.clouds.hole)
 			if not alone and quiet > 1.2:
@@ -87,7 +87,8 @@ func go(dt: float, hero: Hero, world: World):
 	var stiff := Vector3(14.0, 7.0, 14.0); if hero.state == Hero.GRAB: stiff = Vector3(9.0, 6.0, 9.0)
 	if hero.state in [Hero.AIR, Hero.TUMBLE]: stiff.y = lerpf(7.0, 45.0, smoothstep(9.0, 26.0, absf(hero.vel.y))); stiff.x = lerpf(14.0, 30.0, drop); stiff.z = stiff.x
 	at.x = lerpf(at.x, p.x, 1.0 - exp(-dt * stiff.x)); at.z = lerpf(at.z, p.z, 1.0 - exp(-dt * stiff.z)); at.y = lerpf(at.y, p.y, 1.0 - exp(-dt * stiff.y))
-	dist = lerpf(dist, want, 1.0 - exp(-dt * 3.0)); fov = lerpf(fov, wide, 1.0 - exp(-dt * 3.0)); side = lerpf(side, s, 1.0 - exp(-dt * 2.0))
+	var was_ := dist; dist = lerpf(dist, want, 1.0 - exp(-dt * 3.0)); if hero.state == Hero.RULE: dist = clampf(dist, was_ - 170.0 * dt, was_ + 170.0 * dt)
+	speed = lerpf(speed, (dist - was_) / maxf(dt, 0.001), 1.0 - exp(-dt * 8.0)); fov = lerpf(fov, wide, 1.0 - exp(-dt * 3.0)); side = lerpf(side, s, 1.0 - exp(-dt * 2.0))
 	if quiet > (0.7 if on else 1.4) and (v > 2.0 and hero.state in [Hero.FOOT, Hero.RIDE, Hero.BUCK, Hero.GRAB, Hero.TOP] or hero.state in [Hero.CLING, Hero.CLIMB, Hero.GRASP]):                 # comes round behind him; while he climbs, to the side where he hangs
 		var aside: float = signf(hero.ca) * 0.95 if hero.state == Hero.CLING or hero.state == Hero.GRAB and hero.mount.big else (lerpf(0.62, 0.80, smoothstep(8.0, 50.0, hero.lu)) * hero.leg.get("s", 1.0) if hero.state in [Hero.CLIMB, Hero.GRASP] else 0.0); var d := wrapf(hero.yaw - yaw - aside, -PI, PI); var k := clampf((quiet - 0.7) * 1.2, 0.0, 1.0) * (1.9 if on else 1.0)
 		if absf(d) < 2.5 or hero.state in [Hero.CLING, Hero.CLIMB, Hero.GRASP]: yaw = wrapf(yaw + d * (1.0 - exp(-dt * k)), -PI, PI)
@@ -101,7 +102,7 @@ func go(dt: float, hero: Hero, world: World):
 		for f_ in [0.4, 0.7, 1.0]: need = maxf(need, g_.outside(hero.leg, at.lerp(eye, f_), hero.lu, 1.5 * f_, World.aloft) / f_)
 		out_ = maxf(need, lerpf(out_, need, 1.0 - exp(-dt * 2.0))); eye += o * out_
 	else: out_ = 0.0
-	var raised := 0.0; if hero.state == Hero.RULE and dist > 12.0: var low := eye.y; eye = clear_of(eye, dt); eye.y += 7.0 * crane * smoothstep(60.0, 18.0, dist); raised = (eye.y - low) * smoothstep(140.0, 60.0, dist)          # it goes on looking the same way
+	var raised := 0.0; if hero.state == Hero.RULE and dist > 12.0: var low := eye.y; eye = clear_of(eye, dt); eye.y += 7.0 * crane * smoothstep(60.0, 18.0, dist); raised = (eye.y - low) * smoothstep(140.0, 60.0, dist); eye.y += over_peaks(hero, f, up, eye.y, dt)          # it goes on looking the same way
 	var g := World.high(eye.x, eye.z) + 0.40; if eye.y < g: eye.y = g
 	var over_ := 0.0
 	if on:                                                                        # no big animal between: the camera goes over it
@@ -132,6 +133,24 @@ func stand_back(hero: Hero, world: World):
 	for i in range(1, 9): var q := Vector3(hero.p.x, 0, hero.p.z).lerp(Vector3(e.x, 0, e.z), i / 8.0); low = maxf(low, h + (World.high(q.x, q.z) + 0.9 - h) / (i / 8.0))      # he stays in the picture
 	e.y = low; var q_ := g.face() - e; var up := minf(maxf(lerpf(0.17, 0.375, smoothstep(0.0, 0.8, g.up.x)), atan2(q_.y, Vector2(q_.x, q_.z).length()) - 0.355), 0.50) + clampf(-atan2(near.y, Vector2(near.x, near.z).length()) + 0.10, -0.62, 0.3) - tip; var c := cam.global_transform; var b := Basis.looking_at(Vector3(f.x * cos(up), sin(up), f.z * cos(up)))
 	var o := c.origin.lerp(e, k); o.y += 5.0 * sin(PI * k); o.y = maxf(o.y, World.high(o.x, o.z) + 0.5); cam.global_transform = Transform3D(Basis(c.basis.get_rotation_quaternion().slerp(b.get_rotation_quaternion(), k)), o); cam.fov = lerpf(cam.fov, 70.0, k)
+
+var speed := 0.0                                  # how fast it goes away from him or comes back
+var level := 0.0
+var going := 0.0
+func over_peaks(hero: Hero, f: Vector3, up: float, y: float, dt: float) -> float:
+	# between near and far lies the mountain itself: the way leads over its peaks, along a line that is stretched over them
+	var k := smoothstep(6.0, 30.0, absf(speed)) * smoothstep(17.0, 24.0, dist) * smoothstep(390.0, 370.0, dist); if going == 0.0: level = y
+	going = k; if k == 0.0: return 0.0
+	var l: Array[Vector2] = []; var mid := Vector3(0, 30 + 80.0 * smoothstep(0.0, 1.0, title_), -36); var high_ := 0.0
+	for i in 24:
+		var d := 18.0 + 15.5 * i; var q := (hero.p + Vector3.UP * up).lerp(mid, smoothstep(30.0, 240.0, d)) - f * d; var h := maxf(World.high(q.x, q.z), maxf(World.high(q.x + f.x * 6.0, q.z + f.z * 6.0), World.high(q.x - f.x * 6.0, q.z - f.z * 6.0)))
+		l.append(Vector2(d, q.y if i == 0 or i == 23 else maxf(q.y, h + 20.0 * smoothstep(18.0, 70.0, d))))
+	for n in 7:                                                                   # its corners made round
+		var x := clampf(dist + speed * 0.10 + (n - 3) * 11.0, 18.1, 374.0); var t_ := -1e9
+		for a in l:
+			if a.x <= x: for b in l: if b.x > x: t_ = maxf(t_, lerpf(a.y, b.y, (x - a.x) / (b.x - a.x)))
+		high_ += t_ * [1.0, 2.0, 3.0, 4.0, 3.0, 2.0, 1.0][n] / 16.0
+	level = lerpf(level, high_, 1.0 - exp(-dt * 10.0)); return (level - y) * k
 
 var lift := 0.0
 var drop := 0.0

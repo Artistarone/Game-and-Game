@@ -69,7 +69,7 @@ func ahead() -> Vector3: return Vector3(sin(yaw), 0, cos(yaw))
 func go(dt: float, look: float):
 	# look: where the camera looks, as a turn
 	a += dt; hurt = maxf(0.0, hurt - dt); var m: Vector2 = want.move; var f := Vector3(sin(look), 0, cos(look)); var r := Vector3(-f.z, 0, f.x); var dir := f * m.y + r * m.x; var push_ := minf(dir.length(), 1.0); if push_ > 0.0: dir = dir.normalized()
-	rate = 1.0; chance = null; way_up = {}
+	rate = 1.0; chance = null; way_up = {}; lean_off(dt)
 	match state:
 		WAKE: wake(dt, push_)
 		FOOT: foot(dt, dir, push_)
@@ -115,7 +115,12 @@ func place(t: Transform3D, dt: float):
 	if dt > 0.0: hips_v = hips_v.lerp((now - hips) / dt, 1.0 - exp(-dt * 20.0)) if hips != Vector3.ZERO else Vector3.ZERO
 	hips = now
 
-func upright(lean := 0.0, side := 0.0) -> Transform3D: return Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, side) * Basis(Vector3.RIGHT, lean), p)
+var aside := Vector3.ZERO                         # on ground as steep as a wall he keeps his body off the rock
+func lean_off(dt: float):
+	var n := World.normal(p.x, p.z, 0.8); var h := Vector3(n.x, 0, n.z); var k := 0.55 * smoothstep(1.1, 2.8, h.length() / maxf(n.y, 0.05)) if state in [FOOT, AIR, TUMBLE, RISE] and p.y < World.high(p.x, p.z) + 1.2 else 0.0
+	aside = aside.lerp(h.normalized() * k if h.length() > 0.01 else Vector3.ZERO, 1.0 - exp(-dt * 9.0))
+
+func upright(lean := 0.0, side := 0.0) -> Transform3D: return Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, side) * Basis(Vector3.RIGHT, lean), p + aside)
 
 # ---- on his own feet
 func wake(dt: float, push_: float):
