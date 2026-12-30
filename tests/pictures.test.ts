@@ -5,7 +5,12 @@ import assert from 'node:assert/strict'
 import { World, type Ev, type Player, type Struct } from '../src/sim/world.ts'
 import { carryOut, obey } from '../src/sim/orders.ts'
 import { hueOf, idOf, LETTERS, moodOf, read, tidy, write, type Shown } from '../src/sim/ink.ts'
-import { ALL, asItem, EACH, PART, sweep } from '../src/sim/pictures.ts'
+import { ALL, asItem, EACH, flowers, PART, spots, stretch, sweep } from '../src/sim/pictures.ts'
+import { adores, admire, before, daubed, mainHue, opinion, scrub } from '../src/sim/tastes.ts'
+import { bid, deal, worth } from '../src/sim/trade.ts'
+import { choices } from '../src/sim/talk.ts'
+import { bedOf, customer } from '../src/sim/village.ts'
+import { SETTLERS } from '../src/sim/people.ts'
 import { mulberry } from '../src/sim/rng.ts'
 import { nameOf, type ItemId, type PieceId, type Stack } from '../src/sim/data.ts'
 
@@ -175,8 +180,7 @@ test('an easel, a frame and a wall take a drawing, and flowers for it', () => {
   assert.ok(Math.abs(Math.cos(a.dir) - 1) < 1e-6, 'does not look at the wall')
   // Two walls side by side with one drawing.
   Object.assign(a, { x: -48, z: -45.8 })
-  const [m1, m2] = [build(a, 'mural', -47, -47.8), null]
-  void m2
+  const m1 = build(a, 'mural', -47, -47.8)
   assert.equal(carryOut(w, a, 'paint', ['s', m1.id, id]), null)
   assert.ok(run(6, () => !!m1.art))
   assert.equal(m1.art!.no, 2)
@@ -223,6 +227,80 @@ test('a drawing flies on a flag, lies on a rug and is worn on a cape', () => {
   assert.equal(s.art!.id, id)
 })
 
+test('one drawing goes across as many walls as it needs, one after the other', () => {
+  const { w, a, run, build, paints } = room()
+  paints(a, 12)
+  for (let i = 0; i < 5; i++) {
+    build(a, 'floor', -51 + i * 2, -49)
+    build(a, 'wall', -51 + i * 2, -48, 'oak')
+  }
+  Object.assign(a, { x: -47, z: -49.6 })
+  const walls = Array.from({ length: 5 }, (_, i) => build(a, 'mural', -51 + i * 2, -48.3, 'stone', 2))
+  assert.ok(walls.every((s) => s.r === 2 && s.z < -48), 'not on the side one stands on')
+  const wide = bring(w, a, shape(96, 40, [RED, GOLD], (x) => (x < 40 ? 1 : 2)), '긴 간판').id
+  const x = (list: Struct[]) => list.map((s) => Math.round(s.x))
+  // As high as it is wide it needs one, and two and a half times as wide three of them, from the end one stands closer to.
+  assert.deepEqual(x(stretch(w, a, walls[2], 1)), [-47])
+  assert.deepEqual(x(stretch(w, a, walls[2], 2.4)).sort(), [-45, -47, -49])
+  assert.deepEqual(x(stretch(w, a, walls[0], 2.4)), [-47, -49, -51])
+  // No further than where something else has been painted.
+  walls[1].art = { id: wide, title: '', by: '', q: 1, no: 1 }
+  assert.deepEqual(x(stretch(w, a, walls[0], 2.4)), [-51])
+  walls[1].art = undefined
+  const all = stretch(w, a, walls[1], 2.4).map((s) => s.id)
+  a.bag = a.bag.map((s) => (s?.id === 'flowerRed' ? { ...s, n: 5 } : s))
+  assert.match(carryOut(w, a, 'across', [all, wide])!, /6송이/)
+  paints(a, 7)
+  assert.equal(carryOut(w, a, 'across', [all, wide]), null)
+  assert.ok(run(40, () => all.every((n) => w.structs.get(n)!.art?.id === wide)), 'it was not finished')
+  assert.deepEqual(all.map((n) => w.structs.get(n)!.art!.no), [1, 2, 3])
+  assert.equal(flowers(w, a), 6)
+  assert.equal(walls.filter((s) => s.art).length, 3)
+  // Whoever walks off leaves the rest of it bare.
+  for (const s of walls) s.art = undefined
+  assert.equal(carryOut(w, a, 'across', [all, wide]), null)
+  assert.ok(run(20, () => walls.some((s) => s.art)))
+  w.steer(a, 0, -1)
+  run(1)
+  w.steer(a, 0, 0)
+  run(12)
+  assert.equal(walls.filter((s) => s.art).length, 1)
+  assert.equal(a.goal, null)
+  // Not on anything that is no wall, nor far away.
+  assert.match(carryOut(w, a, 'across', [[1, 2], wide])!, /그릴 수 없습니다/)
+  assert.match(carryOut(w, a, 'across', [[], wide])!, /그릴 수 없습니다/)
+  Object.assign(a, { x: -47, z: -70 })
+  assert.match(carryOut(w, a, 'across', [all, wide])!, /그릴 수 없습니다/)
+})
+
+test('what is within reach is known, and what somebody paints on the easel of another is still theirs', () => {
+  const { w, a, run, build, paints, seen } = room()
+  const b = Object.assign(w.addPlayer('v-sol', '솔', LOOK), { x: -49, z: -49, y: w.groundY(-49, -49), dir: 0 })
+  paints(b)
+  const easel = build(a, 'easel', -48, -48)
+  const flag = build(a, 'banner', -52, -52, 'flowerBlue')
+  assert.deepEqual(spots(w, b).map((q) => q.key), ['easel'])
+  assert.deepEqual(spots(w, a).map((q) => q.key), ['easel', 'banner'])
+  b.gear.back = { id: 'cape', n: 1, make: { parts: ['hideDeer', 'fiber'], q: 1, by: '솔' } }
+  assert.deepEqual(spots(w, b).map((q) => [q.key, q.on]), [['easel', 's'], ['cape', 'w']])
+  const { id } = bring(w, b, sign(3), '솔잎')
+  assert.match(carryOut(w, b, 'paint', ['s', flag.id, id])!, /돌이가 지은/)
+  assert.equal(carryOut(w, b, 'paint', ['s', easel.id, id]), null)
+  assert.ok(run(6, () => !!easel.art))
+  // The one whose easel it is may use it again at any time, and so may the painter until the picture has been taken along.
+  assert.equal(spots(w, b)[0].art, id)
+  const had = b.skills.sneak
+  seen.length = 0
+  assert.equal(carryOut(w, b, 'takeDown', [easel.id]), null)
+  run(0.5)
+  assert.ok(b.bag.some((s) => s?.make?.art === id))
+  assert.equal(b.skills.sneak, had, 'as if it had been stolen')
+  assert.ok(!seen.some((e) => e.t === 'news' && /훔|가져갔/.test(e.text)))
+  // Nothing comes along with an order that has no place in it.
+  carryOut(w, b, 'use', [{ t: 'struct', id: easel.id, art: id, rest: 'all of them' } as never])
+  assert.deepEqual(b.goal, { t: 'struct', id: easel.id })
+})
+
 test('an island keeps its pictures, lets go of those that are nowhere, and has room for so many', () => {
   const { w, a, run, build, paints } = room()
   paints(a, 40)
@@ -258,13 +336,6 @@ test('an island keeps its pictures, lets go of those that are nowhere, and has r
 })
 
 // ----------------------------------------------------------------- what people make of them
-
-import { adores, admire, before, daubed, homeward, mainHue, opinion, scrub } from '../src/sim/tastes.ts'
-import { bid, deal, worth } from '../src/sim/trade.ts'
-import { choices } from '../src/sim/talk.ts'
-import { bedOf, customer } from '../src/sim/village.ts'
-import { makePerson } from '../src/sim/folk.ts'
-import { SETTLERS } from '../src/sim/people.ts'
 
 /** Drawings of which this person loves the first and does not care for the second. */
 const two = (w: World, p: Player, q: Player) => {
@@ -403,7 +474,7 @@ test('people walk up to a picture out in the open, say what they think and leave
 })
 
 test('whoever paints on the walls of the village had better paint well', () => {
-  const { w, a, run, paints, by, at } = village()
+  const { w, a, paints, by, at } = village()
   const q = by('s-bomi')
   const { love, cold } = two(w, a, q)
   paints(a)
@@ -437,7 +508,4 @@ test('whoever paints on the walls of the village had better paint well', () => {
   scrub(w)
   assert.ok(!w.structs.has(s.id))
   w.players.push(...others)
-  void run
-  void homeward
-  void makePerson
 })

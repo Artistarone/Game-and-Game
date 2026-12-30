@@ -66,6 +66,10 @@
 | 난파선과 해변 | `src/client/beach.ts` |
 | 가방 그림 | `src/client/things.ts`, `icons.ts` |
 | 창의 색 | `src/style.css`의 맨 위 |
+| 처음부터 화첩에 있는 그림 | `tools/starters.mjs`를 고치고 `node tools/starters.mjs`로 다시 굽기 |
+| 사람이 그린 그림의 가장자리, 천과 회벽에 얹힌 느낌 | `src/client/pictures.ts` |
+| 액자, 벽화, 이젤, 깔개, 깃발 | `src/client/frames.ts`, 망토는 `person.ts`, 돛은 `hulls.ts` |
+| 로고나 사진을 들여올 때 색을 줄이는 법 | `src/client/bring.ts` |
 
 ## 보면서 고치기
 
@@ -77,6 +81,7 @@ node tools/shot.mjs tools/look.ts out '[{"name":"beach","x":2,"z":82,"dist":15,"
 node tools/shot.mjs tools/look-cast.ts out '…'    # 사람과 짐승
 node tools/shot.mjs tools/look-house.ts out '…'   # 집
 node tools/shot.mjs tools/look-icons.ts out '[{"name":"all"}]'
+node tools/shot.mjs tools/look-art.ts out '…'    # 사람이 그린 그림이 걸린 모습
 node tools/shot.mjs tools/look.ts out '[{"name":"gate","land":"red","x":-62,"z":-4,"dist":30,"hour":10}]'   # 다른 섬. red, snow, port, mist
 ```
 

@@ -9,6 +9,8 @@ import { Hall } from '../src/net/link.ts'
 import { Hearth } from '../src/net/hearth.ts'
 import { Visit } from '../src/net/visit.ts'
 import { mulberry } from '../src/sim/rng.ts'
+import { idOf, LETTERS, tidy, write as writeInk } from '../src/sim/ink.ts'
+import { PART } from '../src/sim/pictures.ts'
 import { makeAnimal } from '../src/sim/animals.ts'
 
 const LOOK = { skin: 1, hair: 0, hairColor: 1, build: 0 }
@@ -142,6 +144,61 @@ test('work, crafting, building and what is in the bag', async () => {
   g.run(1)
   assert.deepEqual(v.me.bag, p.bag)
   assert.equal(g.w.players.length, new Set(g.w.players.map((q) => q.id)).size)
+})
+
+test('a drawing goes from one screen to the other, a piece at a time', async () => {
+  const g = new Two()
+  // As much as goes into one: rough all over.
+  const rng = mulberry(3)
+  const rough = tidy({ w: 120, h: 90, pal: Array.from({ length: 31 }, (_, i) => 0x203040 + i * 0x050301), px: Uint8Array.from({ length: 120 * 90 }, () => 1 + Math.floor(rng() * 31)) })
+  const data = writeInk(rough)
+  assert.ok(data.length > 5 * PART && data.length <= LETTERS, `${data.length} letters`)
+  const id = idOf(data)
+  const n = Math.ceil(data.length / PART)
+  for (let i = 0; i < n; i++) assert.equal(carryOut(g.w, g.me, 'lend', [id, '모래', i, n, data.slice(i * PART, (i + 1) * PART)]), null)
+  const s = g.w.raise('banner', g.me.x + 3, g.me.z, 'flowerBlue', 0)
+  s.art = { id, title: '모래', by: '주인', q: 2, no: 1 }
+  const v = await g.join('a', '하늘')
+  // The visitor knows of it, but not what it looks like.
+  assert.equal(v.w.structs.get(s.id)?.art?.title, '모래')
+  assert.equal(v.w.pictures.get(id)?.data, '')
+  assert.equal(v.w.pictures.get(id)?.name, '모래')
+  const got: string[] = []
+  const fetch = (i: number) => v.ask('sketch', [id, i], (r) => {
+    assert.ok(r, 'nothing came back')
+    got.push(r[1])
+    if (i + 1 < r[0]) fetch(i + 1)
+  })
+  fetch(0)
+  let sec = 0
+  for (; sec < 30 && got.length < n; sec += 0.5) g.run(0.5)
+  assert.equal(got.join(''), data)
+  assert.ok(sec < 12, `took ${sec} seconds`)
+  // And the other way round.
+  const p = g.real(v)
+  const own = writeInk(tidy({ w: 40, h: 40, pal: [0xd23b2f, 0xf2b43c], px: Uint8Array.from({ length: 1600 }, (_, i) => 1 + (((i % 40) >> 3) & 1)) }))
+  const mine = idOf(own)
+  const no: (string | null)[] = []
+  v.ask('lend', [mine, '줄무늬', 0, 1, own], (r) => no.push(r))
+  g.run(1.5)
+  assert.equal(no.join(), '', 'refused')
+  assert.equal(no.length, 1)
+  assert.equal(g.w.pictures.get(mine)?.by, p.id)
+  g.run(0.5)
+  assert.equal(v.w.pictures.get(mine)?.name, '줄무늬')
+  const easel = g.w.raise('easel', p.x + 1.5, p.z, 'oak', 0)
+  for (const [q, k] of [['flowerRed', 4], ['fiber', 8]] as const) g.w.give(p, { id: q, n: k }, true)
+  g.run(1)
+  v.ask('paint', ['s', easel.id, mine], (r) => no.push(r))
+  g.run(6)
+  assert.equal(no.join(''), '', 'refused')
+  assert.equal(no.length, 2)
+  assert.equal(easel.art?.id, mine)
+  assert.equal(v.w.structs.get(easel.id)?.art?.by, '하늘')
+  // Somebody who comes later sees all of it.
+  const u = await g.join('b', '바다')
+  assert.deepEqual([...u.w.pictures.keys()].sort(), [id, mine].sort())
+  assert.equal(u.w.structs.get(easel.id)?.art?.id, mine)
 })
 
 test('a fight looks the same on both sides', async () => {

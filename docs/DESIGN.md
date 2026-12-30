@@ -105,6 +105,18 @@
 - **당한 사람은 알게 됩니다.** 누가 무엇을 가져갔는지 편지에 적힙니다. 본 사람이 없으면 '누군가'로만 적힙니다. 울티마 온라인에서 집이 털리던 이야기의 재미는 남기고, 이유도 모른 채 잃는 억울함은 줄이려는 규칙입니다 [8].
 - **섬이 사람을 기억합니다.** 마을 알림판에는 그동안의 일이 적히고, 누구든 쪽지를 꽂아 다음 사람에게 말을 남깁니다. 지도에는 누구의 집인지, 사람 창에는 누가 언제까지 있었는지 보입니다.
 
+## 화가로 살기
+
+알비온 온라인은 길드에 들면 문장이 망토에 걸리고 [13], 길드워는 정해진 문양 174가지 가운데 고르고 [14], 동물의 숲은 직접 그린 그림을 옷과 벽지와 섬 깃발에 씁니다 [15] [16]. 여기서는 직접 그린 그림이 세상의 물건이 됩니다. 사람들이 좋아하거나 싫어하고, 팔리고, 도둑맞습니다.
+
+- **그림은 화첩(U)에 모읍니다.** 게임 안의 책상에서 그리거나, 로고나 사진 파일을 창에 끌어다 놓거나 붙여 넣습니다. 바탕을 지우고 색 수를 고르면 256칸, 31색의 그림이 됩니다. 화첩은 사람의 것이라 어느 섬에 가든 따라옵니다.
+- **그릴 수 있는 곳은 여덟입니다.** 이젤, 액자, 벽, 깃발, 깔개, 팻말, 돛, 망토. 물감은 꽃 한두 송이(돛은 셋)이고, 이젤과 액자에는 천이 될 풀섬유가 더 듭니다. 회벽을 나란히 바르면 긴 그림 한 장이 여섯 칸까지 이어집니다.
+- **그림도 물건입니다.** 이젤과 액자에서 떼어 들고 다니고, 팔고, 훔칩니다. 떼어 낸 그림에는 그린 사람과 솜씨와 몇 번째로 그려진 것인지가 남습니다. 자주 그릴수록 솜씨가 늘고, 누가 좋아하면 더 늡니다.
+- **섬사람 서른셋에게는 저마다 취향이 있습니다.** 밝기, 온기, 또렷함, 복잡함, 좌우의 맞음, 빛깔을 보고 제 말로 답합니다. 마음에 들면 가까워지고, 비싸게 사서 제 집 벽에 겁니다. 밖에 걸어 둔 그림은 지나던 사람이 멈춰 서서 보고, 좋으면 그 앞에 조개돈을 놓고 갑니다.
+- **우두머리의 마음에 들면 깃발이 됩니다.** 모닥불 마을, 까마귀 항구, 대상, 약탈자의 깃발에 그 그림이 오르고 모두가 그린 사람의 이름을 압니다. 약탈자에게 깃발을 주면 그쪽 사람으로 소문이 납니다.
+- **남의 벽에 그리면 낙서입니다.** 본 사람이 그 그림을 좋아하면 넘어가고, 아니면 죄가 됩니다. 아침이면 그 집 사람이 남길지 지울지 정합니다.
+- **그림은 모두에게 보입니다.** 놀러 온 사람도, 모두의 섬에 나중에 오는 사람도 봅니다. 보고 싶지 않은 남의 그림은 제 화면에서만 가릴 수 있습니다. 한 섬에 한 사람이 40가지, 모두 합쳐 100가지까지 들어갑니다.
+
 ## 그 밖의 규칙
 
 - 하루는 14분입니다. 밤에는 늑대가 대담해지고, 불빛을 꺼립니다.
@@ -121,7 +133,7 @@
 
 1. **서버.** 모두의 섬은 지금 여덟 명까지, 먼저 온 사람의 창에서 돌아갑니다. 수백 명이 한 세계에 살려면 늘 켜져 있는 서버가 필요합니다. 규칙 코드(`src/sim`)와 주고받는 코드(`src/net`)는 화면을 몰라서 그대로 옮길 수 있습니다. 아무도 돌보지 않는 집이 낡아 무너지는 규칙도 그때 넣습니다.
 2. **더 깊은 세계.** 처음 계획한 섬 다섯은 모두 들어갔습니다. 다음은 섬 아래의 굴과 사람들이 함께 맡는 큰일입니다.
-3. **캐릭터.** 직접 디자인한 인물과 짐승을 세계에 넣습니다.
+3. **캐릭터.** 그림은 이미 직접 그린 것이 들어갑니다. 다음은 직접 디자인한 인물과 짐승입니다.
 4. **Steam.** 같은 코드를 데스크톱 앱으로 포장합니다.
 
 ## 출처
@@ -138,3 +150,7 @@
 - [10] Albion Online Database의 무기별 기술과 재사용 시간: [검](https://www.albiondatabase.com/weapons/experts-broadsword), [망치](https://www.albiondatabase.com/weapons/adepts-tombhammer), [도끼](https://www.albiondatabase.com/weapons/experts-greataxe), [창](https://www.albiondatabase.com/weapons/adepts-spear), [활](https://www.albiondatabase.com/weapons/adepts-bow), [불 지팡이](https://www.albiondatabase.com/weapons/adepts-blazing-staff), [서리 지팡이](https://www.albiondatabase.com/weapons/elders-frost-staff) (팬이 만든 자료라 참고용)
 - [11] [Ultima Online 공식 위키, Ships Guide](https://uo.com/wiki/ultima-online-wiki/gameplay/ships-guide/), [UOGuide, Ship](https://www.uoguide.com/Ship) (팬이 만든 안내서라 참고용)
 - [12] [Ultima Online 공식, Buccaneer's Den](https://uo.com/?p=8220)
+- [13] [ExitLag, Albion Online의 망토와 길드 문장](https://www.exitlag.com/blog/how-to-remove-guild-logo-from-cape-albion-online/) (게임 회사가 아닌 곳의 글이라 참고용)
+- [14] [Guild Wars Wiki(Fandom), Emblem](https://guildwars.fandom.com/wiki/Emblem) (팬이 만든 안내서라 참고용)
+- [15] [Getty, How to Build an Art Museum in Animal Crossing](https://www.getty.edu/news/how-to-build-an-art-museum-in-animal-crossing)
+- [16] [Game Informer, 동물의 숲 디자인 모음](https://gameinformer.com/2020/04/29/a-growing-list-of-the-best-fan-designs-in-animal-crossing-new-horizons)
