@@ -13,6 +13,7 @@ uniform float gap_far = 0.075;     // metres: from here on it is an outline
 uniform float gap_near = 0.011;
 uniform vec2 away = vec2(0.55, 0.83);   // on the picture, the side away from the light
 uniform float grain = 0.05;
+uniform float edge_light = 0.55;       // how strongly the edges of cut pieces catch the light
 
 void vertex() { POSITION = vec4(VERTEX.xy, 1.0, 1.0); }
 
@@ -69,7 +70,7 @@ void fragment() {
 			}
 		}
 	}
-	col = mix(col, min(col * 1.55 + 0.03, vec3(1.0)), bright * 0.55);
+	col = mix(col, min(col * 1.55 + 0.03, vec3(1.0)), bright * edge_light);
 	col = mix(col, ink, crease * 0.72);
 	col = mix(col, ink, max(line, thin) * 0.96);
 	float g = n2(uv / px * 0.42) * 0.6 + n2(uv / px * 0.17) * 0.4 - 0.5;

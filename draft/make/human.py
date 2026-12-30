@@ -33,6 +33,8 @@ BUILD = {
     'pelvis': (1.0, 1.0), 'thumb': (1.13, 1.20), 'index': (1.1, 1.22), 'middle': (1.1, 1.22), 'ring': (1.1, 1.22), 'pinky': (1.1, 1.22),
 }
 SKIN, HAIR, HIDE, BONE, RED, LINEN = (hexc(x) for x in ('#d79868', '#6b4534', '#5a5560', '#e6d3a6', '#d0402f', '#dcc9a0'))
+MAN = bool(__import__('os').environ.get('MAN'))        # only head and shoulders, as the man under the helmet: fair, short brown hair, blue eyes, stubble
+if MAN: SKIN, HAIR = hexc('#f3c59c'), hexc('#7a5236')
 GOLD, LEATHER, PLATE, SOLE, SLATE = (hexc(x) for x in ('#e0ae52', '#8f5a35', '#8ea6c0', '#4b332b', '#54708f'))
 # second pass over the dressed figure: nine heads tall, broad, small head.  bone: (longer, thicker)
 NINE = {
@@ -131,8 +133,8 @@ def main():
     col = np.tile(SKIN, (len(p), 1))
     LINE = hexc('#4a2622')
     wob = S.noise(p, .020, 41) * .5 + S.noise(p, .007, 42) * .3
-    col = mix(col, hexc('#e6ae80'), step(.0016, .0022, cu + wob * .0005) * (1 - hd) * .45)          # ridges, one flat tone lighter
-    col = mix(col, hexc('#c07a54'), step(-.0024, -.0031, cu + wob * .0006) * (1 - .6 * hd) * .55)   # hollows, one flat tone darker
+    col = mix(col, hexc('#fad9b6' if MAN else '#e6ae80'), step(.0016, .0022, cu + wob * .0005) * (1 - hd) * .45)          # ridges, one flat tone lighter
+    col = mix(col, hexc('#dba27a' if MAN else '#c07a54'), step(-.0024, -.0031, cu + wob * .0006) * (1 - .6 * hd) * .55)   # hollows, one flat tone darker
     sx = np.c_[np.abs(p[:, 0]), p[:, 1], np.zeros(len(p))]
     def scratch(where, strokes, a_=.90):
         """muscles, drawn the way a pen would: few strokes, thick where the form is deepest"""
@@ -178,16 +180,17 @@ def main():
     ahead = step(.36, .46, nn[:, 2])
     def pen(pts, w0, w1, a_=.92, colour=LINE): put(ahead * step(.0007, -.0004, on_face(pts, w0, w1) + wob * .0006), colour, a_)
     jaw = step(-.058, -.064, y - ey - np.clip(x - .02, 0, 1) * .55 + wob * .006) * step(.0022, .0034, np.abs(y - mouth) - .0025 + np.clip(x - .020, 0, 1))
-    put(jaw * step(.082, .070, x), '#a9704f', .42)                                                              # shade of a beard, flat
+    put(jaw * step(.082, .070, x), '#c99b7c' if MAN else '#a9704f', .50 if MAN else .42)
+    if MAN: put(jaw * step(.082, .070, x) * (S.noise(p * [1, .55, 1], .0015, 3) > .36), '#6b4a3a', .38)                                                              # shade of a beard, flat
     lip = np.hypot(x / .0235, (y - mouth) / np.where(y > mouth, .0062, .0088)) - 1
-    put(step(.10, -.06, lip), '#b65a43', .72)
+    put(step(.10, -.06, lip), '#c98a70' if MAN else '#b65a43', .55 if MAN else .72)
     my = mouth - ey
     pen([(0, my + .0004), (.010, my - .0002), (.019, my + .0004), (.0258, my - .0006)], .0012, .0014, .96, '#3a1c1c')
     pen([(0, my - .0150), (.0105, my - .0140)], .0016, .0003, .75)
     pen([(.0040, -.0525), (.0098, -.0508)], .0021, .0013, .95); pen([(.0140, -.0490), (.0172, -.0435), (.0150, -.0380)], .0004, .0010, .85)      # nostril and wing of the nose
     pen([(.0205, -.0400), (.0275, -.0510)], .0008, .0002, .40)                                                   # fold beside the mouth
     pen([(.0085, .0100), (.0070, -.0060)], .0009, .0002, .60)                                                    # root of the nose
-    brow = on_face([(.0100, .0140), (.024, .0200), (.044, .0275), (.0630, .0195)], .0062, .0016)
+    brow = on_face([(.0128, .0115), (.026, .0172), (.045, .0255), (.0635, .0180)], .0068, .0020) if MAN else on_face([(.0100, .0140), (.024, .0200), (.044, .0275), (.0630, .0195)], .0062, .0016)
     put(ahead * step(.0009, -.0005, brow + S.noise(p * [1, 3, 1], .006, 4) * .0008), '#3a231d', .98)
     eye = np.linalg.norm(np.c_[x, y, z] - ec, axis=1) - er
     put(step(.0062, .0052, eye) * step(-.0035, -.0015, y - ey - (x - .029) * .10), '#2a1716', .97)               # the upper lid, thick as a brush
@@ -220,17 +223,17 @@ def main():
             band = np.abs(t - t0) - w / 2 + S.noise(p, .012, 11) * .006
             col = np.where(armw[:, None], mix(col, clay, step(.004, -.004, band) * .9), col)
     st = np.abs(y - (ey - .0225 - x * .12)) - .0046 + S.noise(p, .008, 12) * .0012
-    put(step(.0005, -.0005, st) * step(.060, .057, x), clay, .95)
+    if not MAN: put(step(.0005, -.0005, st) * step(.060, .057, x), clay, .95)
     # nails
     im = np.zeros((size_t, size_t, 3)); im[hit] = np.clip(col, 0, 1); im = T.bleed(im, hit)
-    Image.fromarray((im * 255 + .5).astype('u1')).save(f'{GAME}/runner_skin.png')
+    Image.fromarray((im * 255 + .5).astype('u1')).save(f'{GAME}/{"man" if MAN else "runner"}_skin.png')
 
     prims = []                  # each: name, v, f, n, c, W, uv
     # the texture has seams: corners with another place in the texture become their own points
     key = f.reshape(-1).astype(np.int64) * 100000 + fuv.reshape(-1)
     uq, inv = np.unique(key, return_inverse=True); vi, ti = uq // 100000, uq % 100000
     bf = inv.reshape(-1, 3)
-    bodyprim = dict(name='runner_skin', id=1, kind=0, v=c[vi], f=bf, n=n[vi], c=np.c_[np.ones((len(vi), 3)), np.clip(openb[vi] * .85 + .2, 0, 1)], W=WB[vi], uv=np.c_[vt[ti][:, 0], 1 - vt[ti][:, 1]])
+    bodyprim = dict(name='man_skin' if MAN else 'runner_skin', id=1, kind=0, v=c[vi], f=bf, n=n[vi], c=np.c_[np.ones((len(vi), 3)), np.clip(openb[vi] * (.45 if MAN else .85) + (.62 if MAN else .2), 0, 1)], W=WB[vi], uv=np.c_[vt[ti][:, 0], 1 - vt[ti][:, 1]])
 
     count = [2]
     def solid(name, v_, f_, colour, W_, crease=38, spots=None, dark=.30, op_far=.12, shade=.05, kind=0, ids=None):
@@ -266,7 +269,7 @@ def main():
                 a, b_ = i * cnum + j, i * cnum + (j + 1) % cnum; ff += [[a, a + cnum, b_], [b_, a + cnum, b_ + cnum]]
         a = np.degrees(np.arccos(np.clip(d[:, 2], -1, 1)))
         cc = np.tile(hexc('#e9dfd6'), (len(d), 1)); cc = mix(cc, hexc('#a98d92'), step(.15, .75, d[:, 1]) * .8)
-        cc = mix(cc, hexc('#2c1a1c'), step(43, 41, a)); cc = mix(cc, hexc('#8a5227'), step(37, 35, a)); cc = mix(cc, hexc('#c98a3e'), step(36, 30, a) * step(.05, -.5, d[:, 1]) * .9)
+        cc = mix(cc, hexc('#2c1a1c'), step(43, 41, a)); cc = mix(cc, hexc('#41698a' if MAN else '#8a5227'), step(37, 35, a)); cc = mix(cc, hexc('#86b4d2' if MAN else '#c98a3e'), step(36, 30, a) * step(.05, -.5, d[:, 1]) * .9)
         cc = mix(cc, hexc('#1a1013'), step(21, 19, a))
         gl = np.degrees(np.arccos(np.clip(d @ (np.array([-.24, .26, 1]) / np.linalg.norm([-.24, .26, 1])), -1, 1))); cc = mix(cc, np.ones(3), step(10, 8.5, gl))
         ww = np.zeros((len(d), nb)); ww[:, ix['head']] = 1
@@ -292,6 +295,21 @@ def main():
     cv, cf, cw, ci, _ = M.compact(c, f[sel], WB, inside)
     cv = cv + M.normals(cv, cf) * (step(-.004, .020, ci) * .0085 + .0008)[:, None]
     solid('hair', cv, cf, HAIR, pad(cw), 30, dark=.2, kind=2)
+    if MAN:                                                                    # short and unruly: rows of locks from the nape up to the crown, tips standing off
+        rr, locks = np.random.default_rng(5), []; cr = unit_(np.array([.16, 1., -.40])); e1 = unit_(np.array([0, 0, 1.]) - cr[2] * cr); e2 = np.cross(cr, e1)
+        at = lambda th, a: np.cos(th) * cr + np.sin(th) * (np.cos(a) * e1 + np.sin(a) * e2); low = lambda q_: np.interp(np.degrees(np.arctan2(abs(q_[0] - centre[0]), q_[2] - centre[2])), [0, 25, 48, 62, 78, 92, 112, 135, 180], [.070, .073, .062, .035, .010, .004, -.012, -.050, -.070]) + ey
+        near_ = lambda d, l: centre + (lambda e: e * min(np.linalg.norm(e), .112) / np.linalg.norm(e))(skull(d) - centre) + d / np.linalg.norm(d) * l
+        ends = lambda q_: np.interp(np.degrees(np.arctan2(abs(q_[0] - centre[0]), q_[2] - centre[2])), [0, 40, 58, 76, 92, 112, 135, 180], [.036, .034, .020, .012, .006, .000, -.030, -.046]) + ey
+        for row, (th, n_, le, wd_, LI) in enumerate(((104, 24, .030, .0105, .003), (90, 24, .040, .0115, .005), (74, 23, .052, .0125, .008), (58, 21, .066, .0135, .0115), (42, 17, .080, .0145, .015), (26, 12, .088, .0150, .018), (10, 7, .078, .0155, .020))):
+            for k_ in range(n_):
+                a = 2 * np.pi * (k_ + .5 * (row % 2) + rr.uniform(-.3, .3)) / n_; t0 = np.radians(th + rr.uniform(-6, 6)); d0 = at(t0, a); li = LI * (1 - .55 * abs(np.sin(a)) ** 2); p0 = near_(d0, li * .6); fr_ = max(0, np.cos(a)); low_ = ends(p0) + rr.uniform(-.018, .013)
+                if p0[1] < low_ + .006: continue
+                L_ = le * rr.uniform(.85, 1.3) * (1 + .30 * fr_ ** 3) / .098; tw = rr.uniform(-.30, .30) + .42 * fr_; sp = rr.uniform(.000, .021) * (1 - .35 * fr_) * (1.2 if row > 3 else .35) * (1 - .4 * abs(np.sin(a)))
+                while L_ > .12 and near_(at(t0 + L_, a + tw), li * .8)[1] < low_: L_ *= .88
+                pts = S.curve([p0, near_(at(t0 + L_ * .35, a + tw * .2), li * 1.15), near_(at(t0 + L_ * .70, a + tw * .55), li * 1.12 + sp * .2), near_(at(t0 + L_, a + tw), li * .92 + sp)], 9); u = pts - centre; u /= np.linalg.norm(u, axis=1, keepdims=True); x_ = np.linspace(0, 1, 9)
+                q = S.sweep(pts, np.interp(x_, [0, .3, .65, .88, 1], [.55, 1.0, .82, .36, .01]) * wd_ * rr.uniform(.8, 1.25), np.interp(x_, [0, .4, 1], [.6, 1, .1]) * .0060, u); locks.append(dict(v=q[0], f=q[1], t=q[2] * rr.uniform(.8, 1.15), i=np.full(len(q[0]), 41 + (row > 4))))
+        L = S.join(locks); solid('hair', L['v'], L['f'], None, pad(np.repeat(hw, len(L['v']), 0)), 40, spots=mix(mix(np.tile(HAIR, (len(L['v']), 1)), hexc('#ae825a'), np.exp(-((L['t'] - .50) / .15) ** 2) * .70), hexc('#4e321f'), np.maximum(step(.25, .0, L['t']) * .60, step(.84, 1.06, L['t']) * .30)), dark=.24, kind=2, ids=L['i'])
+        prims.insert(0, bodyprim); P_ = [{**q_, 'W': q_['W'][:, :nb]} for q_ in prims]; pickle.dump(dict(prims=P_, names=names, par=list(par), head=head, tail=tail), open(f'{OUT}/man.pkl', 'wb')); print('man', centre, ey, len(locks)); return
     locks = []
     rr = np.random.default_rng(12)
     kn = (knot - centre) / np.linalg.norm(knot - centre); k1 = np.array([0, 0, 1.]) - kn[2] * kn; k1 /= np.linalg.norm(k1); k2 = np.cross(kn, k1)

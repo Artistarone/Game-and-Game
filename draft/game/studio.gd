@@ -55,6 +55,7 @@ func _ready():
 		var ink = s.get("ink", [2.2, 1.0])
 		pen.set_shader_parameter("outer", float(ink[0]) * over)
 		pen.set_shader_parameter("inner", float(ink[1]) * over)
+		pen.set_shader_parameter("edge_light", float(s.get("edge", 0.55)))
 		var l = cam.global_transform.basis.inverse() * (-sun.global_transform.basis.z)
 		pen.set_shader_parameter("away", Vector2(l.x, -l.y).normalized())
 		fl.visible = s.get("floor", true)

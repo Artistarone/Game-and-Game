@@ -18,8 +18,8 @@ def trim(p, n, w, th, closed=True, sect=BEVEL):
         if not closed and i == 0: a = p[0] * 2 - p[1]
         if not closed and i == m - 1: b = p[-1] * 2 - p[-2]
         t0, t1 = unit(p[i] - a), unit(b - p[i]); t = unit(t0 + t1); s = unit(np.cross(t, n[i])); u = np.cross(s, t)
-        s0 = unit(np.cross(t0, n[i])); wide = min(1 / max(abs(s0 @ s), .45), 1.9)
-        v.append(p[i] + s * (sect[:, :1] * w * wide) + u * (sect[:, 1:] * th))
+        s0 = unit(np.cross(t0, n[i])); wide = min(1 / max(abs(s0 @ s), .45), 1.9) * (w[i] if np.ndim(w) else w)
+        v.append(p[i] + s * (sect[:, :1] * wide) + u * (sect[:, 1:] * th))
     v = np.array(v).reshape(-1, 3); f = []
     for i in range(m if closed else m - 1):
         j = (i + 1) % m

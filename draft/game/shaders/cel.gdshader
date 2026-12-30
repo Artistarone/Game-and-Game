@@ -55,6 +55,8 @@ void light() {
 		tone = mix(tone, warm * 1.36, smoothstep(0.70, 0.95, q));
 		vec3 cast = mix(h_deep, h_shade * 1.1, smoothstep(0.1, 0.9, q));
 		tone = mix(cast, tone, sh);
+		float hollow = smoothstep(0.62, 0.22, open + wash * 0.12);         // deep between the pieces: darker, in two soft steps
+		tone *= mix(vec3(1.0), vec3(0.34, 0.30, 0.38), hollow * 0.85);
 		vec3 h = normalize(VIEW + LIGHT);
 		tone += vec3(0.62, 0.68, 0.74) * smoothstep(0.90, 0.985, dot(NORMAL, h)) * sh * 0.55;
 	} else {
