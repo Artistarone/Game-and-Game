@@ -8,10 +8,11 @@ import { JOBS, LINES } from '../sim/people.ts'
 import { choices, type Choice, type Topic } from '../sim/talk.ts'
 import { ask, bid, likes, wants, weigh, worth, type Lot } from '../sim/trade.ts'
 import type { Player } from '../sim/world.ts'
+import { album, share, type Sketch } from './album.ts'
 import { and, rank, WANTED } from './others.ts'
 import { crossMark, h, statLine, type Host } from './ui.ts'
 
-type Page = 'talk' | 'trade' | 'pocket' | 'mate' | 'swap'
+type Page = 'talk' | 'show' | 'trade' | 'pocket' | 'mate' | 'swap'
 type Side = 'give' | 'take'
 /** Metres at which words are lost, and at which somebody else who plays is out of reach. */
 const HEAR = 3.9
@@ -177,6 +178,7 @@ export class Meet {
     const { w, me } = this.host
     const q = this.who!
     const bag = (p: Player) => p.bag.map((s) => (s ? s.id + s.n : '')).join()
+    if (this.page === 'show') return String(album.rev) + this.busy
     if (this.page === 'mate') return rank(q) + (q.deeds.bounty >= WANTED) + q.gear.head?.id + q.gear.body?.id
     if (this.page === 'swap') return bag(me) + JSON.stringify([me.swap?.theirs, me.swap?.ok, me.swap?.agreed])
     if (this.page === 'talk') return this.options().map((c) => c.label + (c.off ? '-' : '') + (c.note ?? '')).join() + moodOf(this.mood(q))
@@ -190,7 +192,7 @@ export class Meet {
   private draw() {
     this.sig = this.sign()
     const old = this.el?.querySelector('.body')?.scrollTop ?? 0
-    const el = { talk: () => this.drawTalk(), trade: () => this.drawTrade(), pocket: () => this.drawPocket(), mate: () => this.drawMate(), swap: () => this.drawSwap() }[this.page!]()
+    const el = { talk: () => this.drawTalk(), show: () => this.drawShow(), trade: () => this.drawTrade(), pocket: () => this.drawPocket(), mate: () => this.drawMate(), swap: () => this.drawSwap() }[this.page!]()
     if (this.el) this.el.replaceWith(el)
     else this.root.append(el)
     this.el = el
@@ -226,8 +228,37 @@ export class Meet {
       this.head(q), h('p', { class: 'says' }),
       h('div', { class: 'acts' }, this.options().map((c, i) => h('button', { class: c.bad ? 'bad' : '', disabled: !!c.off, onclick: () => this.pick(i) }, i < 9 ? h('kbd', null, i + 1) : null, c.label, c.note ? h('small', null, c.note) : null))))
   }
+  /** One's sketchbook, held out to them. */
+  private drawShow() {
+    const q = this.who!
+    return h('section', { id: 'talk', class: q.band, role: 'dialog', 'aria-label': `${q.name}에게 보여 주기` },
+      h('div', { class: 'face' }, h('img', { src: this.host.icons.face(q), alt: '', draggable: false })),
+      this.head(q), h('p', { class: 'says' }),
+      h('div', { class: 'acts pages' }, h('button', { class: 'back', onclick: () => {
+        this.host.sound.tick()
+        this.open('talk')
+      } }, '그만 보여 주기'), album.list.map((s) => h('button', { disabled: this.busy, title: s.name, 'aria-label': s.name, onclick: () => this.show(s) }, album.thumb(s)))))
+  }
+  private show(s: Sketch) {
+    const { act, sound } = this.host
+    const q = this.who!
+    if (this.busy) return
+    this.busy = true
+    sound.read()
+    const done = (line: string | null) => {
+      if (this.who !== q || this.page !== 'show') return
+      this.busy = false
+      this.say(line ?? '…')
+      this.draw()
+    }
+    share(this.host, s, (why) => (why ? done(why) : act('show', [q.id, s.id], done)))
+  }
   /** Chooses by number. Returns false when there is nothing to choose. */
   pick(i: number): boolean {
+    if (this.page === 'show') {
+      if (album.list[i]) this.show(album.list[i])
+      return true
+    }
     if (this.page === 'mate') {
       const a = this.asks()[i]
       a?.[2]()
@@ -257,6 +288,10 @@ export class Meet {
       this.busy = false
       if (id === 'pay') this.arrest = false
       if (a?.open === 'trade') return this.trade()
+      if (a?.open === 'show') {
+        this.say(pick(this.who.band === 'raider' ? ['그림? 어디 한번 보자.', '꺼내 봐. 웃기면 가만 안 둔다.'] : ['그림이요? 어디 봐요.', '오, 뭘 그렸는데?', '이리 가까이 들어 봐.']))
+        return this.open('show')
+      }
       if (a?.open === 'pocket') {
         act('turnAway', [])
         return this.pocket(q)

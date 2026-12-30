@@ -7,6 +7,7 @@ import type { Ref } from '../sim/fight.ts'
 import type { World } from '../sim/world.ts'
 import type { Light } from './houses.ts'
 import { NOISE } from './ground.ts'
+import { gallery } from './pictures.ts'
 import { clothGeo, mastGeo, oarGeo, pennantGeo, raftGeo, rudderGeo, sailTexture, shipGeo, standGeo, waterline, wheelGeo, yardGeo } from './hulls.ts'
 import { lambert, stylize, U } from './style.ts'
 import { WHALE } from '../sim/whale.ts'
@@ -343,10 +344,11 @@ export class BoatView {
         // Back through the water, forward above it.
         o.oar.rotation.set(0, sin(o.beat) * 0.52 * work, max(0, cos(o.beat)) * 0.34 * work + (1 - work) * 0.1, 'YXZ')
       }
-      const look = `${b.dye ?? ''}`
+      const paper = gallery.open(b.art) ? gallery.paper(b.art) : null
+      const look = `${b.dye ?? ''}${paper ? b.art : ''}`
       if (look !== o.look || !o.mats[2].map) {
         o.look = look
-        o.mats[2].map = ship ? sailTexture(b.dye ?? LINEN, b.dye === 0xb8322a ? 'claw' : 'crest') : sailTexture(b.dye ?? LEAF, 'mat')
+        o.mats[2].map = ship ? sailTexture(b.dye ?? LINEN, b.dye === 0xb8322a ? 'claw' : 'crest', paper ? { id: b.art!, paper } : undefined) : sailTexture(b.dye ?? LEAF, 'mat')
         o.mats[2].needsUpdate = true
       }
       const glow = this.hover === id ? 0.16 : 0

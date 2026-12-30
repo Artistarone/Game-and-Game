@@ -82,6 +82,16 @@ export function speak(w: World, p: Player, mood: Mood, chance = 1) {
   w.emit({ t: 'speak', who: p.id, text: list[Math.floor(w.rng() * list.length)] })
 }
 
+/** Says something nobody else would say. */
+export function utter(w: World, p: Player, text: string, chance = 1): boolean {
+  const m = p.mind
+  if (!m || (m.hush > 0 && chance < 2) || w.rng() > chance) return false
+  m.hush = 6
+  for (const q of w.players) if (q.mind && q !== p && Math.hypot(q.x - p.x, q.z - p.z) < 16) q.mind.hush = Math.max(q.mind.hush, 2.4)
+  w.emit({ t: 'speak', who: p.id, text })
+  return true
+}
+
 // ---------------------------------------------------------------------- eyes
 
 const lit = (w: World, p: Player) => {
@@ -116,15 +126,15 @@ export function watchers(w: World, p: Player, loud = false, r = 13): Player[] {
 
 // ------------------------------------------------------------------ wrongs
 
-export type Crime = 'theft' | 'assault' | 'murder' | 'felling'
-const PRICE: Record<Crime, number> = { theft: 8, assault: 22, murder: 160, felling: 12 }
-const GRUDGE: Record<Crime, number> = { theft: 9, assault: 12, murder: 40, felling: 7 }
+export type Crime = 'theft' | 'assault' | 'murder' | 'felling' | 'daub'
+const PRICE: Record<Crime, number> = { theft: 8, assault: 22, murder: 160, felling: 12, daub: 6 }
+const GRUDGE: Record<Crime, number> = { theft: 9, assault: 12, murder: 40, felling: 7, daub: 3 }
 /** Something has been done to the village. It only counts if somebody saw it. */
 export function crime(w: World, p: Player, kind: Crime, victim: Player | null, value = 0, felt = false): boolean {
   const rough = kind === 'assault' || kind === 'murder'
   const seen = watchers(w, p, rough).filter((q) => q.band === 'settler' && q !== victim)
   if (victim?.mind && (felt || kind === 'assault')) seen.unshift(victim)
-  stir(p, { karma: -{ theft: 3, assault: 5, murder: 22, felling: 2 }[kind], raid: { theft: 3, assault: 4, murder: 16, felling: 1 }[kind], fame: kind === 'murder' ? 3 : 0 })
+  stir(p, { karma: -{ theft: 3, assault: 5, murder: 22, felling: 2, daub: 1 }[kind], raid: { theft: 3, assault: 4, murder: 16, felling: 1, daub: 1 }[kind], fame: kind === 'murder' ? 3 : 0 })
   if (!seen.length) return false
   const n = Math.round(PRICE[kind] + value)
   p.deeds.bounty += n
@@ -134,7 +144,8 @@ export function crime(w: World, p: Player, kind: Crime, victim: Player | null, v
   }
   const first = seen.find((q) => q !== victim) ?? seen[0]
   first.mind!.hush = 0
-  speak(w, first, kind === 'theft' ? 'thief' : 'help')
+  if (kind === 'daub') utter(w, first, '누구 마음대로 남의 벽에!', 2)
+  else speak(w, first, kind === 'theft' ? 'thief' : 'help')
   w.emit({ t: 'crime', by: p.id, kind, n, all: Math.round(p.deeds.bounty), who: first.id })
   call(w, p, first.x, first.z, rough || p.deeds.bounty >= 100)
   if (kind === 'murder' && victim) w.tell(`${victim.name}${josa(victim.name, '이', '가')} ${p.name}의 손에 쓰러졌다. ${first.name}${josa(first.name, '이', '가')} 보았다.`)

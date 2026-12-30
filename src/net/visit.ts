@@ -6,13 +6,14 @@ import { tickFight } from '../sim/fight.ts'
 import { clamp, lerp, turn } from '../sim/rng.ts'
 import { HULLS, place } from '../sim/sea.ts'
 import { SKILL_IDS } from '../sim/data.ts'
+import { shelve } from '../sim/pictures.ts'
 import { pinUp } from '../sim/talk.ts'
 import { World, type Bag, type Boat, type Ev, type Look, type Player } from '../sim/world.ts'
 import type { Card, Link } from './link.ts'
 import { Reader } from './lines.ts'
 import { round, size, unfold } from './pack.ts'
 import {
-  act, asked, auras, beast, flatLook, GEAR, isNodeKind, LOST, newShot, newStruct, newZone, num, ref, ride, stack, STEP, swap, tellAnimal, tellBoat, tellPerson, unmotion, word, wrong,
+  act, asked, auras, beast, flatLook, GEAR, isNodeKind, LOST, newPicture, newShot, newStruct, newZone, num, ref, ride, stack, STEP, swap, tellAnimal, tellBoat, tellPerson, unmotion, word, wrong,
   type Fields, type GuestCard, type HostCard, type Line, type Nod,
 } from './wire.ts'
 
@@ -390,16 +391,23 @@ export class Visit {
         const had = w.structs.get(num(id))
         const s = v ? newStruct(num(id), v, had, w.now) : null
         const flat = [had, s].some((q) => q && (q.piece === 'floor' || q.piece === 'dock' || q.piece === 'plot'))
-        if (had && s && had.piece === s.piece && had.x === s.x && had.z === s.z && had.r === s.r && had.mat === s.mat) Object.assign(had, { crop: undefined, text: undefined, own: undefined }, s)
+        if (had && s && had.piece === s.piece && had.x === s.x && had.z === s.z && had.r === s.r && had.mat === s.mat) Object.assign(had, { crop: undefined, text: undefined, own: undefined, lock: undefined, art: undefined }, s)
         else {
           const n = w.events.length
-          if (had) w.remove(had, null)
+          // What hung on it is told of by itself.
+          if (had) w.remove(had, null, true)
           // It is told of by itself if it is close enough to be noticed.
           w.events.length = n
           if (s) w.addStruct(s)
           this.stale.floors ||= flat
         }
         this.stale.structs = true
+        return
+      }
+      case 'P': {
+        const q = newPicture(id, v)
+        if (q) shelve(w, { ...q, data: w.pictures.get(q.id)?.data ?? '' })
+        else w.pictures.delete(id as string)
         return
       }
       case 'i':

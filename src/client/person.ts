@@ -13,6 +13,7 @@ import { CREST } from './gear.ts'
 import { Geo, mix, ramp, C, type V3 } from './geo.ts'
 import { MOVES, READY, STROKES, read, type Move, type Spec } from './moves.ts'
 import { lambert, stylize } from './style.ts'
+import { gallery } from './pictures.ts'
 import { arrowGeo, BOW, heldGeo, inLeft, otherHand, PROP_HOLD, ROD_TIP, secondHold, STAFF_TIP, toolGeo, type Prop } from './tools.ts'
 
 export interface Doing {
@@ -182,9 +183,20 @@ export class PersonView {
     }
   }
 
+  /** Cuts the cape, with whatever has been embroidered on it. */
+  private sew(gear: Record<GearSlot, Stack | null>) {
+    const cape = wearOf(gear.back)
+    this.cape.mesh.visible = !!cape
+    const art = gear.back?.make?.art
+    this.sewn = art ? gallery.rev : -1
+    if (cape) this.cape.paint(cape.main, cape.dyed ? mix(cape.trim, C(0xf6e8cc), 0.7) : mix(cape.main, C(0xf6e8cc), 0.62), cape.fur, this.look.build, gear.pack ? 'pack' : gear.body?.id === 'plate' ? 'plate' : 'none', gallery.open(art) ? gallery.paper(art) : null)
+  }
+  /** What there was to be seen of the drawings when the cape was cut, -1 if there is none on it. */
+  private sewn = -1
+
   /** Rebuilds the body when what is worn changes. */
   dress(gear: Record<GearSlot, Stack | null>) {
-    const k = (s: Stack | null) => (s ? s.id + (s.make ? `${s.make.parts[0]}${s.make.parts[1] ?? ''}${s.make.dye ?? ''}` : '') : '-')
+    const k = (s: Stack | null) => (s ? s.id + (s.make ? `${s.make.parts[0]}${s.make.parts[1] ?? ''}${s.make.dye ?? ''}${s.make.art ?? ''}` : '') : '-')
     const key = [gear.body, gear.head, gear.back, gear.pack, gear.hand].map(k).join('|')
     if (key === this.key) return
     const old = this.key.split('|')
@@ -208,9 +220,7 @@ export class PersonView {
         this.bones.forEach((b, i) => b.quaternion.copy(saved[i]))
       }
       this.bulk = gear.body?.id === 'plate' ? 0.2 : gear.body?.id === 'fur' ? 0.14 : 0
-      const cape = wearOf(gear.back)
-      this.cape.mesh.visible = !!cape
-      if (cape) this.cape.paint(cape.main, cape.dyed ? mix(cape.trim, C(0xf6e8cc), 0.7) : mix(cape.main, C(0xf6e8cc), 0.62), cape.fur, this.look.build, gear.pack ? 'pack' : gear.body?.id === 'plate' ? 'plate' : 'none')
+      this.sew(gear)
     }
     if (old[4] !== now[4]) {
       this.string?.dispose()
@@ -242,6 +252,7 @@ export class PersonView {
 
   update(dt: number, d: Doing) {
     this.dress(d.gear)
+    if (this.sewn >= 0 && this.sewn !== gallery.rev) this.sew(d.gear)
     // Caught in ice, nothing moves at all.
     if (d.auras?.some((a) => a.k === 'ice') && d.dead <= 0) {
       this.group.position.set(d.x, d.y + this.high, d.z)
@@ -526,7 +537,7 @@ export class PersonView {
       if (m) this.act(p, m, act.t)
     } else if (act.k === 'sit') {
       if (!d.chair) this.rest(p)
-    } else if (act.k === 'toil') this.set(p, toiling(act.what, act.t, act.len), act.what === 'forge' || act.what === 'hoe' ? 26 : 15)
+    } else if (act.k === 'toil') this.set(p, toiling(act.what, act.t, act.len, act.low), act.what === 'forge' || act.what === 'hoe' ? 26 : 15)
     else if (act.k === 'fish') this.set(p, angling(act.t, act.bite, t), act.t < 0 ? 20 : 12)
     else if (act.k === 'mime') {
       if (act.what === 'lie') this.sprawl(p)
@@ -960,8 +971,8 @@ const Z = new THREE.Vector3(0, 0, 1)
 const COLS = 11
 const DOWN = [0, 0.1, 0.22, 0.34, 0.46, 0.58, 0.7, 0.81, 0.91, 1]
 const ROWS = DOWN.length
-/** Cloth of a cape: folds, a pale edge of even width, the mark of the island, and a hem that has seen weather. */
-function capeCloth(c: CanvasRenderingContext2D, main: THREE.Color, edge: THREE.Color, fur: boolean) {
+/** Cloth of a cape: folds, a pale edge of even width, the mark of the island or a drawing, and a hem that has seen weather. */
+function capeCloth(c: CanvasRenderingContext2D, main: THREE.Color, edge: THREE.Color, fur: boolean, art: HTMLCanvasElement | null) {
   const [W, H] = [384, 512]
   const css = (k: THREE.Color, a = 1) => `rgba(${k.clone().convertLinearToSRGB().toArray().map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255)).join()},${a})`
   c.clearRect(0, 0, W, H)
@@ -1005,7 +1016,14 @@ function capeCloth(c: CanvasRenderingContext2D, main: THREE.Color, edge: THREE.C
     c.closePath()
     c.fill()
   }
-  if (!fur) {
+  if (art) {
+    // A cape is wider than its cloth here and not as long, so the drawing is drawn narrower to come out right.
+    const [mx, my] = [0.0015, 0.0023]
+    const k = Math.min(0.43 / art.width, 0.52 / art.height)
+    const [w, h] = [(art.width * k) / mx, (art.height * k) / my]
+    c.imageSmoothingQuality = 'high'
+    c.drawImage(art, (W - w) / 2, H * 0.47 - h / 2, w, h)
+  } else if (!fur) {
     c.fillStyle = css(edge)
     for (const p of CREST) {
       c.beginPath()
@@ -1055,13 +1073,13 @@ class Cape {
     this.mesh.receiveShadow = true
     this.mesh.frustumCulled = false
   }
-  paint(main: THREE.Color, edge: THREE.Color, fur: boolean, build: number, back: 'none' | 'plate' | 'pack') {
+  paint(main: THREE.Color, edge: THREE.Color, fur: boolean, build: number, back: 'none' | 'plate' | 'pack', art: HTMLCanvasElement | null) {
     const J = joints(build)
     this.width = lerp(0.2, 0.25, build) + (back === 'plate' ? 0.05 : 0)
     this.out = lerp(0.142, 0.18, build) + (back === 'pack' ? 0.24 : back === 'plate' ? 0.055 : 0)
     this.top = J.neck[1] - (back === 'plate' ? 0.02 : 0)
     this.long = this.top - lerp(0.33, 0.3, build)
-    capeCloth(this.cloth.getContext('2d')!, main, edge, fur)
+    capeCloth(this.cloth.getContext('2d')!, main, edge, fur, art)
     this.map.needsUpdate = true
   }
   dispose() {

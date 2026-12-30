@@ -1204,6 +1204,7 @@ export class Sound {
       this.tone(to, { f: 130, f2: 70, d: 0.1, v: 0.35 })
     } else if (what === 'stir') this.hiss(to, { f: 480 * j, f2: 900, q: 2.2, d: 0.3, v: 0.22, a: 0.1 })
     else if (what === 'stoke') this.hiss(to, { f: 300, f2: 900, q: 0.6, d: 0.5, v: 0.4, a: 0.2 })
+    else if (what === 'paint') this.hiss(to, { f: 2100 * j, f2: 1150, q: 0.9, d: 0.26, v: 0.17, a: 0.07 })
     else if (what === 'knead') this.tone(to, { f: 120 * j, f2: 74, d: 0.12, v: 0.4 })
     else if (what === 'sow') for (let i = 0; i < 5; i++) this.hiss(to, { f: 3400, q: 3, d: 0.02, v: 0.14, at: i * 0.03 + Math.random() * 0.02 })
     else this.hiss(to, { f: 2400 * j, f2: 1300, q: 0.7, d: 0.12, v: 0.2, a: 0.02 })

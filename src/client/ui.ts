@@ -11,10 +11,13 @@ import type { Act, Place } from '../sim/orders.ts'
 import { JOBS, personOf } from '../sim/people.ts'
 import { board, errand, type Mime } from '../sim/talk.ts'
 import { mine, nameFor, shut, whose } from '../sim/locks.ts'
+import { asArt, type Art } from '../sim/pictures.ts'
 import { tagged, worth } from '../sim/trade.ts'
 import { hullName, type Boat } from '../sim/sea.ts'
 import { PLACES, seaAt } from '../sim/places.ts'
 import { BREATH, type Bag, type Player, type Struct, type World } from '../sim/world.ts'
+import { album } from './album.ts'
+import { Atelier } from './atelier.ts'
 import { Bars } from './bars.ts'
 import { Deck, draw } from './deck.ts'
 import { Portrait, type Icons } from './icons.ts'
@@ -23,6 +26,7 @@ import { MapPainter, type View } from './map.ts'
 import { Meet } from './meet.ts'
 import { Asking, circleSign, company, drawCircle, type Circle } from './others.ts'
 import { turns } from './pick.ts'
+import { gallery } from './pictures.ts'
 import type { Quality } from './stage.ts'
 import type { Sound } from './sound.ts'
 
@@ -41,7 +45,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, props?: Props |
   for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) e.append(c instanceof Node ? c : String(c))
   return e
 }
-const svg = (d: string) => {
+export const svg = (d: string) => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   s.setAttribute('viewBox', '0 0 24 24')
   s.setAttribute('aria-hidden', 'true')
@@ -58,6 +62,7 @@ const SVG = {
   map: 'M3 6l6-2.500 6 2.500 6-2.500v14.500L15 20.500 9 18l-6 2.500zM9 3.500V18M15 6v14.500',
   gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5zM9 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
   say: 'M4 5h16v11h-9l-4.500 4V16H4zM8 9h8M8 12h5',
+  art: 'M12 3.800a8.300 8.300 0 1 0 0 16.600c1.500 0 2-1 1.600-2.200-.5-1.400.2-2.700 1.700-2.700h2.200c1.800 0 2.900-1.300 2.900-3.100C20.400 7.500 16.700 3.800 12 3.800zM7.300 12.300h.02M9.300 8.300h.02M14 7.500h.02M17 10.900h.02',
   folk: 'M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7zM2.500 19.500c.4-3.600 3-5.500 6.500-5.500s6.100 1.900 6.500 5.500M15.500 11.300a3.200 3.200 0 1 0-.6-6.200M17.500 14.300c2.400.4 3.800 2.200 4 5.200',
   x: 'M5 5l14 14M19 5L5 19',
 }
@@ -72,7 +77,7 @@ export const KEYS: Record<Hands, Record<Slot, string>> = {
 const caps = (m: Hands) => Object.fromEntries(SLOTS.map((s) => [s, KEYS[m][s].slice(3)])) as Record<Slot, string>
 
 const GROUPS = ['집', '살림', '마당', '바다'] as const
-export type Win = 'bag' | 'craft' | 'me' | 'set' | 'plot' | 'sign' | 'folk' | 'board'
+export type Win = 'bag' | 'craft' | 'me' | 'set' | 'plot' | 'sign' | 'folk' | 'board' | 'art'
 export interface Settings {
   volume: number
   music: number
@@ -82,6 +87,9 @@ export interface Settings {
   hands: Hands
   /** Whether others may come to one's island. */
   guests: boolean
+  /** Whether one sees what others have drawn, and which of it one does not want to see. */
+  pictures: boolean
+  veiled: string[]
 }
 export interface Host {
   w: World
@@ -159,6 +167,7 @@ export class UI {
   private eyes: Player[] = []
   private eyesDue = 0
   readonly meet: Meet
+  readonly atelier: Atelier
   private picked: { from: 'bag' | 'box' | GearSlot; i: number } | null = null
   private recipe: Recipe = RECIPES[0]
   private readonly picks = new Map<string, ItemId>()
@@ -197,7 +206,35 @@ export class UI {
     this.over = document.getElementById('over')!
     this.map = new MapPainter(host.w, host.me)
     this.meet = new Meet(host, this.hud, () => this.arrange())
+    this.atelier = new Atelier(host, this.hud, { redraw: () => (this.sig = ''), hide: () => this.win === 'art' && this.hide(), hint: (t, sec) => this.hint(t, sec) })
     this.frame()
+    this.receive()
+  }
+  /** Pictures out of a file or the clipboard, wherever they are let go. */
+  private receive() {
+    const app = document.getElementById('app')!
+    const files = (d: DataTransfer | null) => !!d && [...d.types].includes('Files')
+    const take = (d: DataTransfer | null) => {
+      const f = [...(d?.files ?? [])].find((q) => q.type.startsWith('image/') || /\.svg$/i.test(q.name))
+      if (!f || this.host.me.dead > 0 || app.classList.contains('quiet')) return false
+      if (this.win !== 'art') this.openArt(null)
+      void this.atelier.take(f)
+      return true
+    }
+    let left = 0
+    addEventListener('dragover', (e) => {
+      if (!files(e.dataTransfer)) return
+      app.classList.add('drop')
+      clearTimeout(left)
+      left = window.setTimeout(() => app.classList.remove('drop'), 250)
+    })
+    addEventListener('drop', (e) => {
+      app.classList.remove('drop')
+      if (files(e.dataTransfer) && !take(e.dataTransfer)) this.hint('그림 파일이 아닙니다')
+    })
+    addEventListener('paste', (e) => {
+      if (!(e.target instanceof HTMLInputElement) && take(e.clipboardData)) e.preventDefault()
+    })
   }
 
   // ------------------------------------------------------------------ the frame
@@ -223,6 +260,7 @@ export class UI {
       btn('bag', '가방', 'I', SVG.bag, () => this.toggle('bag')),
       btn('craft', '만들기', 'C', SVG.craft, () => this.toggle('craft')),
       btn('build', '짓기', 'B', SVG.build, () => this.setBuild(!this.build.on)),
+      btn('art', '그림', 'U', SVG.art, () => this.toggle('art')),
       btn('me', '기록', 'K', SVG.me, () => this.toggle('me')),
       btn('say', '말', 'V', SVG.say, () => this.talk()),
       btn('map', '지도', 'M', SVG.map, () => this.toggleMap()),
@@ -276,7 +314,9 @@ export class UI {
       const t = cold ? (hard > 82 ? '얼어붙는 중' : '추위') : hard > 82 ? '타들어 가는 중' : '더위'
       if (e.warm.lastElementChild!.textContent !== t) e.warm.lastElementChild!.textContent = t
     }
-    const sig = this.signature()
+    album.tick()
+    this.atelier.tick()
+    const sig = this.signature(dt)
     if (sig !== this.sig) {
       this.sig = sig
       this.drawBelt()
@@ -309,7 +349,7 @@ export class UI {
     this.deck.update(dt, !this.build.on && (!this.meet.page || this.meet.page === 'pocket'))
     const at = this.box?.s ?? this.spot
     if (this.box?.boat && me.aboard !== this.box.id) this.close()
-    else if (at) {
+    else if (at && !this.atelier.desk) {
       const s = this.host.w.structs.get(at.id)
       if (!s || Math.hypot(s.x - me.x, s.z - me.z) > 3.4 || (this.box && shut(w, me, s))) this.close()
       else if ((at.own || this.box?.own) && (this.eyesDue -= dt) < 0) {
@@ -349,14 +389,15 @@ export class UI {
     }
     if (this.win === 'folk') this.others = circleSign(this.host)
   }
-  private signature() {
+  private signature(dt: number) {
     const { me, w } = this.host
     let s = titleOf(me.skills) + me.name + me.notes.length
-    for (const q of me.bag) s += q ? `${q.id}${q.n}${q.make ? q.make.q + q.make.parts.join('') + (q.make.dye ?? '') : ''},` : ','
+    for (const q of me.bag) s += q ? `${q.id}${q.n}${q.make ? q.make.q + q.make.parts.join('') + (q.make.dye ?? '') + (q.make.art ? q.make.art + gallery.rev : '') : ''},` : ','
     for (const q of Object.values(me.gear)) s += q ? q.id + (q.make?.parts.join('') ?? '') + (q.make?.dye ?? '') + (q.make?.q ?? '') : '-'
     if (this.win === 'craft') s += [...w.stations(me)].join()
     if (this.win === 'me') for (const k of SKILL_IDS) s += me.skills[k]
-    if (this.box) for (const q of this.box.bag) s += q ? q.id + q.n : '-'
+    if (this.box) for (const q of this.box.bag) s += q ? q.id + q.n + (q.make?.art ? q.make.art + gallery.rev : '') : '-'
+    if (this.win === 'art') s += this.atelier.sign(dt)
     if (this.box?.own) s += this.eyes.map((q) => q.id).join() + this.honest
     if (this.box?.s) s += this.box.s.lock?.by ?? '-'
     if (this.win === 'me' && this.tab === 'name') s += JSON.stringify(me.deeds) + w.tales.length + (w.tales.at(-1)?.text ?? '')
@@ -421,6 +462,7 @@ export class UI {
     this.hintTimer = sec
   }
   hurt(k: number) {
+    this.atelier.desk?.alarm()
     this.el.flash.animate([{ opacity: Math.min(1, 0.35 + k) }, { opacity: 0 }], { duration: 480, easing: 'ease-out' })
   }
   /** Both throws of the dice, side by side. */
@@ -462,6 +504,10 @@ export class UI {
 
   /** Closes whatever is on top. Returns false when there was nothing. */
   close(): boolean {
+    if (this.atelier.desk) {
+      this.atelier.desk.finish()
+      return true
+    }
     if (this.hush()) return true
     if (this.letterEl) {
       this.letterEl.remove()
@@ -501,6 +547,7 @@ export class UI {
   }
   toggle(w: Win) {
     if (this.win === w && !this.box) return this.hide()
+    if (w === 'art') return this.openArt(null)
     if (w === 'folk') {
       if (this.host.circle.open() === null) return this.hint('여기서는 다른 사람을 만날 수 없습니다')
       this.others = circleSign(this.host)
@@ -533,6 +580,17 @@ export class UI {
     this.openWin('bag')
     this.box = { id: b.id, bag: b.hold, boat: b }
     this.host.sound.open()
+  }
+  /** One's own drawings, and what one can paint them on. */
+  openArt(at: Struct | null) {
+    if (this.host.me.dead > 0) return
+    this.openWin('art')
+    this.spot = at
+    this.atelier.open(at)
+  }
+  /** Whether a sheet of paper lies over everything else. */
+  get drawing() {
+    return !!this.atelier.desk
   }
   /** What to sow in a bare field, or what to write on a sign. */
   openSpot(s: Struct) {
@@ -597,6 +655,7 @@ export class UI {
     if (this.dragging) return
     if (this.win === 'bag') this.drawBag()
     else if (this.win === 'craft') this.drawCraft()
+    else if (this.win === 'art') this.shell(...this.atelier.draw())
     else if (this.win === 'me') this.drawMe()
     else if (this.win === 'plot') this.drawPlot()
     else if (this.win === 'folk') this.shell('사람들', ...drawCircle(this.host, () => { this.others = circleSign(this.host); this.sig = '' }))
@@ -721,6 +780,8 @@ export class UI {
       if (this.box) this.across('bag', i)
       else {
         const d = item(s.id)
+        const art = asArt(s)
+        if (art) return this.atelier.look(art)
         if (d.kind === 'mat') return
         act('useSlot', [i])
         if (d.slot) sound.pop()
@@ -769,16 +830,17 @@ export class UI {
       if (d.slot) act('입기', () => ask('useSlot', [i]))
       else if (d.kind === 'food') act('먹기', () => ask('useSlot', [i]))
       else if (d.heal) act('감기', () => ask('useSlot', [i]))
+      else if (s.id === 'painting') act('크게 보기', () => this.atelier.look(asArt(s) as Art))
       else if (d.kind === 'use' && d.dye !== undefined) for (const g of ['body', 'back', 'head', 'pack'] as GearSlot[]) if (me.gear[g]?.make) act(`${item(me.gear[g]!.id).name} 물들이기`, () => ask('dye', [i, g]))
       act('내려놓기', () => ask('putDown', [i]))
     } else if (from !== 'box' && from !== 'bag') act('벗기', () => ask('takeOff', [from]))
     if (d.slot === 'hand') acts.querySelector('button')?.replaceChildren(from === 'bag' ? '들기' : '내리기')
-    const by = s.make?.by ? `${s.make.by} 만듦` : ''
+    const by = s.make?.by ? `${s.make.by} ${s.id === 'painting' ? '그림' : '만듦'}` : ''
     const parts = s.make && !DISHES.includes(s.id) ? [...new Set(s.make.parts)].map((p) => item(p).name).join(', ') : ''
     return [
       h('h3', null, nameOf(s)),
       Object.keys(st).length ? statLine(st, worn ? statsOf(worn) : undefined) : null,
-      h('p', null, d.desc, parts ? h('br') : null, parts ? `${parts}${by ? `. ${by}` : ''}` : null),
+      h('p', null, d.desc, parts || s.id === 'painting' ? h('br') : null, parts ? `${parts}${by ? `. ${by}` : ''}` : s.id === 'painting' ? by : null),
       acts.children.length ? acts : null,
     ]
   }
@@ -894,7 +956,10 @@ export class UI {
       if (e.key === 'Enter') done()
       else if (e.key === 'Escape') this.hide()
     })
-    this.shell('팻말', h('div', { class: 'maker sign' }, input), h('button', { class: 'go', onclick: done }, '적어 두기'))
+    this.shell('팻말', h('div', { class: 'maker sign' }, input), h('button', { class: 'go', onclick: done }, '적어 두기'), h('button', { class: 'soft', onclick: () => {
+      sound.tick()
+      this.openArt(s)
+    } }, s.art ? '그려진 그림 보기' : '글 대신 그림 그리기'))
     input.focus()
   }
 
@@ -1026,6 +1091,10 @@ export class UI {
     const names = h('div', { class: 'tabs' })
     const drawN = () => names.replaceChildren(...([[true, '보이기'], [false, '숨기기']] as [boolean, string][]).map(([v, n]) => h('button', { 'aria-pressed': String(s.names === v), onclick: () => { s.names = v; applySettings(); drawN() } }, n)))
     drawN()
+    const pics = h('div', { class: 'field' })
+    const drawP = () => pics.replaceChildren(h('span', null, '남이 그린 그림'), h('div', { class: 'tabs' }, ([[true, '보이기'], [false, '가리기']] as [boolean, string][]).map(([v, n]) => h('button', { 'aria-pressed': String(s.pictures === v), onclick: () => { s.pictures = v; applySettings(); drawP() } }, n))),
+      s.veiled.length ? h('button', { class: 'soft', onclick: () => { s.veiled = []; applySettings(); drawP() } }, `따로 가려 둔 그림 ${s.veiled.length}점 다시 보기`) : '')
+    drawP()
     const hands = h('div', { class: 'tabs' })
     const how = h('dl', { class: 'how' })
     const drawH = () => {
@@ -1034,7 +1103,7 @@ export class UI {
       const list: [string, string][] = [
         ['땅 누르기', '걷기, 누른 채 끌면 따라 달리기'], ['무엇이든 누르기', '채집, 사용, 말 걸기, 싸우기'], ['사람에게 오른쪽 단추', '주머니 뒤지기'], ['낚싯대를 들고 물 누르기', '줄 던지기. 찌가 잠기면 한 번 더'], [wasd ? 'Q E R' : 'Q W E', '손에 든 것의 기술, 마우스가 가리키는 쪽으로'], [wasd ? 'F Z X' : 'R D F', '옷, 투구, 망토의 기술'],
         ['배에서 물 누르기', '그리로 갑니다. 뭍을 누르면 배를 대고 내립니다'], ['Space', '구르기'], ['Shift + 누르기', '누구든 공격'], ['G', '가장 가까운 것에 손대기'], [wasd ? 'WASD' : '방향키', '걷기'], ['1 ~ 8', '첫 줄의 물건 쓰기'],
-        [wasd ? '휠, 쉼표, 마침표' : '휠, Z, X', '확대와 회전. 가운데 단추로 끌어도 돕니다'], ['I C B K M P', '가방, 만들기, 짓기, 기록, 지도, 사람들'], ['Enter V', '말하기와 몸짓'], ['Esc', '닫기, 설정']]
+        [wasd ? '휠, 쉼표, 마침표' : '휠, Z, X', '확대와 회전. 가운데 단추로 끌어도 돕니다'], ['I C B K U M P', '가방, 만들기, 짓기, 기록, 그림, 지도, 사람들'], ['Enter V', '말하기와 몸짓'], ['Esc', '닫기, 설정']]
       how.replaceChildren(...list.flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)]))
     }
     drawH()
@@ -1058,7 +1127,7 @@ export class UI {
       } }, '전체 화면'),
       // Drawn by the page this runs in. Empty anywhere else.
       h('div', { class: 'line host' }, document.createElement('claude-comment'), document.createElement('claude-share')),
-      h('div', { class: 'field' }, h('span', null, '이름표'), names),
+      h('div', { class: 'field' }, h('span', null, '이름표'), names), pics,
       h('div', { class: 'field' }, h('span', null, '조작 방식'), hands),
       h('details', null, h('summary', null, '조작'), how),
       // On somebody else's island nothing is one's own to undo.

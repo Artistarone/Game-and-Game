@@ -9,10 +9,11 @@ import { accord, call, duel, feel, jail, pay, speak, stir, surrender, warm, wron
 import { JOBS, personOf } from './people.ts'
 import { LANDS } from './places.ts'
 import { boatOf, launch } from './sea.ts'
+import { lendFlag, noticesCape } from './tastes.ts'
 import { HUT, RUINS } from './terrain.ts'
 import { aimAt, josa, type Pin, type Player, type World } from './world.ts'
 
-export type Topic = 'tale' | 'news' | 'trade' | 'ask' | 'promise' | 'give' | 'with' | 'part' | 'duel' | 'pocket' | 'fight' | 'wake' | 'pay' | 'jail' | 'resist' | 'pact' | 'raid' | 'toll' | 'dice' | 'high' | 'cheat' | 'pit' | 'ship' | 'beast' | 'heal' | 'strip'
+export type Topic = 'tale' | 'news' | 'trade' | 'ask' | 'promise' | 'give' | 'with' | 'part' | 'duel' | 'pocket' | 'fight' | 'wake' | 'pay' | 'jail' | 'resist' | 'pact' | 'raid' | 'toll' | 'dice' | 'high' | 'cheat' | 'pit' | 'ship' | 'beast' | 'heal' | 'strip' | 'show' | 'flag'
 export interface Choice {
   id: Topic
   label: string
@@ -24,7 +25,7 @@ export interface Choice {
 }
 export interface Answer {
   say?: string
-  open?: 'trade' | 'pocket' | 'close'
+  open?: 'trade' | 'pocket' | 'close' | 'show'
 }
 
 const pick = <T>(w: World, list: readonly T[]): T => list[Math.floor(w.rng() * list.length)]
@@ -47,6 +48,12 @@ export function greet(w: World, p: Player, q: Player): string {
   if (m.ask?.by === p.id) return m.ask.t === 'hunt' && m.ask.got >= m.ask.n ? '정말 해냈군!' : pick(w, ['부탁한 건 어떻게 됐어?', '서두를 건 없어. 잊지만 마.'])
   const day = m.met[p.id]
   m.met[p.id] = w.day
+  // Something on somebody's back catches the eye now and then.
+  const cape = day !== undefined && p.gear.back?.make?.art && w.rng() < 0.3 ? noticesCape(p, q) : null
+  if (cape) {
+    if (day !== w.day) warm(w, q, p, 1)
+    return cape
+  }
   const own = personOf(q.id)?.hello
   if (own) {
     if (day !== w.day) warm(w, q, p, 1)
@@ -109,6 +116,8 @@ export function choices(w: World, p: Player, q: Player, arrest = false): Choice[
       const ok = m.ask.t === 'hunt' ? m.ask.got >= m.ask.n : w.count(p, m.ask.id!) >= m.ask.n
       out.push({ id: 'give', label: m.ask.t === 'hunt' ? '부탁받은 일을 마쳤다고 하기' : '부탁받은 것 건네기', off: !ok, note: ok ? undefined : m.ask.t === 'hunt' ? `${m.ask.got} / ${m.ask.n}` : `${w.count(p, m.ask.id!)} / ${m.ask.n}` })
     } else if (m.ask && !m.ask.by) out.push({ id: 'ask', label: '도울 일이 있는지 묻기' })
+    if (m.wish && w.pictures.get(m.wish)?.by === p.id) out.push({ id: 'flag', label: `‘${w.pictures.get(m.wish)!.name}’${josa(w.pictures.get(m.wish)!.name, '을', '를')} 깃발로 쓰라고 하기` })
+    out.push({ id: 'show', label: '그림 보여 주기' })
     const have = w.count(p, 'coin')
     const buy = (id: Topic, label: string, n: number, more: Partial<Choice> = {}) => out.push({ id, label: n ? `${label}: 조개돈 ${n}` : label, ...more, ...(have < n ? { off: true, note: `조개돈이 ${n - have}개 모자랍니다` } : {}) })
     if (m.job === 'healer' && p.hp < maxHp(p) * 0.97) buy('heal', '상처를 봐 달라고 하기', cure(q, p))
@@ -210,6 +219,8 @@ export function choose(w: World, p: Player, q: Player, id: Topic): Answer {
     case 'tale': return { say: tale(w, p, q) }
     case 'news': return { say: rumour(w, p, q) }
     case 'trade': return { open: 'trade' }
+    case 'show': return { open: 'show' }
+    case 'flag': return { say: lendFlag(w, p, q) }
     case 'pocket': return { open: 'pocket' }
     case 'wake':
       q.act = { k: 'idle' }

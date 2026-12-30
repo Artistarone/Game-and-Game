@@ -320,9 +320,9 @@ export function oarGeo(mat: ItemId): Geo {
 // ------------------------------------------------------------------------ cloth
 
 /** The painted cloth of a sail, and whose it is. */
-export function sailTexture(dye: number, kind: 'crest' | 'claw' | 'mat'): THREE.Texture {
+export function sailTexture(dye: number, kind: 'crest' | 'claw' | 'mat', art?: { id: string; paper: HTMLCanvasElement }): THREE.Texture {
   const S = 512
-  return canvasTexture(`sail${kind}${dye}`, S, S, (c) => {
+  return canvasTexture(`sail${kind}${dye}${art?.id ?? ''}`, S, S, (c) => {
     const rng = mulberry(dye % 9973)
     const base = C(dye)
     const css = (q: THREE.Color) => `#${q.getHexString()}`
@@ -362,7 +362,14 @@ export function sailTexture(dye: number, kind: 'crest' | 'claw' | 'mat'): THREE.
     for (const y of [0.13, 0.83]) c.fillRect(20, S * y, S - 40, S * 0.032)
     c.save()
     c.translate(S / 2, S * 0.49)
-    if (kind === 'crest') {
+    if (art) {
+      // The sail is a little wider than it is high.
+      const { paper: p } = art
+      const k = Math.min(3.7 / p.width, 2.62 / p.height)
+      const [w, h] = [(p.width * k * S) / 4.9, (p.height * k * S) / 4.15]
+      c.imageSmoothingQuality = 'high'
+      c.drawImage(p, -w / 2, S * 0.005 - h / 2, w, h)
+    } else if (kind === 'crest') {
       // Antlers around a rising sun. y points up in the drawing it is taken from.
       c.scale(S * 0.3, -S * 0.3)
       c.fillStyle = css(line)

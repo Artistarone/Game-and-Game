@@ -9,14 +9,14 @@ import { STAND, type Spec } from './moves.ts'
 import type { Prop } from './tools.ts'
 
 /** Seconds that one stroke of each kind of work takes. */
-export const BEAT: Record<Toil, number> = { forge: 0.72, hoe: 1.05, stir: 1.5, stoke: 1.3, knead: 0.8, sew: 1.15, sow: 0.38, reap: 0.7, pick: 0.62 }
+export const BEAT: Record<Toil, number> = { forge: 0.72, hoe: 1.05, stir: 1.5, stoke: 1.3, knead: 0.8, sew: 1.15, sow: 0.38, reap: 0.7, pick: 0.62, paint: 0.62 }
 /** The moment in a stroke at which it makes itself heard. */
-export const LANDS_AT: Record<Toil, number> = { forge: 0.6, hoe: 0.58, stir: 0.3, stoke: 0.4, knead: 0.45, sew: 0.5, sow: 0.3, reap: 0.5, pick: 0.4 }
+export const LANDS_AT: Record<Toil, number> = { forge: 0.6, hoe: 0.58, stir: 0.3, stoke: 0.4, knead: 0.45, sew: 0.5, sow: 0.3, reap: 0.5, pick: 0.4, paint: 0.12 }
 const CLAPS = (Math.PI * 2) / 14
 /** Counts the strokes of whatever the hands are at, so that each of them can be heard. */
 export const strokeOf = (a: Act): number => (a.k === 'toil' ? Math.floor(a.t / BEAT[a.what] - LANDS_AT[a.what]) : a.k === 'mime' && a.what === 'clap' ? Math.floor(a.t / CLAPS - 0.25) : -1)
 /** What the right hand holds meanwhile. */
-export const HELD: Partial<Record<Toil, Prop>> = { forge: 'mallet', hoe: 'hoe', stir: 'ladle', sew: 'needle' }
+export const HELD: Partial<Record<Toil, Prop>> = { forge: 'mallet', hoe: 'hoe', stir: 'ladle', sew: 'needle', paint: 'brush' }
 
 const both = (x: [number, number, number], fore: [number, number, number], hand?: [number, number, number]): Spec => ({
   armR: x, armL: [x[0], -x[1], -x[2]], foreR: fore, foreL: [fore[0], -fore[1], -fore[2]], ...(hand ? { handR: hand, handL: [hand[0], -hand[1], -hand[2]] } : {}),
@@ -27,7 +27,8 @@ const strike = (u: number): [number, number] => [smoothstep(0, 0.46, u) * (1 - s
 const CROUCH: Spec = { legL: [-1.3, 0.2, 0.18], shinL: [1.6, 0, 0], footL: [-0.3, 0, 0], legR: [-0.5, -0.2, -0.16], shinR: [1.75, 0, 0], footR: [0.3, 0, 0], y: -0.4 }
 const KNEEL: Spec = { legL: [-1.5, 0, 0.16], shinL: [1.57, 0, 0], footL: [0, 0, 0], legR: [-0.22, 0, -0.14], shinR: [1.72, 0, 0], footR: [0.6, 0, 0], y: -0.44 }
 
-export function toiling(what: Toil, t: number, len: number): Spec {
+/** `low` is work on the ground. */
+export function toiling(what: Toil, t: number, len: number, low = false): Spec {
   const u = (t % BEAT[what]) / BEAT[what]
   const w = t * ((Math.PI * 2) / BEAT[what])
   if (what === 'forge') {
@@ -66,6 +67,19 @@ export function toiling(what: Toil, t: number, len: number): Spec {
     // In at the cloth, and a long pull outwards.
     const q = smoothstep(0.12, 0.62, u) * (1 - smoothstep(0.72, 1, u))
     return { ...STAND, hips: [0, 0, 0], spine: [0.16, 0, 0], chest: [0.14, -0.08 * q, 0], head: [0.42 - q * 0.08, -0.1 * q, 0], armL: [-0.52, -0.3, 0.1], foreL: [-1.45, 0, 0], handL: [0.2, 0, 0], armR: [-0.5 - q * 0.42, 0.34 - q * 0.75, -0.08 - q * 0.42], foreR: [-1.5 + q * 0.1, 0, 0], handR: [0.5, 0, 0] }
+  }
+  if (what === 'paint') {
+    // One stroke this way, the next one back, from the top down. Every few strokes a step back to look.
+    const way = Math.floor(t / BEAT.paint) % 2 ? 1 : -1
+    const go = way * (smoothstep(0.08, 0.86, u) * 2 - 1)
+    const down = clamp(t / len)
+    const off = 1 - smoothstep(0, 0.1, u) * (1 - smoothstep(0.9, 1, u))
+    if (low) return { ...CROUCH, y: -0.44, spine: [0.5 + go * 0.03, go * 0.1, 0], chest: [0.3, go * 0.12, 0], head: [0.12, go * 0.1, 0], armR: [-0.85 - down * 0.2, 0.08 + go * 0.42, 0], foreR: [-0.35 - off * 0.2, 0, 0], handR: [0.5, 0, go * 0.3], armL: [-0.7, 0.1, 0.16], foreL: [-0.7, 0, -0.1] }
+    const look = clamp((down - 0.93) / 0.07)
+    return {
+      ...STAND, y: -0.03 - down * 0.05, z: -0.05 * look, spine: [0.02 + down * 0.16 - look * 0.12, go * 0.07, 0], chest: [0.02 + down * 0.08 - look * 0.08, -0.12 + go * 0.15, 0], head: [lerp(-0.16, 0.2, down) - look * 0.14, 0.05 + go * 0.08, look * 0.12],
+      armR: [lerp(-1.62, -0.72, down) + off * 0.1, 0.02 + go * 0.36, -0.1], foreR: [-0.62 - off * 0.22, 0, 0], handR: [0.62, 0, go * 0.3], armL: [-0.5, -0.28, 0.12], foreL: [-1.32, 0, 0], handL: [0.1, 0, 0],
+    }
   }
   if (what === 'sow') {
     // Out of the crook of the arm, and a wide throw.

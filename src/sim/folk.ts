@@ -74,6 +74,12 @@ export interface Mind {
   tricks: { day: number; n: number } | null
   /** Where they really live while they are out raiding. */
   base?: [number, number]
+  /** Drawings they have made up their mind about, and a painting they are on their way home with. */
+  saw?: string[]
+  hang?: Stack | null
+  /** The painting they are on their way to have a look at, and a drawing they would like to see on every flag. */
+  gaze?: number | null
+  wish?: string
 }
 /** Something an islander would pay to have done. */
 export interface Errand {

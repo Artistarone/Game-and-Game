@@ -9,7 +9,8 @@ import { hostile } from './fight.ts'
 import { grown, tend, watery } from './field.ts'
 import { call, speak, warm } from './law.ts'
 import { personOf, SETTLERS } from './people.ts'
-import { likes, stow, wants, worth } from './trade.ts'
+import { keep, likes, stow, wants, worth } from './trade.ts'
+import { adores, admire, fancy, homeward, scrub } from './tastes.ts'
 import { LAKE } from './terrain.ts'
 
 /** Metres from the middle of the village, which is always on the corner of four tiles. */
@@ -163,10 +164,10 @@ export function stock(w: World, p: Player, share = 1) {
   }
   const makes = t.makes ?? []
   if (makes.length) {
-    const own = () => p.bag.filter((s) => s?.make).length
+    const own = () => p.bag.filter((s) => s?.make && s.id !== 'painting').length
     const goal = Math.min(makes.length, 5)
     // A few old pieces find a buyer, a few new ones are made.
-    if (share < 1) p.bag.forEach((s, i) => { if (s?.make && w.rng() < 0.22) p.bag[i] = null })
+    if (share < 1) p.bag.forEach((s, i) => { if (s?.make && s.id !== 'painting' && w.rng() < 0.22) p.bag[i] = null })
     for (let k = 0; own() < goal && k < 12; k++) {
       const [id, parts, q, dye] = makes[Math.floor(w.rng() * makes.length)]
       if (p.bag.some((s) => s?.id === id && s.make?.parts[0] === parts[0])) continue
@@ -181,6 +182,7 @@ export function stock(w: World, p: Player, share = 1) {
 /** At dawn: new goods, new wishes, old grudges a little fainter. */
 export function dawn(w: World) {
   fillStores(w)
+  scrub(w)
   for (const p of w.players) if (p.mind) {
     if (p.band !== 'raider' && p.band !== 'pirate') stock(w, p, 0.6)
     wish(w, p)
@@ -256,7 +258,7 @@ export function daily(w: World, p: Player, dt: number) {
     if (p.act.k === 'sit') p.speed = 0
     return
   }
-  if ((plan === 'work' || plan === 'dusk') && p.mind!.job !== 'fisher' && shop(w, p)) return
+  if ((plan === 'work' || plan === 'dusk') && ((p.mind!.job !== 'fisher' && shop(w, p)) || homeward(w, p) || admire(w, p))) return
   switch (plan) {
     case 'sleep': return bed(w, p)
     case 'watch': return patrol(w, p)
@@ -385,20 +387,22 @@ export function customer(w: World, p: Player, s: Struct): { n: number; coins: nu
   let bv = 0
   s.box.forEach((q, i) => {
     if (!q || q.id === 'coin' || worth(q) > purse) return
-    const v = (likes(p, q.id) ? 6 : wants(p, q.id) ? 3 : q.make ? 1.6 : 1) * (0.4 + w.rng())
+    // Nobody buys a picture they do not like.
+    if (q.id === 'painting' && fancy(p, q) < 0.5) return
+    const v = (likes(p, q.id) || adores(p, q) ? 6 : wants(p, q.id) ? 3 : q.make ? 1.6 : 1) * (0.4 + w.rng())
     if (v > bv) [best, bv] = [i, v]
   })
   const q = s.box[best]
   if (!q) return null
   const n = q.make ? 1 : Math.min(q.n, Math.floor(purse / worth(q)), likes(p, q.id) || wants(p, q.id) ? 10 : 4)
-  const coins = Math.max(1, Math.round(worth(q) * n))
+  const coins = Math.max(1, Math.round(Math.min(purse, worth(q) * n * (q.id === 'painting' ? Math.max(1, fancy(p, q) * 0.7) : 1))))
   const till = s.box.find((c) => c?.id === 'coin')
   if (till) till.n += coins
   else if (n >= q.n) s.box[best] = { id: 'coin', n: coins }
   else if (s.box.includes(null)) s.box[s.box.indexOf(null)] = { id: 'coin', n: coins }
   else return null
   w.take(p, 'coin', coins)
-  stow(p, { ...q, n })
+  keep(w, p, { ...q, n })
   q.n -= n
   if (q.n <= 0 && s.box[best] === q) s.box[best] = null
   w.emit({ t: 'sold', id: s.id, stack: { ...q, n }, n: coins, who: p.id })

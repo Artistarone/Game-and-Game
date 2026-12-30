@@ -7,6 +7,8 @@ import type { Asked, Swap, Wrong } from '../sim/company.ts'
 import type { Aura, Shot, Zone, Mark, Ref } from '../sim/fight.ts'
 import { MIND, type Mind } from '../sim/folk.ts'
 import { HULLS, type Boat } from '../sim/sea.ts'
+import { HUES, type Mood } from '../sim/ink.ts'
+import { isId, TITLE, type Art, type Picture } from '../sim/pictures.ts'
 import type { Act, Animal, Bag, Look, Player, Struct, World } from '../sim/world.ts'
 import { get, put, round } from './pack.ts'
 
@@ -91,9 +93,9 @@ export const unmotion = (s: string, at: number) => ({
 
 // ---------------------------------------------------------------------- things
 
-export type Flat = 0 | [ItemId, number] | [ItemId, number, string, number, string, number, [number, number]?]
+export type Flat = 0 | [ItemId, number] | [ItemId, number, string, number, string, number, ([number, number] | 0)?, [string, string, number]?]
 export const flat = (s: Stack | null | undefined): Flat =>
-  !s ? 0 : s.make ? [s.id, s.n, s.make.parts.join(' '), s.make.q, s.make.by, s.make.dye ?? -1, ...(s.make.at ? [s.make.at] as [[number, number]] : [])] as Flat : [s.id, s.n]
+  !s ? 0 : s.make ? [s.id, s.n, s.make.parts.join(' '), s.make.q, s.make.by, s.make.dye ?? -1, ...(s.make.at || s.make.art ? [s.make.at ?? 0] : []), ...(s.make.art ? [[s.make.art, s.make.title ?? '', s.make.no ?? 1]] : [])] as Flat : [s.id, s.n]
 const known = (id: unknown): id is ItemId => typeof id === 'string' && Object.hasOwn(ITEMS, id)
 export function stack(v: unknown): Stack | null {
   if (!Array.isArray(v) || !known(v[0]) || !Number.isInteger(v[1]) || v[1] < 1) return null
@@ -102,6 +104,7 @@ export function stack(v: unknown): Stack | null {
   s.make = { parts: v[2].split(' ').filter(known), q: num(v[3], 1), by: String(v[4] ?? '').slice(0, 24) }
   if (num(v[5], -1) >= 0) s.make.dye = num(v[5])
   if (Array.isArray(v[6])) s.make.at = [num(v[6][0]), num(v[6][1])]
+  if (Array.isArray(v[7]) && isId(v[7][0])) Object.assign(s.make, { art: v[7][0], title: word(v[7][1], TITLE), no: num(v[7][2], 1) })
   return s
 }
 export const num = (v: unknown, or = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : or)
@@ -172,11 +175,11 @@ export function ride(v: unknown): Animal | null {
 /** What people of the island remember of those who play. */
 function flatMind(m: Mind, real: string[]) {
   const of = (d: Record<string, number>) => Object.fromEntries(real.filter((id) => d[id] !== undefined).map((id) => [id, round(d[id], 10)]))
-  return { j: m.job, f: of(m.feel), m: of(m.met), o: of(m.told), k: m.ask, w: m.with, u: round(m.until), r: m.tricks }
+  return { j: m.job, f: of(m.feel), m: of(m.met), o: of(m.told), k: m.ask, w: m.with, u: round(m.until), r: m.tricks, h: m.wish ?? 0 }
 }
 function mind(q: Player, v: unknown) {
   const o = (v ?? {}) as Record<string, unknown>
-  Object.assign((q.mind ??= MIND()), { job: o.j ?? q.mind.job, feel: o.f ?? {}, met: o.m ?? {}, told: o.o ?? {}, ask: o.k ?? null, with: o.w ?? null, until: num(o.u), tricks: o.r ?? null })
+  Object.assign((q.mind ??= MIND()), { job: o.j ?? q.mind.job, feel: o.f ?? {}, met: o.m ?? {}, told: o.o ?? {}, ask: o.k ?? null, with: o.w ?? null, until: num(o.u), tricks: o.r ?? null, wish: isId(o.h) ? o.h : undefined })
 }
 
 /** Who struck first between two who play. */
@@ -257,7 +260,7 @@ export function tellAnimal(w: World, a: Animal, f: Fields) {
     else if (k === 'Z') a.guise = !!v
   }
 }
-export const boat = (b: Boat): Fields => ({ k: b.kind, M: b.mat, w: b.own, c: b.crew, h: Math.ceil(b.hp), D: b.dye ?? -1, s: round(b.set, 5), R: b.rush > 0 ? 1 : 0 })
+export const boat = (b: Boat): Fields => ({ k: b.kind, M: b.mat, w: b.own, c: b.crew, h: Math.ceil(b.hp), D: b.dye ?? -1, s: round(b.set, 5), R: b.rush > 0 ? 1 : 0, A: b.art ?? 0 })
 export function tellBoat(b: Boat, f: Fields) {
   for (const k in f) {
     const v = f[k]
@@ -268,18 +271,31 @@ export function tellBoat(b: Boat, f: Fields) {
     else if (k === 'D') b.dye = num(v, -1) < 0 ? undefined : num(v)
     else if (k === 's') b.set = num(v)
     else if (k === 'R') b.rush = v ? 1 : 0
+    else if (k === 'A') b.art = isId(v) ? v : undefined
   }
 }
 
 // ------------------------------------------------------------- what stands and lies about
 
-export const struct = (s: Struct): Fields => ({ p: s.piece, m: s.mat, x: s.x, y: round(s.y, 1000), z: s.z, r: s.r, i: s.tx, j: s.tz, ...(s.own ? { w: s.own } : {}), ...(s.crop ? { c: [s.crop.id, round(s.crop.from, 10000), round(s.crop.ripe, 10000)] } : {}), ...(s.text ? { t: s.text } : {}), ...(s.box ? { b: s.box.length } : {}), ...(s.by ? { B: s.by } : {}), ...(s.lock ? { L: [s.lock.by, flat(s.lock.with)] } : {}) })
+export const struct = (s: Struct): Fields => ({ p: s.piece, m: s.mat, x: s.x, y: round(s.y, 1000), z: s.z, r: s.r, i: s.tx, j: s.tz, ...(s.own ? { w: s.own } : {}), ...(s.crop ? { c: [s.crop.id, round(s.crop.from, 10000), round(s.crop.ripe, 10000)] } : {}), ...(s.text ? { t: s.text } : {}), ...(s.box ? { b: s.box.length } : {}), ...(s.by ? { B: s.by } : {}), ...(s.lock ? { L: [s.lock.by, flat(s.lock.with)] } : {}), ...(s.art ? { A: [s.art.id, s.art.title, s.art.by, s.art.q, s.art.no] } : {}) })
+const art = (v: unknown[]): Art => ({ id: v[0] as string, title: word(v[1], TITLE), by: word(v[2], 24), q: Math.max(0, Math.min(3, num(v[3], 1))), no: num(v[4], 1) })
+/** What there is to say about a drawing. The drawing itself is sent for when somebody sees it. */
+export const picture = (q: Picture): Fields => ({ b: q.by, n: q.name, m: q.mood, d: q.day, k: q.n })
+export function newPicture(id: unknown, v: unknown): Picture | null {
+  const f = (v ?? {}) as Record<string, unknown>
+  if (!isId(id) || typeof f.m !== 'object') return null
+  const m = (f.m ?? {}) as Record<string, unknown>
+  const mood = Object.fromEntries(['full', 'light', 'warm', 'vivid', 'busy', 'even'].map((k) => [k, num(m[k])])) as unknown as Mood
+  mood.hues = (Array.isArray(m.hues) ? m.hues : []).filter((h): h is Mood['hues'][number] => Array.isArray(h) && typeof h[0] === 'string' && Object.hasOwn(HUES, h[0])).map((h) => [h[0], num(h[1])])
+  return { id, by: word(f.b, 48), name: word(f.n, TITLE), data: '', mood, day: num(f.d), n: num(f.k) }
+}
 export function newStruct(id: number, v: unknown, had: Struct | undefined, now: number): Struct | null {
   const f = (v ?? {}) as Record<string, unknown>
   if (typeof f.p !== 'string' || !Object.hasOwn(PIECES, f.p) || !known(f.m)) return null
   const c = Array.isArray(f.c) && known(f.c[0]) ? { id: f.c[0], from: num(f.c[1]), ripe: num(f.c[2]) } : undefined
   return {
     id, piece: f.p as Struct['piece'], mat: f.m, x: num(f.x), y: num(f.y), z: num(f.z), r: num(f.r), tx: num(f.i), tz: num(f.j), paid: [], born: had?.born ?? now,
+    ...(Array.isArray(f.A) && isId(f.A[0]) ? { art: art(f.A) } : {}),
     ...(typeof f.w === 'string' ? { own: f.w } : {}), ...(typeof f.B === 'string' ? { by: word(f.B, 48) } : {}), ...(Array.isArray(f.L) && typeof f.L[0] === 'string' ? { lock: { by: word(f.L[0], 48), with: stack(f.L[1]) ?? { id: 'lock', n: 1 } } } : {}), ...(c ? { crop: c } : {}), ...(typeof f.t === 'string' ? { text: word(f.t, 400) } : {}), ...(f.b ? { box: had?.box ?? (Array(Math.min(64, num(f.b))).fill(null) as Bag) } : {}),
   }
 }

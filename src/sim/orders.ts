@@ -7,7 +7,9 @@ import { SLOTS, type Slot } from './fight.ts'
 import { castLine, pull } from './field.ts'
 import { loot, pinch } from './law.ts'
 import { fasten, loosen, mine, shut, whose } from './locks.ts'
+import { hang, isId, lend, paint, PART, sketch, takeDown, TITLE, type On } from './pictures.ts'
 import { boatOf, haulOut, leaveBoat, mend } from './sea.ts'
+import { show } from './tastes.ts'
 import { choices, choose, greet, halted, hear, mime, post, type Answer, type Mime, type Topic } from './talk.ts'
 import { buy, deal, type Lot } from './trade.ts'
 import type { Bag, Player, Struct, Target, World } from './world.ts'
@@ -91,6 +93,16 @@ export const ORDERS = {
     if (!s || s.piece !== 'sign' || s.own || !mine(p, s) || Math.hypot(s.x - p.x, s.z - p.z) > 5) return
     s.text = text.trim() || undefined
     w.changes?.structs.add(s.id)
+  }),
+  // What one draws. It comes along in pieces, and is painted when all of it is there.
+  lend: order([isId, word(TITLE), small, small, word(PART)], (w, p, pic, name, i, n, text) => lend(w, p, pic, name, i, n, text)),
+  sketch: order([isId, small], (w, _p, pic, i) => sketch(w, pic, i)),
+  paint: order([one<On>(['s', 'b', 'w']), int, (v): v is string | null => v === null || isId(v)], (w, p, on, n, pic) => paint(w, p, on, n, pic)),
+  hang: order([int, small], (w, p, n, i) => hang(w, p, n, i)),
+  takeDown: order([int], (w, p, n) => takeDown(w, p, n)),
+  show: order([id, isId], (w, p, who, pic) => {
+    const q = near(w, p, who)
+    return q && q.act.k !== 'sleep' ? show(w, p, q, pic) : null
   }),
   // The bag.
   useSlot: order([small], (w, p, i) => w.useSlot(p, i)),

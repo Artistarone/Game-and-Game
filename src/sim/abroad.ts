@@ -15,6 +15,7 @@ import { LANDS } from './places.ts'
 import { range, turn } from './rng.ts'
 import { alight, boatOf, chart, helm, HULLS, launch, type Boat } from './sea.ts'
 import type { Mime } from './talk.ts'
+import { admire, homeward } from './tastes.ts'
 import { SPAWN } from './terrain.ts'
 import { dearest, worth } from './trade.ts'
 import { clearPlot, raiseHouse, type House } from './village.ts'
@@ -216,6 +217,11 @@ function rootOf(w: World, p: Player): Spot | null {
   const [x, z] = id === 'port' ? PORT : id === 'red' ? CAMP : HERMIT
   return l.ready ? [l.ox + x, l.oz + z] : null
 }
+/** Where somebody out there sleeps. */
+export function nightAt(w: World, p: Player): Spot | null {
+  const root = DAYS[p.id] ? rootOf(w, p) : null
+  return root && [root[0] + DAYS[p.id].night[0], root[1] + DAYS[p.id].night[1]]
+}
 /** What the people of the other islands do when nobody troubles them. */
 export function dwell(w: World, p: Player, dt: number) {
   const m = p.mind!
@@ -249,6 +255,7 @@ export function dwell(w: World, p: Player, dt: number) {
     if (p.act.k === 'sit') p.speed = 0
     return
   }
+  if (plan !== 'sleep' && (homeward(w, p) || admire(w, p))) return
   const list = plan === 'work' ? days.day : plan === 'dusk' ? days.eve : [days.night]
   const [sx, sz, fx, fz, what] = list[m.at % list.length]
   const [x, z] = [root[0] + sx, root[1] + sz]

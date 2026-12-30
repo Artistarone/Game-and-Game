@@ -26,6 +26,7 @@ import { chill, skyAt, type Sky } from './sky.ts'
 import type { Mime } from './talk.ts'
 import { placeAt, PLACES, type PlaceId } from './places.ts'
 import { mine, nameFor, tackle } from './locks.ts'
+import { asItem, HOLDERS, shelve, sweep, type Art, type On, type Picture } from './pictures.ts'
 import { beyond, tickGates } from './gates.ts'
 import { brighten } from './mist.ts'
 import { GATE_HALF } from './lands.ts'
@@ -38,6 +39,7 @@ export type { Band, Mind } from './folk.ts'
 export type { Deeds } from './law.ts'
 export type { Mime } from './talk.ts'
 export type { Boat } from './sea.ts'
+export type { Art, Picture } from './pictures.ts'
 
 /** Real seconds for one day on the island. */
 export const DAY_SECONDS = 840
@@ -83,6 +85,8 @@ export interface Struct {
   by?: string
   /** Keeps everybody else out of a box, and what it is made of. */
   lock?: { by: string; with: Stack }
+  /** What is painted on it, or hangs in it. */
+  art?: Art
 }
 /** Something people talk about, or something only one of them has to know. */
 export interface Tale {
@@ -112,7 +116,7 @@ export interface Raid {
   by: Record<string, number>
 }
 /** Work of the hands that is not picking or felling. */
-export type Toil = 'sow' | 'reap' | 'hoe' | 'forge' | 'stoke' | 'stir' | 'knead' | 'sew' | 'pick'
+export type Toil = 'sow' | 'reap' | 'hoe' | 'forge' | 'stoke' | 'stir' | 'knead' | 'sew' | 'pick' | 'paint'
 export interface Pile {
   id: number
   kind: 'pile' | 'grave'
@@ -133,7 +137,7 @@ export type Act =
   | { k: 'craft'; recipe: string; picks: ItemId[]; t: number; len: number }
   | { k: 'roll'; t: number; len: number; dx: number; dz: number }
   | { k: 'eat'; t: number; len: number }
-  | { k: 'toil'; what: Toil; t: number; len: number; id?: number }
+  | { k: 'toil'; what: Toil; t: number; len: number; id?: number; on?: On; art?: string; low?: boolean }
   | { k: 'fish'; x: number; z: number; t: number; bite: number; told: boolean }
   | { k: 'mime'; what: Mime; t: number; len: number }
   | { k: 'sit' }
@@ -260,7 +264,9 @@ export const newLed = (p: { x: number; z: number; dir: number }): Led => ({ x: p
 export interface Changes {
   nodes: Set<number>
   structs: Set<number>
+  pictures: Set<string>
 }
+export const nothingNew = (): Changes => ({ nodes: new Set(), structs: new Set(), pictures: new Set() })
 
 /** Things that happened, for the client to show and sound. */
 export type Ev =
@@ -301,6 +307,10 @@ export type Ev =
   | { t: 'dawn'; day: number }
   | { t: 'ate'; by: string; id: ItemId }
   | { t: 'dyed'; by: string; color: number }
+  | { t: 'painted'; by: string; on: On; id: number; x: number; z: number; art: string; q: number }
+  | { t: 'hung'; by: string; id: number; x: number; z: number; on: boolean }
+  | { t: 'admired'; who: string; by: string; x: number; z: number; how: 'love' | 'fine' | 'cold'; n: number }
+  | { t: 'flag'; by: string; who: string; x: number; z: number; art: string }
   | { t: 'roll'; by: string }
   | { t: 'swing'; by: string; n: number; len: number }
   | { t: 'fed'; by: string; id: number; sp: Species; x: number; z: number; won: boolean }
@@ -356,8 +366,13 @@ export const aimAt = (b: Body): Target => (isPerson(b) ? { t: 'person', id: b.id
 /** What has room for things inside. */
 const HOLDS: PieceId[] = ['chest', 'stall']
 const tileKey = (tx: number, tz: number) => `${tx},${tz}`
-const edgeKey = (tx: number, tz: number, r: number) => `${tx},${tz},${r}`
+export const edgeKey = (tx: number, tz: number, r: number) => `${tx},${tz},${r}`
 export const tileOf = (v: number) => Math.floor(v / 2)
+/** Sides of a wall are counted by the tile they look into and which way they look, in quarter turns like furniture. */
+export const hangKey = (tx: number, tz: number, r: number) => `${tx},${tz},${r}`
+export const edgeOf = (tx: number, tz: number, r: number): [tx: number, tz: number, r: number] => (r === 0 ? [tx, tz, 0] : r === 1 ? [tx, tz, 1] : r === 2 ? [tx, tz + 1, 0] : [tx + 1, tz, 1])
+/** Where on the ground it hangs: a hand's breadth from the middle of the wall. */
+const onWall = (tx: number, tz: number, r: number): [x: number, z: number] => [tx * 2 + 1 + [0, -0.83, 0, 0.83][r], tz * 2 + 1 + [-0.83, 0, 0.83, 0][r]]
 /** Ways to get about: on foot, on paws, on foot and swimming, as a boat, as a fish. */
 export type Walker = 'person' | 'beast' | 'swimmer' | 'boat' | 'fish'
 /** What is kept of an island across the sea. */
@@ -444,6 +459,11 @@ export class World implements Ground {
   floors = new Map<string, Struct>()
   edges = new Map<string, Struct>()
   roofs = new Map<string, Struct>()
+  /** What hangs on walls. */
+  hangs = new Map<string, Struct>()
+  /** Drawings people have brought along, and those of which only some pieces have come so far. */
+  pictures = new Map<string, Picture>()
+  readonly lent = new Map<string, { id: string; parts: string[] }>()
   readonly baseCount: number
   /** Differs as soon as the island is strewn differently, since kept numbers then mean other trees. */
   private readonly lay: number
@@ -943,6 +963,7 @@ export class World implements Ground {
 
   morning() {
     this.emit({ t: 'dawn', day: this.day })
+    sweep(this)
     this.bringTide()
     hoard(this)
     restock(this)
@@ -1829,6 +1850,8 @@ export class World implements Ground {
     }
     if (g.t === 'struct' || g.t === 'pile') {
       const s = (g.t === 'pile' ? this.piles : this.structs).get(g.id)
+      // One steps in front of what hangs on a wall.
+      if (s && 'piece' in s && PIECES[s.piece].layer === 'hang') return [s.x + Math.sin(s.r * (Math.PI / 2)) * 1.05, s.z + Math.cos(s.r * (Math.PI / 2)) * 1.05, 0.7]
       return s ? [s.x, s.z, g.t === 'struct' || p.swim ? 1.5 : 1.1] : null
     }
     if (g.t === 'boat') {
@@ -1968,6 +1991,7 @@ export class World implements Ground {
     } else {
       const s = this.structs.get(g.id)!
       p.goal = null
+      if (PIECES[s.piece].layer === 'hang') p.dir = s.r * (Math.PI / 2) + Math.PI
       if (s.piece === 'plot') return tend(this, p, s)
       if (s.piece === 'chair') {
         if (this.players.some((q) => q !== p && !q.dead && q.act.k !== 'work' && Math.hypot(q.x - s.x, q.z - s.z) < 0.35)) return this.say(p, '누가 앉아 있습니다')
@@ -2277,6 +2301,17 @@ export class World implements Ground {
       }
       return { ok: true, ...at, y }
     }
+    if (layer === 'hang') {
+      // The wall nearest to the pointer, on the side the pointer is on.
+      const [fx, fz] = [x - tx * 2, z - tz * 2]
+      const near = [fz, fx, 2 - fz, 2 - fx]
+      const side = near.indexOf(Math.min(...near))
+      const wall = this.edges.get(edgeKey(...edgeOf(tx, tz, side)))
+      const [hx, hz] = onWall(tx, tz, side)
+      const at = { x: hx, z: hz, tx, tz, r: side, y: wall?.y ?? this.groundY(hx, hz) }
+      const why = wall?.piece !== 'wall' ? '벽이 있어야 합니다' : wall.own && piece !== 'mural' ? '남의 벽입니다' : this.hangs.has(hangKey(tx, tz, side)) ? '이미 무언가 있습니다' : null
+      return why ? { ok: false, why, ...at } : { ok: true, ...at }
+    }
     // Furniture snaps to half metres, a field to the whole tile.
     const px = piece === 'plot' ? tx * 2 + 1 : Math.round(x * 2) / 2
     const pz = piece === 'plot' ? tz * 2 + 1 : Math.round(z * 2) / 2
@@ -2347,22 +2382,25 @@ export class World implements Ground {
     if (!at.ok) return at.why
     if (Math.hypot(at.x - p.x, at.z - p.z) > 18) return '너무 멉니다'
     const bill = this.bill(piece, mat, p)
-    const old = PIECES[piece].layer === 'edge' ? this.edges.get(edgeKey(at.tx, at.tz, at.r)) : undefined
-    const no = old && this.others(p, old)
+    const { layer } = PIECES[piece]
+    const old = layer === 'edge' ? this.edges.get(edgeKey(at.tx, at.tz, at.r)) : undefined
+    // A wall of the village can be painted on, too. Whether they like that is another matter.
+    const wall = layer === 'hang' ? this.edges.get(edgeKey(...edgeOf(at.tx, at.tz, at.r))) : undefined
+    const no = (old && this.others(p, old)) || (wall && !wall.own && this.others(p, wall))
     if (no) return no
     for (const b of bill) if (this.count(p, b.id) < b.n) return `${item(b.id).name}${josa(item(b.id).name, '이', '가')} 모자랍니다`
     for (const b of bill) this.take(p, b.id, b.n)
-    if (PIECES[piece].layer === 'boat') {
+    if (layer === 'boat') {
       launch(this, piece as Boat['kind'], at.x, at.z, at.r, mat, p.id, bill)
       this.gain(p, 'build', piece === 'sail' ? 8 : 3)
       return null
     }
-    if (old) this.remove(old, p)
+    if (old) this.remove(old, p, piece === 'wall')
     const s: Struct = { id: this.nextId++, piece, mat, x: at.x, y: at.y, z: at.z, r: at.r, tx: at.tx, tz: at.tz, paid: bill, born: this.now, by: p.id }
     if (HOLDS.includes(piece)) s.box = Array(BAG_SLOTS).fill(null)
     this.addStruct(s)
     this.emit({ t: 'built', id: s.id, piece, x: s.x, y: s.y, z: s.z })
-    this.gain(p, 'build', PIECES[piece].layer === 'prop' ? 1.4 : 0.8)
+    this.gain(p, 'build', layer === 'prop' ? 1.4 : 0.8)
     if (piece === 'bed' || piece === 'tent') p.home = { x: s.x, z: s.z }
     // The first roof over one's head is worth a word.
     if (piece === 'roof' && !p.deeds.house) {
@@ -2384,7 +2422,8 @@ export class World implements Ground {
     else if (layer === 'edge') {
       this.edges.set(edgeKey(s.tx, s.tz, s.r), s)
       this.setWall(s, s.piece === 'door' ? 2 : 1)
-    } else {
+    } else if (layer === 'hang') this.hangs.set(hangKey(s.tx, s.tz, s.r), s)
+    else {
       this.propList.push(s)
       const r = PIECES[s.piece].solid
       if (r && r > 0.3) this.blockDisc(s.x, s.z, r - 0.1, 1)
@@ -2409,11 +2448,12 @@ export class World implements Ground {
     }
   }
   /** Whose work it is, if this person may not take it apart. */
-  private others(p: Player, s: Struct): string | null {
+  others(p: Player, s: Struct): string | null {
     if (s.own) return '남의 것입니다'
     // At home one may tidy up after everybody, and so one may on one's own floor.
     if (mine(p, s) || p.id === 'me') return null
-    if (PIECES[s.piece].layer !== 'floor') for (const [i, j] of [[0, 0], ...(PIECES[s.piece].layer === 'edge' ? [s.r === 0 ? [0, -1] : [-1, 0]] : [])]) {
+    const { layer } = PIECES[s.piece]
+    if (layer !== 'floor') for (const [i, j] of [[0, 0], ...(layer === 'edge' || layer === 'hang' ? [[[0, -1], [-1, 0], [0, 1], [1, 0]][s.r]] : [])]) {
       const f = this.floors.get(tileKey(s.tx + i, s.tz + j))
       if (f?.by && mine(p, f)) return null
     }
@@ -2443,7 +2483,8 @@ export class World implements Ground {
     if (s.lock) this.give(p, s.lock.with, true)
     return null
   }
-  remove(s: Struct, p: Player | null) {
+  /** `keep`: another wall takes its place, and what hangs there stays. */
+  remove(s: Struct, p: Player | null, keep = false) {
     this.changes?.structs.add(s.id)
     this.structs.delete(s.id)
     const layer = PIECES[s.piece].layer
@@ -2455,13 +2496,19 @@ export class World implements Ground {
     else if (layer === 'edge') {
       this.edges.delete(edgeKey(s.tx, s.tz, s.r))
       this.setWall(s, 0)
-    } else {
+      if (!keep) for (const [a, b, r] of s.r === 0 ? [[0, 0, 0], [0, -1, 2]] : [[0, 0, 1], [-1, 0, 3]]) {
+        const h = this.hangs.get(hangKey(s.tx + a, s.tz + b, r))
+        if (h) this.remove(h, p)
+      }
+    } else if (layer === 'hang') this.hangs.delete(hangKey(s.tx, s.tz, s.r))
+    else {
       this.propList.splice(this.propList.indexOf(s), 1)
       const r = PIECES[s.piece].solid
       if (r && r > 0.3) this.blockDisc(s.x, s.z, r - 0.1, -1)
     }
     this.emit({ t: 'removed', id: s.id, piece: s.piece, x: s.x, y: s.y, z: s.z })
     if (p) for (const b of s.paid) this.give(p, { id: b.id, n: b.n }, true)
+    if (p && s.art && HOLDERS.includes(s.piece)) this.give(p, asItem(s.art), true)
   }
 
   /** Whether nobody has built or stands within so many metres. */
@@ -2473,7 +2520,7 @@ export class World implements Ground {
   clearGround(x: number, z: number, r: number) {
     for (const n of [...this.nodesNear(x, z, r)]) if (Math.hypot(n.x - x, n.z - z) < r - (NODES[n.kind].solid ? 0 : 1.5)) this.dropNode(n)
   }
-  /** Puts something up that belongs to someone, without asking for materials. Edges: the middle of the edge. */
+  /** Puts something up that belongs to someone, without asking for materials. Edges: the middle of the edge. On a wall: the middle of the tile it looks into. */
   raise(piece: PieceId, x: number, z: number, mat: ItemId, r: number, own?: string): Struct {
     const layer = PIECES[piece].layer
     const s: Struct = {
@@ -2485,6 +2532,10 @@ export class World implements Ground {
     }
     if (layer === 'roof') s.y = (this.floors.get(tileKey(s.tx, s.tz))?.y ?? s.y) + 2.5
     if (layer === 'edge') s.y = (this.floors.get(tileKey(s.tx, s.tz)) ?? this.floors.get(r === 0 ? tileKey(s.tx, s.tz - 1) : tileKey(s.tx - 1, s.tz)))?.y ?? this.terrain.h(x, z)
+    if (layer === 'hang') {
+      ;[s.x, s.z] = onWall(s.tx, s.tz, r)
+      s.y = this.edges.get(edgeKey(...edgeOf(s.tx, s.tz, r)))?.y ?? s.y
+    }
     if (HOLDS.includes(piece)) s.box = Array(BAG_SLOTS).fill(null)
     this.addStruct(s)
     return s
@@ -2574,6 +2625,7 @@ export class World implements Ground {
       extra: [...this.nodes.values()].filter((n) => n.id > this.baseCount && n.id < FIRST(1)),
       boats: [...this.boats.values()].filter((b) => b.own !== 'pirate').map((b) => ({ ...b, v: 0 })),
       beastBack: this.beastBack, whale: this.whale, pirateBack: this.pirateBack, gloom: this.gloom,
+      pictures: [...this.pictures.values()].map((q) => ({ ...q, fresh: undefined })),
       structs: [...this.structs.values()].map((s) => ({ ...s, born: -99 })), piles: [...this.piles.values()],
       animals: this.animals.filter((a) => a.sp !== 'sprite' && a.sp !== 'shark').map((a) => ({ ...a, foe: null, prey: null, st: 'idle' as const, t: 1, cast: null, auras: [], cds: {}, lead: undefined })),
       keeper: this.keeper, stoneBack: this.stoneBack, camp: this.camp, village: this.village, raidDay: this.raidDay, plot: this.plot, tales: this.tales, pins: this.pins, names: this.names,
@@ -2584,7 +2636,9 @@ export class World implements Ground {
   /** Things this version of the game no longer has are left behind, so that a kept island always opens. */
   static load(d: ReturnType<World['save']>, self = 'me'): World {
     const w = new World(d.seed)
-    const known = <T extends { id: ItemId; make?: Stack['make'] }>(q: T | null): q is T => !!q && q.id in ITEMS && (q.make?.parts ?? []).every((m) => m in ITEMS)
+    for (const q of d.pictures ?? []) shelve(w, { ...q })
+    const known = <T extends { id: ItemId; make?: Stack['make'] }>(q: T | null): q is T =>
+      !!q && q.id in ITEMS && (q.make?.parts ?? []).every((m) => m in ITEMS) && (q.id !== 'painting' || !q.make || w.pictures.has(q.make.art ?? ''))
     const bag = (b: Bag, size = b.length): Bag => Array.from({ length: size }, (_, i) => (known(b[i] ?? null) ? b[i] : null))
     for (const s of [...w.structs.values()]) w.remove(s, null)
     w.days = d.days
@@ -2592,7 +2646,7 @@ export class World implements Ground {
     if (d.lay === w.lay) w.restore(d)
     for (const n of [...w.nodes.values()]) if (n.id > w.baseCount) w.dropNode(n)
     for (const n of d.extra) if (n.kind in NODES) w.addNode({ ...n })
-    for (const s of d.structs) if (s.piece in PIECES && s.mat in ITEMS) w.addStruct({ ...s, paid: s.paid.filter(known), ...(s.box ? { box: bag(s.box) } : {}), ...(s.crop && !(s.crop.id in CROPS) ? { crop: undefined } : {}), ...(s.lock && !known(s.lock.with) ? { lock: undefined } : {}) })
+    for (const s of d.structs) if (s.piece in PIECES && s.mat in ITEMS) w.addStruct({ ...s, paid: s.paid.filter(known), ...(s.box ? { box: bag(s.box) } : {}), ...(s.crop && !(s.crop.id in CROPS) ? { crop: undefined } : {}), ...(s.lock && !known(s.lock.with) ? { lock: undefined } : {}), ...(s.art && !w.pictures.has(s.art.id) ? { art: undefined } : {}) })
     for (const p of d.piles) w.piles.set(p.id, { ...p, items: p.items.filter(known) })
     w.animals = d.animals.filter((a) => a.sp in SPECIES).map((a) => ({ ...a, auras: [], cds: {}, cast: null }))
     w.stoneBack = d.stoneBack ?? 0
@@ -2600,7 +2654,7 @@ export class World implements Ground {
     w.pirateBack = d.pirateBack ?? 0
     w.gloom = d.gloom ?? 0
     Object.assign(w.whale, d.whale)
-    for (const b of d.boats ?? []) w.boats.set(b.id, { ...b, hold: bag(b.hold) })
+    for (const b of d.boats ?? []) w.boats.set(b.id, { ...b, hold: bag(b.hold), ...(b.art && !w.pictures.has(b.art) ? { art: undefined } : {}) })
     w.camp = d.camp ?? null
     w.village = d.village ?? null
     w.raidDay = d.raidDay ?? -1

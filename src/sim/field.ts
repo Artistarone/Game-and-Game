@@ -5,6 +5,7 @@ import { clamp, range } from './rng.ts'
 import { stow, worth } from './trade.ts'
 import { taken } from './law.ts'
 import { helped, pried } from './locks.ts'
+import { painted } from './pictures.ts'
 import { josa, type Act, type Player, type Struct, type World } from './world.ts'
 
 /** How far along a crop is, 0 to 1. */
@@ -26,6 +27,7 @@ export function tend(w: World, p: Player, s: Struct) {
 }
 /** The hands are done with a field. */
 export function finishToil(w: World, p: Player, a: Extract<Act, { k: 'toil' }>) {
+  if (a.art && a.on) return void painted(w, p, a.on, a.id ?? 0, a.art)
   const s = a.id === undefined ? undefined : w.structs.get(a.id)
   if (s && a.what === 'pick') return pried(w, p, s)
   if (!s || s.piece !== 'plot') return

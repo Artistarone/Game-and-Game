@@ -37,6 +37,8 @@ export interface Boat {
   set: number
   born: number
   dye?: number
+  /** The drawing on its sail. */
+  art?: string
   /** Where it last made headway, and for how long it has not since. */
   stuck?: { x: number; z: number; t: number }
 }

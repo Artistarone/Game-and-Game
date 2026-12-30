@@ -6,14 +6,14 @@ import { shoreOf } from '../sim/abroad.ts'
 import { step } from '../sim/sea.ts'
 import { landOf } from '../sim/populate.ts'
 import type { Ev, Player, World } from '../sim/world.ts'
-import { newLed } from '../sim/world.ts'
+import { newLed, nothingNew } from '../sim/world.ts'
 import type { Card, Link } from './link.ts'
 import { Lines } from './lines.ts'
 import { round, size, slim, squeeze } from './pack.ts'
 import { shut } from '../sim/locks.ts'
 import { washedUp } from '../sim/company.ts'
 import {
-  BEAT, Ends, FAR, flat, flatAct, flatAsked, flatAuras, flatRide, flatSwap, flatWrong, GEAR, LOST, look, motion, NEAR, num, RATE, animal, boat, person, shot, struct, word, zone,
+  BEAT, Ends, FAR, flat, flatAct, flatAsked, flatAuras, flatRide, flatSwap, flatWrong, GEAR, LOST, look, motion, NEAR, num, RATE, animal, boat, person, picture, shot, struct, word, zone,
   type Fields, type GuestCard, type HostCard, type Line, type Nod, type Piece,
 } from './wire.ts'
 
@@ -182,7 +182,7 @@ export class Hearth {
       p.name = w.names[id] = word(c.n, 12).trim() || p.name
       if (Array.isArray(c.lk)) p.look = look(c.lk)
     }
-    w.changes ??= { nodes: new Set(), structs: new Set() }
+    w.changes ??= nothingNew()
     const g: Guest = { peer, id, p, st: 1, sheets: null, held: [], got: 0, from: 0, read: 0, done: 0, told: 0, results: [], card: null, heard: this.clock, late: 0, own: new Told(), open: 0, inside: new Told(), fresh }
     this.guests.set(peer, g)
     // Everything up to now is in what they are given, everything from now on in the lines after it.
@@ -375,6 +375,11 @@ export class Hearth {
       out(['s', id, s ? struct(s) : 0])
     }
     w.changes!.structs.clear()
+    for (const id of w.changes!.pictures) {
+      const q = w.pictures.get(id)
+      out(['P', id, q ? picture(q) : 0])
+    }
+    w.changes!.pictures.clear()
     const piles: Fields = {}
     for (const p of w.piles.values()) piles[`i${p.id}`] = [p.kind, round(p.x), round(p.z), p.owner, round(p.until), p.items.slice(0, 4).map((s) => flat({ id: s.id, n: s.n }))]
     for (const k of [...this.things.sent.keys()]) if (k[0] === 'i' && !(k in piles)) {
@@ -573,5 +578,7 @@ export function likenessOf(w: World, p: Player): ReturnType<World['save']> {
     structs: d.structs.map((s) => ({ ...s, paid: [], ...(s.box ? { box: Array(s.box.length).fill(null) } : {}) })),
     boats: d.boats.map((b) => ({ ...b, hold: Array(b.hold.length).fill(null), paid: [] })),
     piles: d.piles.map((q) => ({ ...q, items: q.items.slice(0, 4).map((s) => ({ id: s.id, n: s.n })) })),
+    // Drawings are sent for one by one.
+    pictures: d.pictures.map((q) => ({ ...q, data: '' })),
   }
 }

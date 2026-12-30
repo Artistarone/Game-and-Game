@@ -6,7 +6,7 @@ import { summonMount } from '../sim/animals.ts'
 import { ARTS, artAt } from '../sim/arts.ts'
 import { begin, hostile, isPerson, maxHp, SLOTS, type Body, type Ref, type Slot } from '../sim/fight.ts'
 import { clamp, lerp, smoothstep } from '../sim/rng.ts'
-import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type NodeKind, type Species } from '../sim/data.ts'
+import { NODES, PIECES, SKILLS, SPECIES, item, nameOf, titleOf, QUALITY, type NodeKind, type PieceId, type Species } from '../sim/data.ts'
 import { CAST, grown, watery, WINDOW } from '../sim/field.ts'
 import { beyond } from '../sim/gates.ts'
 import type { Crime } from '../sim/law.ts'
@@ -16,9 +16,11 @@ import { boatOf, deckOf, hullName, HULLS, leaveBoat, nearSide, type Boat } from 
 import { trusts, WHALE } from '../sim/whale.ts'
 import { mine as built, nameFor, shut, whose } from '../sim/locks.ts'
 import { LAKE, SPAWN } from '../sim/terrain.ts'
+import { canvas as canvasOf } from '../sim/pictures.ts'
 import { World, aimAt, josa, type Ev, type Look, type Player, type Tale } from '../sim/world.ts'
 import type { Visit } from '../net/visit.ts'
 import { ALL, ISLE, type Keep, type Woken } from '../net/keep.ts'
+import { album } from './album.ts'
 import { Lines, type Angler } from './angle.ts'
 import { Bang } from './bang.ts'
 import { BeastView } from './beasts.ts'
@@ -37,7 +39,8 @@ import { levelAt } from './level.ts'
 import { NodeView } from './nodes.ts'
 import { and, company, rank, shutOut, WANTED, type Circle } from './others.ts'
 import { PersonView } from './person.ts'
-import { buildHit, groundHit, structHit, targetHit, turns, USEFUL, type Found } from './pick.ts'
+import { buildHit, groundHit, calls, structHit, targetHit, turns, type Found } from './pick.ts'
+import { gallery } from './pictures.ts'
 import { Pins } from './pins.ts'
 import { Scenery } from './scenery.ts'
 import { Sound, type Surface } from './sound.ts'
@@ -79,10 +82,12 @@ const SNOW = C(0xf0ecff)
 const DOZE = 300
 /** What one does with things that are neither cut nor struck. */
 const TAKES: Partial<Record<NodeKind, string>> = { bottle: '읽기', crate: '열기', barrel: '열기', frozenCrate: '깨서 열기', flotsam: '건지기', sunken: '끌어 올리기', cross: '파 보기', coral: '따기', bundle: '풀어 보기' }
+/** What one steps up to in order to paint on it. */
+const PAPERS: PieceId[] = ['easel', 'frame', 'mural', 'banner']
 /** How far above the feet a name hangs over somebody in the saddle. */
 const SADDLE: Partial<Record<Species, number>> = { moose: 3.75, runner: 3.5, mammoth: 5.1 }
 /** What the village calls what one has done. */
-const WRONGS: Record<Crime, string> = { theft: '도둑질', assault: '주먹질', murder: '살인', felling: '마을 나무에 손댄 것' }
+const WRONGS: Record<Crime, string> = { theft: '도둑질', assault: '주먹질', murder: '살인', felling: '마을 나무에 손댄 것', daub: '남의 벽에 그린 그림' }
 
 class Game {
   readonly w: World
@@ -207,6 +212,11 @@ class Game {
     this.look = from.look ?? this.self?.look ?? this.look
     this.stage = new Stage(canvas, settings.quality)
     this.me = visit?.me ?? woken?.me ?? w.players.find((p) => !p.mind) ?? null
+    album.open()
+    Object.assign(gallery, { w, me: this.me?.id ?? 'me', own: (id: string) => album.data(id), fine: settings.quality !== 'low' })
+    // Somewhere else the drawings are kept by whoever looks after the place.
+    if (visit) gallery.send = (id, part, then) => this.act('sketch', [id, part], then)
+    gallery.veil(!settings.pictures, settings.veiled)
   }
 
   async build() {
@@ -565,6 +575,7 @@ class Game {
   private applySettings() {
     this.sound.setVolume(this.settings.volume)
     this.sound.setMusic(this.settings.music)
+    gallery.veil(!this.settings.pictures, this.settings.veiled)
     if (this.quality !== this.settings.quality) {
       this.quality = this.settings.quality
       this.stage.setQuality(this.quality)
@@ -636,6 +647,8 @@ class Game {
       this.sound.suspend(document.hidden || this.gone())
     })
     addEventListener('storage', () => this.gone())
+    // A file that is let go over the page must not take its place.
+    for (const n of ['dragover', 'drop'] as const) addEventListener(n, (e) => e.preventDefault())
     addEventListener('pagehide', () => {
       if (this.leaving) return
       if (this.keep) {
@@ -721,7 +734,7 @@ class Game {
     const p = new THREE.Vector2(((this.mouse.x - r.left) / r.width) * 2 - 1, 1 - ((this.mouse.y - r.top) / r.height) * 2)
     this.ray.setFromCamera(p, this.stage.camera)
     this.hit = groundHit(this.w, this.ray.ray)
-    this.found = this.hit && this.me && !this.ui?.build.on ? targetHit(this.w, this.ray.ray, this.hit, this.me, (x, z) => this.houses.covered(x, z)) : null
+    this.found = this.hit && this.me && !this.ui?.build.on ? targetHit(this.w, this.ray.ray, this.hit, this.me, (x, z) => this.houses.covered(x, z), this.houses.cut) : null
   }
   /** Whoever lies awake while others are about gets up at any press. */
   private rise(): boolean {
@@ -848,12 +861,12 @@ class Game {
     const b = ui!.build
     if (b.remove) {
       if (!first) return
-      const s = structHit(w, this.ray.ray, me!, this.houses.inside)
+      const s = structHit(w, this.ray.ray, me!, this.houses.inside, this.houses.cut)
       if (!s) return
       this.act('dismantle', [s.id], (why) => why && this.refuse(why))
       return
     }
-    const at = buildHit(w, this.ray.ray, b.piece!, this.hit, me!)
+    const at = buildHit(w, this.ray.ray, b.piece!, this.hit, me!, this.houses.cut)
     if (!at) return
     const c = w.canPlace(b.piece!, at.x, at.z, b.r)
     const key = `${c.tx},${c.tz},${c.r}`
@@ -915,7 +928,8 @@ class Game {
     for (const p of w.players) if (p !== me && !p.dead && !this.houses.covered(p.x, p.z)) see({ t: 'person', id: p.id, hit: this.harm(p) }, p.x, p.z, p.mind?.foe === me.id ? 2.5 : 0.5)
     for (const p of w.piles.values()) see({ t: 'pile', id: p.id }, p.x, p.z, 1)
     for (const b of w.boats.values()) if (b.id !== me.aboard && b.own !== 'pirate') see({ t: 'boat', id: b.id }, ...nearSide(b, me.x, me.z), 1)
-    for (const s of w.propsNear(me.x, me.z, 4)) if (USEFUL.includes(s.piece) && !this.houses.covered(s.x, s.z)) see({ t: 'struct', id: s.id }, s.x, s.z, s.piece === 'chair' ? -0.6 : s.piece === 'plot' && s.crop && grown(w, s) < 1 ? -3 : 0.4)
+    for (const s of w.hangs.values()) if (Math.hypot(s.x - me.x, s.z - me.z) < 3 && calls(s, me) && !this.houses.covered(s.x, s.z)) see({ t: 'struct', id: s.id }, s.x, s.z)
+    for (const s of w.propsNear(me.x, me.z, 4)) if (calls(s, me) && !this.houses.covered(s.x, s.z)) see({ t: 'struct', id: s.id }, s.x, s.z, s.piece === 'chair' ? -0.6 : s.piece === 'plot' && s.crop && grown(w, s) < 1 ? -3 : 0.4)
     for (const n of w.nodesNear(me.x, me.z, 5.5)) if (!n.gone) see({ t: 'node', id: n.id }, n.x, n.z, NODES[n.kind].solid)
     if (best) this.act('use', [best])
   }
@@ -948,6 +962,7 @@ class Game {
       case 'KeyC': return ui.toggle('craft')
       case 'KeyB': return ui.setBuild(!ui.build.on)
       case 'KeyK': case 'KeyN': return ui.toggle('me')
+      case 'KeyU': return ui.toggle('art')
       case 'KeyM': return ui.toggleMap()
       case 'KeyP': return ui.toggle('folk')
       case 'KeyR': if (ui.build.on) ui.turnPiece(); return
@@ -960,7 +975,7 @@ class Game {
         if (e.target instanceof HTMLButtonElement) return
         e.preventDefault()
         if (ui.meet.page === 'trade' || ui.meet.page === 'swap') ui.meet.strike()
-        else if (ui.meet.page !== 'talk') ui.talk()
+        else if (ui.meet.page !== 'talk' && ui.meet.page !== 'show') ui.talk()
         return
       case 'Escape': if (!ui.close()) ui.openWin('set'); return
     }
@@ -994,14 +1009,14 @@ class Game {
       const b = ui.build
       if (b.remove) {
         this.ghost.hide()
-        const s = this.mouse.over ? structHit(w, this.ray.ray, me, this.houses.inside) : null
+        const s = this.mouse.over ? structHit(w, this.ray.ray, me, this.houses.inside, this.houses.cut) : null
         U.uGlowColor.value.setRGB(1, 0.35, 0.22)
         if ((s?.id ?? -1) !== this.houses.hover) {
           this.houses.hover = s?.id ?? -1
           this.houses.dirty = true
         }
       } else {
-        const at = this.mouse.over || coarse ? buildHit(w, this.ray.ray, b.piece!, this.hit, me) : null
+        const at = this.mouse.over || coarse ? buildHit(w, this.ray.ray, b.piece!, this.hit, me, this.houses.cut) : null
         if (at) {
           const c = w.canPlace(b.piece!, at.x, at.z, b.r)
           const enough = w.bill(b.piece!, b.mat, me).every((q) => w.count(me, q.id) >= q.n)
@@ -1087,7 +1102,8 @@ class Game {
       const g = grown(w, s)
       return s.crop ? [`${item(s.crop.id).name} 밭`, g < 1 ? `${Math.floor(g * 100)}% 자람` : s.own ? '남의 밭에서 거두기' : '거두기'] : ['빈 밭', '심기']
     }
-    const does: Record<string, string> = { chest: '열기', bed: s.own ? '' : '눕기', tent: s.own ? '' : '눕기', campfire: '굽기', bench: '만들기', furnace: '녹이기', stall: '보기', sign: s.own ? '읽기' : '쓰기', chair: '앉기' }
+    const does: Record<string, string> = { chest: '열기', bed: s.own ? '' : '눕기', tent: s.own ? '' : '눕기', campfire: '굽기', bench: '만들기', furnace: '녹이기', stall: '보기', sign: s.own ? '읽기' : '쓰기', chair: '앉기', easel: '그리기', mural: '그리기', banner: '그리기', frame: '그림 걸기' }
+    if (s.art && s.piece !== 'rug' && gallery.open(s.art.id)) return [s.art.title, `${s.art.by} 그림`]
     // Whose it is matters where one could take something out, or lie down.
     const other = !s.own && !built(me!, s) && ['chest', 'stall', 'bed', 'tent', 'sign'].includes(s.piece)
     if (s.lock && shut(w, me!, s)) return [`${nameFor(w, s.lock.by)}의 ${PIECES[s.piece].name}`, w.count(me!, 'wire') ? '곁쇠로 따기' : '잠겨 있음']
@@ -1288,8 +1304,7 @@ class Game {
       }
       case 'died':
         if (!mine) break
-        ui.close()
-        ui.setBuild(false)
+        while (ui.close());
         sound.death()
         setTimeout(() => ui.veil(true, '쓰러졌습니다', e.lost ? '가방은 쓰러진 자리에 푸른 빛으로 남습니다. 옷과 기술은 그대로입니다.' : '잃은 것은 없습니다.'), 1100)
         this.asleep = true
@@ -1319,9 +1334,14 @@ class Game {
           sound.read()
           ui.letter('팻말', s.text ?? '아무것도 적혀 있지 않습니다')
         } else if (s.piece === 'sign' && !built(me, s)) {
+          if (s.art && !s.text) return ui.atelier.look(s.art, s)
           sound.read()
           ui.letter('팻말', s.text ?? '아무것도 적혀 있지 않습니다')
         } else if (s.piece === 'sign' || s.piece === 'plot') ui.openSpot(s)
+        else if (PAPERS.includes(s.piece)) {
+          if (typeof canvasOf(w, me, 's', s.id) !== 'string') ui.openArt(s)
+          else if (s.art) ui.atelier.look(s.art, s)
+        }
         else ui.openCraft(s.piece === 'campfire' ? '요리' : s.piece === 'furnace' ? '제련' : '옷')
         break
       }
@@ -1530,6 +1550,44 @@ class Game {
         sound.eat()
         this.pins.float('heal', `${item(e.id).name}`, me.x, me.y + 2, me.z, 1, 0.7)
         break
+      case 'painted': {
+        houses.changed()
+        if (!this.near(e.x, e.z)) break
+        const y = e.on === 's' ? (w.structs.get(e.id)?.y ?? 0) + 1.3 : lvl(e.x, e.z) + (e.on === 'b' ? 2.4 : 1.2)
+        this.drops(e.art, e.x, y, e.z, 16, 1.7)
+        const title = w.pictures.get(e.art)?.name ?? ''
+        if (!mine) {
+          this.sound.pop()
+          break
+        }
+        sound.made(e.q)
+        ui.log(`‘${title}’${josa(title, '을', '를')} 그렸습니다`, { skill: true })
+        if (e.q >= 2) ui.news(`‘${title}’`, e.q === 3 ? '붓끝에서 걸작이 나왔습니다' : '뛰어난 솜씨로 그려졌습니다')
+        break
+      }
+      case 'hung':
+        houses.changed()
+        if (!this.near(e.x, e.z)) break
+        if (e.on) sound.place(false)
+        else sound.undo()
+        break
+      case 'admired': {
+        const q = this.person(e.who)
+        if (!q || !this.near(q.x, q.z) || houses.covered(q.x, q.z)) break
+        if (e.how === 'love') this.pins.float('note love', '♥', q.x, q.y + 2.35, q.z, 1.3, 0.7)
+        if (!e.n) break
+        this.pins.float('note gold', `+${e.n}`, e.x, lvl(e.x, e.z) + 1.5, e.z, 1.4, 0.8)
+        sound.coins()
+        break
+      }
+      case 'flag':
+        houses.changed()
+        if (mine) {
+          ui.news(`‘${w.pictures.get(e.art)?.name ?? ''}’`, `${this.nameOf(e.who)}의 사람들이 이 그림을 깃발로 올렸습니다`)
+          sound.promise()
+        }
+        if (this.near(e.x, e.z)) this.drops(e.art, e.x, lvl(e.x, e.z) + 2.4, e.z, 20, 2)
+        break
       case 'dyed':
         if (!mine) break
         sound.made(1)
@@ -1670,6 +1728,7 @@ class Game {
     sound.toil(a.what, p.x, p.z)
     const far = { hoe: 1.15, sow: 0.7, reap: 0.7, stoke: 0.9, stir: 0.85 }[a.what as string] ?? 0.6
     const [x, z] = [p.x + Math.sin(p.dir) * far, p.z + Math.cos(p.dir) * far]
+    if (a.what === 'paint') return this.drops(a.art!, x, p.y + (a.low ? 0.25 : 1.25), z, 2, 0.5)
     if (a.what === 'forge') {
       fx.impact(x, p.y + 0.92, z, 0xffcf7a)
       for (let i = 0; i < 4; i++) fx.add({ x, y: p.y + 0.95, z, vx: (Math.random() - 0.5) * 2.6, vy: 1 + Math.random() * 1.8, vz: (Math.random() - 0.5) * 2.6, life: 0.5, size: 0.07, grow: 0.3, color: C(0xffa63c), shape: SHAPE.dot, add: true, lit: true, grav: 7 })
@@ -1678,6 +1737,11 @@ class Game {
     else if (a.what === 'reap') fx.leaves(x, p.y + 0.4, z, 3, C(0xd9b04c), 0.3)
     else if (a.what === 'stoke') for (let i = 0; i < 4; i++) fx.add({ x, y: p.y + 0.5, z, vx: (Math.random() - 0.5) * 0.7, vy: 1 + Math.random(), vz: (Math.random() - 0.5) * 0.7, life: 0.9, size: 0.07, grow: 0.3, color: C(0xff8a3a), shape: SHAPE.dot, add: true, lit: true, drag: 1 })
     else if (a.what === 'stir') fx.add({ x, y: p.y + 0.75, z, vy: 0.6, life: 1.1, size: 0.3, grow: 2, color: C(0xfff4e4), a: 0.3, shape: SHAPE.puff, drag: 0.6 })
+  }
+  /** Drops of paint in the colours of a drawing. */
+  private drops(art: string, x: number, y: number, z: number, n: number, k = 1) {
+    const pal = gallery.open(art) ? gallery.shown(art)?.pal : undefined
+    for (let i = 0; i < n; i++) this.fx.add({ x, y: y + (Math.random() - 0.3) * 0.5, z, vx: (Math.random() - 0.5) * 1.5 * k, vy: 0.3 + Math.random() * 1.1 * k, vz: (Math.random() - 0.5) * 1.5 * k, life: 0.55 + Math.random() * 0.3, size: 0.05 + Math.random() * 0.05, grow: 0.5, color: C(pal?.length ? pal[Math.floor(Math.random() * pal.length)] : 0xd9b27c), shape: SHAPE.dot, drag: 0.6, grav: 6 })
   }
   /** One pull of the arms through the water. */
   private stroked(p: Player) {
@@ -2060,6 +2124,7 @@ class Game {
     const { decor } = this.scenery.now
     decor.see(f.x, f.z, R)
     this.nodes.update(dt, f, R)
+    gallery.tick()
     this.houses.openChest = this.ui?.openChest ?? -1
     this.houses.update(dt, spot, f, R, st.yaw, st.dark)
     this.beasts.update(dt, f, R + 4, st.dark)
@@ -2132,8 +2197,13 @@ class Game {
         this.save()
       }
     }
+    // While one draws, what lies behind the sheet is only looked after now and then.
+    this.veiled = this.ui?.drawing ? this.veiled + dt : 9
+    if (this.veiled < 0.4) return
+    this.veiled = 0
     st.draw()
   }
+  private veiled = 0
 
   /** Names, bars and speech over heads. */
   private labels(dt: number) {
@@ -2203,7 +2273,7 @@ function story(news: Tale[]): string {
 
 async function start(from: Next) {
   await progress(0.04)
-  let settings: Settings = { volume: 0.8, music: 0.7, quality: coarse ? 'low' : 'mid', auto: true, names: true, hands: 'mouse', guests: true }
+  let settings: Settings = { volume: 0.8, music: 0.7, quality: coarse ? 'low' : 'mid', auto: true, names: true, hands: 'mouse', guests: true, pictures: true, veiled: [] }
   settings = { ...settings, ...readSettings() }
   const door = new Door(soul())
   if (from.all) {

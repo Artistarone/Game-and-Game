@@ -255,7 +255,7 @@ export function toolGeo(s: Stack): THREE.BufferGeometry | null {
   return g.build()
 }
 /** Small things that only come out for the work at hand. */
-export type Prop = 'hoe' | 'ladle' | 'mallet' | 'needle' | 'none'
+export type Prop = 'hoe' | 'ladle' | 'mallet' | 'needle' | 'brush' | 'none'
 /** How far up the shaft the left hand goes, for those that take two. */
 export const PROP_HOLD: Partial<Record<Prop, number>> = { hoe: 0.4 }
 export function heldGeo(p: Prop): THREE.BufferGeometry {
@@ -274,6 +274,11 @@ export function heldGeo(p: Prop): THREE.BufferGeometry {
       g.move(0, -0.012, 0.34, () => g.box(0.062, 0.17, 0.068, C(0x77738f), 0.012, true))
       g.move(0, -0.1, 0.34, () => g.box(0.074, 0.024, 0.08, C(0xa9a5c4), 0.008, true))
     })
+  } else if (p === 'brush') {
+    handle(g, 'birch', -0.13, 0.17, 0.0095)
+    ferrule(g, 0.16, 0.2, 0.0135, C(0xb98a4a))
+    // Thick hair, still wet at the tip.
+    g.loft([{ p: [0, 0, 0.198], r: [0.016, 0.011] }, { p: [0, 0, 0.23], r: [0.023, 0.014] }, { p: [0, 0, 0.262], r: [0.017, 0.01], c: C(0xc23c30) }, { p: [0, 0, 0.292], r: [0.002, 0.002], c: C(0xc23c30) }], 7, C(0x5a3a30), { flat: true })
   } else if (p === 'needle') g.finish(1, 0.1, () => g.move(0, 0, 0.09, () => g.box(0.006, 0.006, 0.12, C(0xe6e4f2), 0.001, true)))
   return g.build()
 }

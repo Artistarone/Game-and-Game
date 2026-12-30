@@ -6,7 +6,7 @@ import { clamp, hash2, mulberry, type Rng } from '../sim/rng.ts'
 import { ITEMS, PIECES, item, type ItemId, type PieceId, type Stack } from '../sim/data.ts'
 import { grown } from '../sim/field.ts'
 import { HULLS, type Boat } from '../sim/sea.ts'
-import type { Struct, World } from '../sim/world.ts'
+import { edgeKey, edgeOf, type Struct, type World } from '../sim/world.ts'
 import { Batch } from './batch.ts'
 import { C, Geo, curve, mix, norm, ramp, type Paint, type V3 } from './geo.ts'
 import { boulder, shard, stonePaint } from './flora.ts'
@@ -16,6 +16,8 @@ import { iconGeo } from './things.ts'
 import { crest } from './gear.ts'
 import { boatGeo } from './hulls.ts'
 import { lambert, stylize, U } from './style.ts'
+import { carpetGeo, easelGeo, fit, FLAG, frameGeo, patchOf, plasterGeo, ROOM, smallGeo, smallPatch, step as inSteps } from './frames.ts'
+import { gallery, Prints, type Shine } from './pictures.ts'
 
 const WALL = 2.5
 /** How much a roof climbs over one tile. */
@@ -465,7 +467,8 @@ function ringOfStones(g: Geo, R: number, y: number, h: number, d: number, n: num
   }
 }
 
-function propGeo(piece: PieceId, m: ItemId): Geo {
+/** `size` is that of the drawing on it, if there is one. */
+function propGeo(piece: PieceId, m: ItemId, size?: [number, number]): Geo {
   const g = new Hewn()
   const tags = (ITEMS[m] as { tags?: string[] } | undefined)?.tags
   const c = tags?.includes('handle') ? timber(m) : C(ITEMS[m].color)
@@ -581,7 +584,11 @@ function propGeo(piece: PieceId, m: ItemId): Geo {
       for (const y of [0.66, 0.86]) g.move(0, y, -0.18, () => board(g, 0.38, 0.14, 0.06, c, r))
       g.move(0, 0.49, 0.02, () => g.box(0.4, 0.07, 0.38, C(0x9c3a3c), 0.025, true))
       break
+    case 'frame': return frameGeo(m, ...(size ?? [1, 0.75]))
+    case 'easel': return easelGeo(m, ...(size ?? [0.88, 0.7]))
+    case 'mural': return plasterGeo()
     case 'rug':
+      if (size && m === 'fiber') return carpetGeo(...size)
       if (m === 'fiber') {
         for (let i = 0; i < 6; i++) {
           const R = 0.8 - i * 0.13
@@ -589,7 +596,8 @@ function propGeo(piece: PieceId, m: ItemId): Geo {
         }
       } else {
         const pts: P2[] = [[0, 0.98], [0.2, 0.8], [0.62, 0.86], [0.58, 0.5], [0.48, 0.02], [0.64, -0.5], [0.34, -0.58], [0.1, -0.88], [-0.1, -0.88], [-0.34, -0.58], [-0.64, -0.5], [-0.48, 0.02], [-0.58, 0.5], [-0.62, 0.86], [-0.2, 0.8]]
-        const fur = m === 'hideMoose' ? C(0x4a3a40) : mix(c, C(0x7a5a50), 0.25)
+        // Painted on is the side without hair.
+        const fur = size ? mix(C(0xd9b083), c, 0.16) : m === 'hideMoose' ? C(0x4a3a40) : mix(c, C(0x7a5a50), 0.25)
         pts.forEach((p, i) => {
           const q = pts[(i + 1) % pts.length]
           g.leaf([[0, 0.05, 0.05], [q[0] * 0.86, 0.04, q[1] * 0.86], [p[0] * 0.86, 0.04, p[1] * 0.86]], norm([p[0] * 0.3, 1, p[1] * 0.3]), ramp(fur, 0.44 + (i % 3) * 0.08))
@@ -638,12 +646,9 @@ function propGeo(piece: PieceId, m: ItemId): Geo {
       // Cloth with a pale border and the island's crest, cut into two tails.
       const dye = mix(C((ITEMS[m] as { dye?: number }).dye ?? ITEMS[m].color), C(0x4a2434), 0.34)
       const trim = C(0xe6d2b2)
-      const [W, L] = [0.46, 1.86]
-      const fold = (x: number, t: number) => 0.14 + Math.sin(x * 7 + t * 2.4) * 0.03 * t + t * 0.05
-      const end = (x: number) => L - 0.02 - (1 - Math.abs(x)) * 0.4
-      const cloth = (x: number, y: number, up = 0): V3 => [x * W, 2.7 - y, fold(x, y / L) + up]
-      g.bend = (_x, y) => Math.max(0, 2.6 - y) * 0.05
-      const nx = 6
+      const { W, L, nx, fold, end } = FLAG
+      const cloth = (x: number, y: number, up = 0): V3 => [x * W, FLAG.top - y, fold(x, y / L) + up]
+      g.bend = (_x, y) => FLAG.sway(y)
       for (let i = 0; i < nx; i++) {
         const [a, b] = [(i / nx) * 2 - 1, ((i + 1) / nx) * 2 - 1]
         for (let j = 0; j < 5; j++) {
@@ -659,7 +664,7 @@ function propGeo(piece: PieceId, m: ItemId): Geo {
         }
         for (const s of [1, -1]) g.leaf([cloth(a, end(a) - 0.13, s * 0.012), cloth(b, end(b) - 0.13, s * 0.012), cloth(b, end(b), s * 0.012), cloth(a, end(a), s * 0.012)], [0, 0.3, s], ramp(trim, s > 0 ? 0.56 : 0.4))
       }
-      crest(g, (x, y) => cloth(x * 0.62, 0.72 - y * 0.29, 0.016), () => ramp(trim, 0.56), [0, 2, -1])
+      if (!size) crest(g, (x, y) => cloth(x * 0.62, 0.72 - y * 0.29, 0.016), () => ramp(trim, 0.56), [0, 2, -1])
       g.bend = () => 0
       break
     }
@@ -757,7 +762,7 @@ function propGeo(piece: PieceId, m: ItemId): Geo {
         for (const [y, w] of [[0.15, 0.98], [-0.13, 0.9]]) g.move(0, y, 0, () => board(g, w, 0.27, 0.07, c, r, 0.03), 0, 0, (r() - 0.5) * 0.03)
         g.finish(0.6, 0, () => { for (const y of [0.15, -0.13]) for (const x of [-0.06, 0.06]) g.move(x, y, 0.045, () => g.box(0.04, 0.04, 0.03, IRON, 0.01, true)) })
         // Somebody has written on it.
-        for (const [y, list] of [[0.15, [[-0.32, 0.16], [-0.13, 0.12], [0.2, 0.2], [0.38, 0.08]]], [-0.13, [[-0.28, 0.2], [0.02, 0.24], [0.27, 0.1]]]] as [number, [number, number][]][]) for (const [x, w] of list) g.move(x, y + (r() - 0.5) * 0.05, 0.039, () => g.box(w, 0.032, 0.008, ramp(d, 0.2), 0.002, true), 0, 0, (r() - 0.5) * 0.12)
+        if (!size) for (const [y, list] of [[0.15, [[-0.32, 0.16], [-0.13, 0.12], [0.2, 0.2], [0.38, 0.08]]], [-0.13, [[-0.28, 0.2], [0.02, 0.24], [0.27, 0.1]]]] as [number, [number, number][]][]) for (const [x, w] of list) g.move(x, y + (r() - 0.5) * 0.05, 0.039, () => g.box(w, 0.032, 0.008, ramp(d, 0.2), 0.002, true), 0, 0, (r() - 0.5) * 0.12)
       }, 0, -0.08, -0.03)
       break
     default:
@@ -877,6 +882,10 @@ export class HouseView {
   private readonly roofs = stylize(lambert({ side: THREE.DoubleSide }), { fx: true, hole: true, rim: 0.25, key: 'roof' })
   private readonly glass = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.86, side: THREE.DoubleSide })
   private readonly panes: THREE.InstancedMesh
+  private readonly prints = new Prints()
+  /** What there was to be seen of the drawings the last time, and whether somebody was painting. */
+  private rev = -1
+  private busy = false
   dirty = true
   hover = -1
   lights: Light[] = []
@@ -900,7 +909,7 @@ export class HouseView {
     this.panes.frustumCulled = false
     this.panes.setColorAt(0, WHITE)
     this.panes.count = 0
-    this.group.add(this.panes)
+    this.group.add(this.panes, this.prints.group)
   }
 
   private batch(key: string, make: () => Geo | THREE.BufferGeometry, mat: THREE.Material): Batch {
@@ -945,6 +954,12 @@ export class HouseView {
     }
   }
 
+  /** Whether a wall, or the one something hangs on, has given way to the view. */
+  readonly cut = (s: Struct): boolean => {
+    const wall = PIECES[s.piece].layer === 'hang' ? this.world.edges.get(edgeKey(...edgeOf(s.tx, s.tz, s.r))) : s
+    return !!wall && (this.wallCut.get(wall.id) ?? 0) > 0.5
+  }
+
   /** Whether a place lies under a roof that is closed, at least `edge` metres in from its rim. */
   covered(x: number, z: number, edge = 0): boolean {
     for (const [a, b] of edge ? [[-edge, -edge], [edge, -edge], [-edge, edge], [edge, edge]] : [[0, 0]]) {
@@ -980,6 +995,12 @@ export class HouseView {
       if (near || this.doors.has(s.id)) this.dirty = true
     }
     if (this.openChest >= 0 || this.lids.size) this.dirty = true
+    // Drawings that are being painted right now, and how far they are.
+    const work = new Map<number, [id: string, done: number]>()
+    for (const q of w.players) if (q.act.k === 'toil' && q.act.on === 's' && q.act.art && q.act.id !== undefined) work.set(q.act.id, [q.act.art, clamp(q.act.t / q.act.len)])
+    if (this.busy || work.size || this.rev !== gallery.rev) this.dirty = true
+    this.busy = work.size > 0
+    this.rev = gallery.rev
     // Now and then, a look at what has grown and what has been sold.
     if ((this.glance -= dt) < 0) {
       this.glance = 0.5
@@ -987,7 +1008,7 @@ export class HouseView {
       for (const s of w.structs.values()) {
         if (Math.hypot(s.x - focus.x, s.z - focus.z) > radius + 3) continue
         if (s.crop) sum += s.id + s.crop.id + stageOf(grown(w, s))
-        else if (s.piece === 'stall') for (const q of s.box!) sum += q ? q.id[0] + q.id.length : '-'
+        else if (s.piece === 'stall') for (const q of s.box!) sum += q ? q.id[0] + q.id.length + (q.make?.art ?? '') : '-'
       }
       if (sum !== this.glanced) this.dirty = true
       this.glanced = sum
@@ -997,6 +1018,7 @@ export class HouseView {
     this.dirty = false
 
     for (const b of this.batches.values()) b.n = 0
+    this.prints.begin()
     const M = new THREE.Matrix4()
     const Q = new THREE.Quaternion()
     const Q2 = new THREE.Quaternion()
@@ -1022,6 +1044,20 @@ export class HouseView {
     this.lights = lit
     const camX = Math.sin(yaw)
     const camZ = Math.cos(yaw)
+    /** Shows what is painted on something, and tells how large it has become. */
+    const paint = (s: Struct, m: THREE.Matrix4, o: Shine): [number, number] | undefined => {
+      const now = work.get(s.id)
+      const id = now?.[0] ?? s.art?.id
+      if (!gallery.open(id)) return undefined
+      const far = Math.hypot(s.x - focus.x, s.z - focus.z)
+      const sheet = gallery.sheet(id, far)
+      if (!sheet) return undefined
+      const patch = patchOf(w, s, id, sheet.w, sheet.h, (w.pictures.get(id)?.mood.full ?? 0) > 0.96)
+      if (patch) this.prints.add(id, patch, m, far, { ...o, done: now?.[1] ?? 1 })
+      const room = s.piece === 'rug' ? ROOM.carpet : s.piece in ROOM ? ROOM[s.piece as keyof typeof ROOM] : null
+      return room ? (fit(sheet.w, sheet.h, room[0], room[1]).map(inSteps) as [number, number]) : [1, 1]
+    }
+    const hung: [Struct, number, number, number][] = []
     for (const s of w.structs.values()) {
       if (Math.hypot(s.x - focus.x, s.z - focus.z) > radius + 3) continue
       const t0 = this.born.get(s.id)
@@ -1085,11 +1121,16 @@ export class HouseView {
         const key = `${s.tx},${s.tz}`
         const f = step(this.open, key, this.region.has(key) ? 1 : 0, 4)
         this.batch(`roof${s.mat}${roofKey(shape)}`, () => roofGeo(s.mat, shape), this.roofs).add(M.compose(P.set(s.x, s.y + lift, s.z), Q.identity(), S.set(1, grow, 1)), tint, -9, glow, f)
-      } else {
+      } else if (layer === 'hang') hung.push([s, grow, lift, glow])
+      else {
         const a = s.r * (Math.PI / 2)
         Q.setFromAxisAngle(up, a)
         const all = s.piece === 'sign' && s.own === 'village'
-        this.batch((all ? 'notice' : s.piece) + s.mat, () => (all ? noticeGeo(s.mat) : propGeo(s.piece, s.mat)), this.wood).add(M.compose(P.set(s.x, s.y + lift, s.z), Q, S.setScalar(grow)), tint, -9, glow, 0)
+        M.compose(P.set(s.x, s.y + lift, s.z), Q, S.setScalar(grow))
+        const size = s.art || work.has(s.id) ? paint(s, M, { glow }) : undefined
+        // Only frames and rugs grow with what is on them.
+        const kind = size ? (s.piece === 'easel' || (s.piece === 'rug' && s.mat === 'fiber') ? size.join('x') : '+') : ''
+        this.batch((all ? 'notice' : s.piece) + s.mat + kind, () => (all ? noticeGeo(s.mat) : propGeo(s.piece, s.mat, size)), this.wood).add(M, tint, -9, glow, 0)
         if (s.crop) {
           const { id } = s.crop
           const k = stageOf(grown(w, s))
@@ -1098,6 +1139,15 @@ export class HouseView {
         if (s.piece === 'stall') s.box!.filter((q) => q && q.id !== 'coin').slice(0, 8).forEach((q, i) => {
           const [x, z] = [-0.72 + (i % 4) * 0.48, i < 4 ? 0.2 : -0.14]
           P.set(s.x + x * Math.cos(a) + z * Math.sin(a), s.y + 0.9 - (z + 0.2) * 0.12 + lift, s.z - x * Math.sin(a) + z * Math.cos(a))
+          const art = q!.id === 'painting' ? q!.make?.art : undefined
+          const sheet = gallery.open(art) ? gallery.sheet(art, 6) : null
+          if (sheet) {
+            const size = fit(sheet.w, sheet.h, 0.42, 0.36)
+            M.compose(P, Q, S.setScalar(grow))
+            this.prints.add(art!, smallPatch(...size), M, 6, { glow })
+            const [w2, h2] = size.map(inSteps)
+            return this.batch(`small${w2}x${h2}`, () => smallGeo(w2, h2), this.wood).add(M, WHITE, -9, glow, 0)
+          }
           this.batch(`good${q!.id}${q!.make?.parts.join() ?? ''}${q!.make?.dye ?? ''}`, () => goodGeo(q!), this.wood).add(M.compose(P, Q, S.setScalar(grow)), WHITE, -9, glow, 0)
         })
         if (s.piece === 'chest') {
@@ -1118,6 +1168,16 @@ export class HouseView {
         }
       }
     }
+    // What hangs on a wall gives way together with it, so it comes after all walls.
+    for (const [s, grow, lift, glow] of hung) {
+      const wall = w.edges.get(edgeKey(...edgeOf(s.tx, s.tz, s.r)))
+      const fade = wall ? (this.wallCut.get(wall.id) ?? 0) : 0
+      M.compose(P.set(s.x, s.y + lift, s.z), Q.setFromAxisAngle(up, s.r * (Math.PI / 2)), S.setScalar(grow))
+      const size = s.art || work.has(s.id) ? paint(s, M, { glow, fade, wall: true }) : undefined
+      const v = 0.96 + hash2(s.id, 3) * 0.07
+      this.batch(s.piece + s.mat + (size && s.piece === 'frame' ? size.join('x') : ''), () => propGeo(s.piece, s.mat, size), this.walls).add(M, tint.setRGB(v, v, v), -9, glow, fade)
+    }
+    this.prints.end()
     for (const b of this.batches.values()) b.end()
     this.panes.count = panes
     this.panes.visible = panes > 0
@@ -1192,8 +1252,8 @@ export class Ghost {
     const layer = PIECES[piece].layer
     this.group.visible = true
     this.group.position.set(at.x, at.y + (layer === 'floor' ? 0.01 : 0.004), at.z)
-    this.group.rotation.y = layer === 'edge' ? (at.r === 1 ? Math.PI / 2 : 0) : layer === 'prop' || layer === 'boat' ? at.r * (Math.PI / 2) : 0
-    const [wide, long] = layer === 'edge' ? [1, 0.1] : layer === 'prop' ? [0.5, 0.5] : layer === 'boat' ? [HULLS[piece as Boat['kind']].wide, HULLS[piece as Boat['kind']].len] : [1, 1]
+    this.group.rotation.y = layer === 'edge' ? (at.r === 1 ? Math.PI / 2 : 0) : layer === 'prop' || layer === 'boat' || layer === 'hang' ? at.r * (Math.PI / 2) : 0
+    const [wide, long] = layer === 'edge' || layer === 'hang' ? [1, 0.1] : layer === 'prop' ? [0.5, 0.5] : layer === 'boat' ? [HULLS[piece as Boat['kind']].wide, HULLS[piece as Boat['kind']].len] : [1, 1]
     this.frame.scale.set(wide, 1, long)
     this.mat.color.set(at.ok ? 0xffffff : 0xff6a52)
     this.mat.emissive.set(at.ok ? 0x3fd0a0 : 0xe03a20)

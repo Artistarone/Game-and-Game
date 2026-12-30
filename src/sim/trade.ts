@@ -5,6 +5,8 @@ import { DISHES, RECIPES, item, stackMax, type ItemId, type Stack, type Tag } fr
 import { clamp } from './rng.ts'
 import { personOf } from './people.ts'
 import { feel, stir, warm } from './law.ts'
+import { priceOf } from './pictures.ts'
+import { adores, fancy, housed } from './tastes.ts'
 import type { Bag, Player, World } from './world.ts'
 
 /** Everything is counted in shells. */
@@ -18,6 +20,7 @@ const WORTH: Partial<Record<ItemId, number>> = {
 }
 const CARE = [0.7, 1, 1.7, 3.4]
 export function worth(s: Pick<Stack, 'id' | 'make'>): number {
+  if (s.id === 'painting') return priceOf(s)
   if (!s.make || s.id === 'chart') return WORTH[s.id] ?? 2
   const sum = (n: (i: number) => number) => s.make!.parts.reduce((v, p, i) => v + (WORTH[p] ?? 1) * n(i), 0)
   if (DISHES.includes(s.id)) return (sum(() => 1) * 1.5 + 2) * CARE[s.make.q]
@@ -45,7 +48,7 @@ export function ask(p: Player, q: Player, s: Stack, n: number): number {
 export function bid(p: Player, q: Player, s: Stack, n: number): number {
   if (s.id === 'coin') return n
   const v = worth(s)
-  const care = likes(q, s.id) ? 1.5 : wants(q, s.id) ? 1.15 : q.band === 'raider' ? 0.85 : s.make ? 0.7 : 0.6
+  const care = s.id === 'painting' ? fancy(q, s) : likes(q, s.id) ? 1.5 : wants(q, s.id) ? 1.15 : q.band === 'raider' ? 0.85 : s.make ? 0.7 : 0.6
   const P = plenty(q, s.id, v) * (wants(q, s.id) || likes(q, s.id) ? 1.6 : 1)
   let sum = 0
   if (s.make) sum = n
@@ -85,8 +88,8 @@ export function deal(w: World, p: Player, q: Player, give: Lot[], take: Lot[]): 
   if (!room(p.bag, gone, take.map(([i, n]) => ({ ...q.bag[i]!, n })))) return '가방에 자리가 없습니다'
   const mine = give.map((l) => lift(p.bag, l)).filter((s): s is Stack => !!s)
   const theirs = take.map((l) => lift(q.bag, l)).filter((s): s is Stack => !!s)
-  const loved = mine.some((s) => likes(q, s.id))
-  for (const s of mine) stow(q, s)
+  const loved = mine.some((s) => likes(q, s.id) || adores(q, s))
+  for (const s of mine) keep(w, q, s)
   for (const s of theirs) w.give(p, s)
   const over = v.give - v.take
   const gift = !theirs.length && over >= 0.5
@@ -97,6 +100,11 @@ export function deal(w: World, p: Player, q: Player, give: Lot[], take: Lot[]): 
   w.gain(p, 'trade', gift ? 0.4 : clamp((v.give + v.take) / 30, 0.3, 2.4))
   w.emit({ t: 'deal', by: p.id, who: q.id, gift, loved })
   return null
+}
+/** What somebody of the island has got: a painting they love goes up at home, everything else into the bag. */
+export function keep(w: World, q: Player, s: Stack) {
+  if (!q.mind!.hang && adores(q, s) && housed(w, q)) q.mind!.hang = s
+  else stow(q, s)
 }
 /** Puts a thing in an islander's bag. When it is full they let the cheapest go. */
 export function stow(q: Player, s: Stack) {

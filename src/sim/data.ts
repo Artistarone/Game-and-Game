@@ -3,7 +3,7 @@
 
 import type { Biome, LandId } from './land.ts'
 
-export type SkillId = 'wood' | 'mine' | 'forage' | 'craft' | 'build' | 'cook' | 'fight' | 'bow' | 'spell' | 'tame' | 'farm' | 'fish' | 'trade' | 'sneak'
+export type SkillId = 'wood' | 'mine' | 'forage' | 'craft' | 'build' | 'cook' | 'fight' | 'bow' | 'spell' | 'tame' | 'farm' | 'fish' | 'trade' | 'sneak' | 'paint'
 
 export const SKILLS: Record<SkillId, { name: string; job: string; how: string }> = {
   wood: { name: '벌목', job: '나무꾼', how: '나무를 벨수록 늘어납니다' },
@@ -20,6 +20,7 @@ export const SKILLS: Record<SkillId, { name: string; job: string; how: string }>
   fish: { name: '낚시', job: '낚시꾼', how: '물고기를 낚을수록 늘어납니다' },
   trade: { name: '흥정', job: '장사꾼', how: '사고팔수록 늘어납니다' },
   sneak: { name: '밤손', job: '밤손님', how: '남몰래 집어 올수록 늘어납니다' },
+  paint: { name: '그림', job: '화가', how: '그리고, 그 그림을 누가 좋아할수록 늘어납니다' },
 }
 export const SKILL_IDS = Object.keys(SKILLS) as SkillId[]
 
@@ -145,6 +146,7 @@ export const ITEMS = {
   chart: { name: '보물 지도', kind: 'use', color: 0xe8cf9a, desc: '누군가 표시를 해 두었습니다. 펼치면 그 자리가 지도에 새겨집니다.' },
   lock: { name: '자물쇠', kind: 'use', color: 0x8f8ba4, desc: '상자를 열고 채웁니다. 단단한 쇠일수록 오래 버팁니다.' },
   wire: { name: '곁쇠', kind: 'use', color: 0x9fa5a3, desc: '남의 자물쇠를 따는 가는 쇠. 서두르면 부러집니다.' },
+  painting: { name: '그림', kind: 'use', color: 0xe9d9b6, desc: '액자나 이젤에 걸고, 팔고, 선물합니다. 좋아하는 사람은 저마다 다릅니다.' },
   bandage: { name: '풀 붕대', kind: 'use', color: 0xdfe3b8, heal: 40, desc: '감고 있으면 상처가 서서히 아뭅니다.' },
   axe: { name: '도끼', kind: 'gear', color: 0x9fa5a3, slot: 'hand', desc: '나무를 벱니다.' },
   pick: { name: '곡괭이', kind: 'gear', color: 0x9fa5a3, slot: 'hand', desc: '바위를 캡니다.' },
@@ -185,6 +187,10 @@ export interface Make {
   dye?: number
   /** Where the cross on a chart is. */
   at?: [number, number]
+  /** The drawing on it, what it is called, and which one after the first this is. */
+  art?: string
+  title?: string
+  no?: number
 }
 export interface Stack {
   id: ItemId
@@ -260,6 +266,7 @@ export function nameOf(s: Pick<Stack, 'id' | 'make'>): string {
   const base = item(s.id)
   if (!s.make) return base.name
   const p = s.make.parts
+  if (s.id === 'painting') return `그림 ‘${s.make.title ?? ''}’`
   if (s.id === 'skewer') {
     const a = item(p[0]).adj
     const b = item(p[1]).adj
@@ -296,7 +303,7 @@ export const STAT_NAMES: Partial<Record<keyof Stats, string>> = {
 }
 export function statsOf(s: Pick<Stack, 'id' | 'make'>): Stats {
   const d = item(s.id)
-  if (!s.make || s.id === 'chart') return d.kind === 'food' || d.heal ? { fill: d.fill, heal: d.heal } : {}
+  if (!s.make || s.id === 'chart' || s.id === 'painting') return d.kind === 'food' || d.heal ? { fill: d.fill, heal: d.heal } : {}
   const q = Q_MUL[s.make.q]
   const [a, b, c] = s.make.parts.map(item)
   const force = b?.hard ? 0.55 + b.hard * 0.45 : 0.92
@@ -341,11 +348,13 @@ export type PieceId =
   | 'floor' | 'wall' | 'window' | 'door' | 'roof' | 'fence'
   | 'campfire' | 'bench' | 'furnace' | 'chest' | 'bed' | 'lamp' | 'table' | 'chair' | 'rug' | 'pot' | 'banner' | 'tent'
   | 'plot' | 'stall' | 'sign' | 'moonlamp'
+  | 'easel' | 'frame' | 'mural'
 export interface PieceDef {
   name: string
   desc: string
   group: '집' | '살림' | '마당' | '바다'
-  layer: 'floor' | 'edge' | 'roof' | 'prop' | 'boat'
+  /** `hang` is on one side of a wall. */
+  layer: 'floor' | 'edge' | 'roof' | 'prop' | 'boat' | 'hang'
   /** First cost entry is the material that decides the colour. */
   cost: { tag?: Tag; id?: ItemId; n: number }[]
   /** Radius that blocks walking, for props. */
@@ -370,7 +379,10 @@ export const PIECES: Record<PieceId, PieceDef> = {
   chair: { name: '의자', desc: '집을 집답게 만듭니다.', group: '살림', layer: 'prop', cost: [{ tag: 'wood', n: 2 }] },
   rug: { name: '깔개', desc: '가죽이나 짚으로 짭니다.', group: '살림', layer: 'prop', cost: [{ tag: 'rug', n: 3 }] },
   pot: { name: '화분', desc: '꽃 빛깔을 집에 들입니다.', group: '살림', layer: 'prop', cost: [{ tag: 'flower', n: 1 }, { id: 'stone', n: 1 }], solid: 0.2 },
-  banner: { name: '깃발', desc: '꽃 빛깔대로 물든 천에 섬의 뿔을 새깁니다.', group: '마당', layer: 'prop', cost: [{ tag: 'flower', n: 2 }, { id: 'fiber', n: 4 }, { id: 'branch', n: 2 }], solid: 0.2 },
+  easel: { name: '이젤', desc: '천을 펴고 그립니다. 다 그린 그림은 떼어 걸거나 팔거나 선물합니다.', group: '살림', layer: 'prop', cost: [{ tag: 'wood', n: 3 }], solid: 0.35 },
+  frame: { name: '액자', desc: '벽의 안이나 밖에 답니다. 밖에 걸면 지나는 사람이 봅니다.', group: '살림', layer: 'hang', cost: [{ tag: 'wood', n: 2 }] },
+  mural: { name: '벽화', desc: '벽에 회를 바르고 그립니다. 나란히 바른 벽에 같은 그림을 그리면 하나로 이어집니다.', group: '살림', layer: 'hang', cost: [{ id: 'stone', n: 2 }] },
+  banner: { name: '깃발', desc: '꽃 빛깔대로 물든 천에 섬의 뿔을 새깁니다. 당신의 그림을 넣을 수도 있습니다.', group: '마당', layer: 'prop', cost: [{ tag: 'flower', n: 2 }, { id: 'fiber', n: 4 }, { id: 'branch', n: 2 }], solid: 0.2 },
   plot: { name: '밭', desc: '풀을 걷고 이랑을 냅니다. 보리, 열매, 버섯, 꽃, 풀까지 심을 수 있습니다.', group: '마당', layer: 'prop', cost: [{ id: 'branch', n: 2 }, { id: 'stone', n: 1 }] },
   stall: { name: '좌판', desc: '물건을 올려 두면 지나는 섬사람이 사 갑니다. 셈은 상자 안에 두고 갑니다.', group: '마당', layer: 'prop', cost: [{ tag: 'flower', n: 2 }, { tag: 'wood', n: 5 }, { id: 'fiber', n: 4 }], solid: 0.95 },
   sign: { name: '팻말', desc: '하고 싶은 말을 적어 세웁니다.', group: '마당', layer: 'prop', cost: [{ tag: 'wood', n: 2 }], solid: 0.15 },

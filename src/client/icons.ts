@@ -7,6 +7,7 @@ import { Geo } from './geo.ts'
 import { crop } from './goods.ts'
 import { copy, pieceGeo } from './houses.ts'
 import { PersonView, type Doing } from './person.ts'
+import { gallery } from './pictures.ts'
 import { lambert, stylize } from './style.ts'
 import { iconGeo, iconTurn } from './things.ts'
 
@@ -72,7 +73,32 @@ export class Icons {
     this.done.set(key, url)
     return url
   }
+  /** A painting looks like what is painted on it. */
+  private painting(id: string, art: HTMLCanvasElement): string {
+    const key = `*${id}`
+    const had = this.done.get(key)
+    if (had) return had
+    const c = document.createElement('canvas')
+    c.width = c.height = SIZE
+    const g = c.getContext('2d')!
+    const k = (SIZE - 26) / Math.max(art.width, art.height)
+    const [w, h] = [Math.max(34, art.width * k), Math.max(34, art.height * k)]
+    g.translate(SIZE / 2 - 2, SIZE / 2 - 2)
+    g.rotate(-0.045)
+    g.fillStyle = '#8f7354'
+    g.fillRect(-w / 2 - 1, -h / 2 - 1, w + 10, h + 11)
+    g.fillStyle = '#f2e5ca'
+    g.fillRect(-w / 2 - 5, -h / 2 - 5, w + 10, h + 10)
+    g.imageSmoothingQuality = 'high'
+    g.drawImage(art, (-art.width * k) / 2, (-art.height * k) / 2, art.width * k, art.height * k)
+    const url = c.toDataURL('image/webp', 0.94)
+    this.done.set(key, url)
+    return url
+  }
   item(s: Pick<Stack, 'id' | 'make'>): string {
+    const art = s.id === 'painting' ? s.make?.art : undefined
+    const paper = gallery.open(art) ? gallery.paper(art) : null
+    if (paper) return this.painting(art!, paper)
     const key = s.id + (s.make ? s.make.parts.join() + (s.make.dye ?? '') : '')
     return this.take(key, () => iconGeo(s), iconTurn(s.id))
   }
@@ -87,7 +113,7 @@ export class Icons {
   }
   /** Head and shoulders of somebody, dressed as they are right now. */
   face(p: Pick<Player, 'id' | 'look' | 'gear'>): string {
-    const key = `@${p.id}${(['head', 'body', 'back'] as const).map((g) => (p.gear[g] ? p.gear[g].id + (p.gear[g].make?.parts.join('') ?? '') + (p.gear[g].make?.dye ?? '') : '-')).join()}`
+    const key = `@${p.id}${(['head', 'body', 'back'] as const).map((g) => (p.gear[g] ? p.gear[g].id + (p.gear[g].make?.parts.join('') ?? '') + (p.gear[g].make?.dye ?? '') + (gallery.open(p.gear[g].make?.art) && gallery.shown(p.gear[g].make.art) ? p.gear[g].make.art : '') : '-')).join()}`
     const had = this.done.get(key)
     if (had) return had
     const v = new PersonView({ ...p.look })

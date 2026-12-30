@@ -338,6 +338,11 @@ export function iconGeo(s: Pick<Stack, 'id' | 'make'>): Geo | THREE.BufferGeomet
       fish(g, id)
       bill(g)
       break
+    case 'painting':
+      // Bare cloth on its stretcher.
+      g.move(0, 0.34, 0, () => g.box(0.86, 0.66, 0.06, ramp(C(0xf0e2c6), 0.52), 0.012, true), 0, -0.1)
+      g.move(0, 0.34, -0.045, () => g.box(0.8, 0.6, 0.04, C(0x8f7354), 0.01, true), 0, -0.1)
+      break
     case 'barley': barley(g); break
     case 'pumpkin': pumpkin(g, [0, 0, 0], 0.4); break
     case 'bread': loaf(g); break
