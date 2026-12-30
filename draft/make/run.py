@@ -57,8 +57,8 @@ def stronger(R, k):
 def sag(d): return np.degrees(np.arctan2(d[:, 2], -d[:, 1]))
 
 
-def make(T=.48, reach=1.20, lift=20., lean=-5., stance=.265, bounce=1.55):
-    H = pickle.load(open('/home/user/film/models/human.pkl', 'rb'))
+def make(T=.48, reach=1.20, lift=20., lean=-5., stance=.265, bounce=1.55, H=None, narrow=.72, wide=0., fingers=None, swing=1.12, gaze=4.):
+    H = H or pickle.load(open('/home/user/film/models/human.pkl', 'rb'))
     names, par, head, tail = H['names'], H['par'], H['head'], H['tail']; ix = {a: i for i, a in enumerate(names)}
     o = average([('CMU_127_07', 1.), ('CMU_127_08', 1.), ('CMU_127_06', .6), ('CMU_016_46', .45)])
     ph = np.arange(n) / n
@@ -68,7 +68,7 @@ def make(T=.48, reach=1.20, lift=20., lean=-5., stance=.265, bounce=1.55):
     tilt = about(X, np.full(n, lean))
     pelvis, chest = tilt @ stronger(o['pelvis'], 1.1), tilt @ stronger(o['chest'], 1.15)
     def between(a, b, u): return np.array([Slerp([0, 1], Ro.from_matrix(np.stack([p, q])))(u).as_matrix() for p, q in zip(a, b)])
-    hd = stronger(o['head'], .55); hd = about(X, np.full(n, 4.) - np.degrees(np.arctan2(hd[:, 2, 1], hd[:, 1, 1])).mean()) @ hd
+    hd = stronger(o['head'], .55); hd = about(X, np.full(n, gaze) - np.degrees(np.arctan2(hd[:, 2, 1], hd[:, 1, 1])).mean()) @ hd
     R[:, ix['pelvis']] = pelvis
     for b, u in (('spine_01', .34), ('spine_02', .68), ('spine_03', 1.)): R[:, ix[b]] = between(pelvis, chest, u)
     R[:, ix['neck_01']] = between(chest, hd, .55); R[:, ix['head']] = hd
@@ -117,7 +117,7 @@ def make(T=.48, reach=1.20, lift=20., lean=-5., stance=.265, bounce=1.55):
     for a in 'lr':
         A, Rf, ball, f, pit = res[a]; ball = ball + [0, dy, 0]
         travel = -speed * ((f - contact) * T); on = (f >= contact) & (f <= off)
-        zl = (ball[on, 2] - travel[on]).mean(); xl = ball[on, 0].mean() * .72                         # feet land closer to the middle line at speed
+        zl = (ball[on, 2] - travel[on]).mean(); xl = ball[on, 0].mean() * narrow                         # feet land closer to the middle line at speed
         want = np.c_[np.full(n, xl), np.full(n, ground), zl + travel]
         # correction is full while planted and eases out and in through the swing
         e = want - ball; fo = np.where(f < contact, f + 1, f); idx = np.argsort(fo); q = fo[idx]; en = e[idx]
@@ -151,10 +151,12 @@ def make(T=.48, reach=1.20, lift=20., lean=-5., stance=.265, bounce=1.55):
         for t in range(n):
             q, _ = Ro.align_vectors(unit(mean + (cm[t] - mean) * 1.0)[None], mean[None]); R[t, ix['clavicle_' + a]] = chest[t] @ Ro.from_rotvec(q.as_rotvec() * .8).as_matrix()
         ur, fr_ = J('lowerarm_' + a) - J('upperarm_' + a), J('hand_' + a) - J('lowerarm_' + a); hinge = unit(np.cross(ur, fr_))
-        up, lo_ = tilt @ stronger(o['upperarm_' + a], 1.12), tilt @ stronger(o['lowerarm_' + a], 1.10)
+        up, lo_ = tilt @ stronger(o['upperarm_' + a], swing), tilt @ stronger(o['lowerarm_' + a], swing - .02)
+        if wide: up, lo_ = about([0, 0, 1.], np.full(n, wide * s)) @ up, about([0, 0, 1.], np.full(n, wide * s * .45)) @ lo_                    # armour keeps the arms off the body
         R[:, ix['upperarm_' + a]] = up @ frame(ur, hinge).T; R[:, ix['lowerarm_' + a]] = lo_ @ frame(fr_, hinge).T
         # hands: half closed, loose in the wrist
         F = R[:, ix['lowerarm_' + a]]
+        if fingers: fingers(R, F, a, sag(up[:, :, 1])); continue
         d1 = lambda f: unit(J(f'{f}_02_{a}') - J(f'{f}_01_{a}')); tipd = lambda f: unit(tail[ix[f'{f}_03_{a}']] - J(f'{f}_02_{a}'))
         fold = unit(sum(np.cross(d1(f), tipd(f)) for f in ('index', 'middle', 'ring', 'pinky')))          # the way the fingers already bend
         swing = np.gradient(sag(up[:, :, 1])); flop = 7 * np.roll(swing / np.abs(swing).max(), 4)
@@ -164,6 +166,7 @@ def make(T=.48, reach=1.20, lift=20., lean=-5., stance=.265, bounce=1.55):
             for i, c_ in enumerate(cs):
                 G = G @ Ro.from_rotvec(np.radians(c_) * axf).as_matrix(); R[:, ix[f'{fi}_0{i + 1}_{a}']] = G
     root = hips.copy()
+    if 'hair_1' not in ix: return H, R, root, T, speed
     # ------------------------------------------------ what trails behind
     def place(b):                                         # where a joint is, over the stride
         chain = []; i = ix[b]

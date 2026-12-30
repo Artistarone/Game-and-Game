@@ -29,3 +29,15 @@ def write(path, prims, names, par, head, clips=()):
         tr.append((ids[0], 'translation', head[0] + root))
         g.animation(name, times, tr)
     g.save(path)
+
+
+def still(path, prims):
+    """things that do not move: one mesh per material, no skeleton"""
+    g = Glb(); by = {}
+    for p in prims: by.setdefault(p['name'], []).append(p)
+    for name, ps in by.items():
+        base = 0; z = {k: [] for k in ('v', 'n', 'c', 'uv2')}; fs = []
+        for p in ps:
+            k = len(p['v']); z['v'].append(p['v']); z['n'].append(p['n']); z['c'].append(p['c'] if p['c'].shape[1] == 4 else np.c_[p['c'], np.ones(k)]); z['uv2'].append(np.c_[np.broadcast_to(p.get('id', 0), k) / 127., np.broadcast_to(p.get('kind', 0), k)].astype(float)); fs.append(p['f'] + base); base += k
+        m = {k: np.concatenate(a) for k, a in z.items()}; m['f'] = np.vstack(fs); m['mat'] = g.material(name); g.roots.append(g.node(name=name, mesh=g.mesh(name, [m])))
+    g.save(path)

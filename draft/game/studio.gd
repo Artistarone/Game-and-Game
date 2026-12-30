@@ -79,6 +79,8 @@ func put(th):
 	n.position = v3(th.get("pos", [0, 0, 0]))
 	n.rotation_degrees = Vector3(0, float(th.get("yaw", 0)), 0)
 	var ap = n.find_child("AnimationPlayer", true, false)
+	for m in n.find_children("*_*", "MeshInstance3D", true, false):
+		if String(m.name).begins_with("one_"): m.visible = th.get("sword", false)
 	if ap and th.has("anim"):
 		ap.stop(true)
 		for sk in n.find_children("*", "Skeleton3D", true, false): sk.reset_bone_poses()      # turns that never change are left out of a clip
