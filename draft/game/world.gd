@@ -18,12 +18,15 @@ static var meshes := {}
 static var me: World
 var stand := {}                                  # where something stands -> what is drawn there, and all its places
 var falling: Array = []
+var lying: Array = []                            # trees that have fallen lately
 var bits: Bits
 var broke: Callable                              # told when something breaks: what, where, how big
 
 static var S_ := PackedFloat32Array()            # the heights of the sleeping mountain, 2 m apart, and where it lies
 static var S_at := Vector3.ZERO
 static var S_on := false
+static var S_k := 1.0                            # it breathes
+var hill: Sleeper
 
 static func high(x: float, z: float) -> float:
 	var y := ground_(x, z)
@@ -31,7 +34,7 @@ static func high(x: float, z: float) -> float:
 		var u := (x - S_at.x + 214.0) * 0.5; var v := (z - S_at.z + 240.0) * 0.5
 		if u > 0.0 and v > 0.0 and u < 213.9 and v < 219.9:
 			var i := int(u); var j := int(v); u -= i; v -= j; var k := j * 215 + i
-			return maxf(y, S_at.y + lerpf(lerpf(S_[k], S_[k + 1], u), lerpf(S_[k + 215], S_[k + 216], u), v))
+			return maxf(y, S_at.y + S_k * lerpf(lerpf(S_[k], S_[k + 1], u), lerpf(S_[k + 215], S_[k + 216], u), v))
 	return y
 
 static func ground_(x: float, z: float) -> float:
@@ -175,7 +178,7 @@ func fell(o: Vector4, dir: Vector3, hard: float):
 	var p := Vector3(o.x, high(o.x, o.y), o.y); var tree: bool = o.w > 5.0; var s: float = e.size
 	if tree:
 		var up := (high(p.x + dir.x * 6.0, p.z + dir.z * 6.0) - p.y) / 6.0
-		falling.append({"n": e.n, "t": e.n.map(func(m): return m.transform), "p": p, "axis": Vector3.UP.cross(dir).normalized(), "a": 0.0, "v": 0.5 + hard * 0.09, "end": PI * 0.5 - atan(up) - 0.05, "s": s, "dir": dir, "hit": false, "leaf": "leaf" if e.kind.begins_with("oak") else "needle"})
+		falling.append({"n": e.n, "t": e.n.map(func(m): return m.transform), "p": p, "axis": Vector3.UP.cross(dir).normalized(), "a": 0.0, "v": 0.5 + hard * 0.09, "end": PI * 0.5 - atan(up) - 0.05, "s": s, "dir": dir, "hit": false, "leaf": "leaf" if e.kind.begins_with("oak") else "needle"}); lying.append(falling[-1]); if lying.size() > 40: lying.pop_front()
 		bits.burst("wood", p + Vector3.UP * 1.1, 7, 0.34 * sqrt(s), dir * hard * 0.45 + Vector3.UP * 2.0, 2.6); bits.burst(falling[-1].leaf, p + Vector3.UP * 3.6 * s, 12, 0.42, dir * 1.5, 4.0)
 	else:
 		for m in e.n: m.visible = false
@@ -184,18 +187,22 @@ func fell(o: Vector4, dir: Vector3, hard: float):
 
 var hidden: Array = []
 func clear_view(from: Vector3, to: Vector3):
-	# trees that stand between the camera and him are not drawn for as long as they do
+	# trees that stand, fall or lie between the camera and him are not drawn for as long as they do
 	var now: Array = []; var d := to - from; var l := d.length(); if l > 4.0:
-		d /= l
-		for k in range(0, int(l - 3.0), 3):
-			var q := from + d * k
-			for o in Things.near(q, 2.6):
+		d /= l; var end := from + d * (l - 2.6)
+		for k in range(0, int(l), 3):
+			for o in Things.near(from + d * k, 4.2):
 				if o.w < 5.0: continue
 				var e = stand.get(Vector2(o.x, o.y)); if e == null or now.has(e): continue
-				var r := Vector2(o.x - q.x, o.y - q.z).length(); if r < 1.9 * e.size + 0.5 and q.y < high(o.x, o.y) + 8.0 * e.size: now.append(e)
+				var foot := Vector3(o.x, high(o.x, o.y), o.y); if between(from, end, foot, Vector3.UP, e.size, 2.3 if e.kind.begins_with("oak") else 1.75): now.append(e)
+		for e in lying: if (e.p - from).length_squared() < 500.0 and between(from, end, e.p, Basis(e.axis, e.a) * Vector3.UP, e.s, 1.9): now.append(e)
 	for e in hidden: if not now.has(e): for m in e.n: m.visible = true
 	for e in now: for m in e.n: m.visible = false
 	hidden = now
+
+func between(a: Vector3, b: Vector3, foot: Vector3, up: Vector3, s: float, wide: float) -> bool:
+	# whether a tree's crown touches the line; close to the camera it needs less to be in the way
+	var q := Geometry3D.get_closest_points_between_segments(a, b, foot + up * 1.4 * s, foot + up * 7.4 * s); return q[0].distance_to(q[1]) < wide * s + 1.7 * smoothstep(10.0, 2.0, q[0].distance_to(a))
 
 func go(dt: float):
 	bits.go(dt)
@@ -227,9 +234,4 @@ func tufts():
 
 func sleeper():
 	# the mountain that will get up one day
-	var at_ := Vector3(way(620.0) * 0.5, ground_(0.0, 520.0) - 3.0, 640.0); S_ = Raw.bytes("res://land/sleeper.f32").to_float32_array(); S_at = at_; S_on = true; var m := put(solid("res://land/sleeper.glb"), Transform3D(Basis(), at_)); m.name = "sleeper"
-	var pine := [solid("res://land/pine_0.glb"), solid("res://land/pine_1.glb")]; var j: Array = JSON.parse_string(Raw.text("res://land/sleeper.json"))
-	for k in 2:
-		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = pine[k]; mm.instance_count = j.size() / 2
-		for i in mm.instance_count: var q: Array = j[i * 2 + k]; mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, q[4]).scaled(Vector3.ONE * q[3]), Vector3(q[0], q[1] - 0.6, q[2])))
-		var n := MultiMeshInstance3D.new(); n.multimesh = mm; n.material_override = cel; n.position = at_; n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF; add_child(n)
+	S_ = Raw.bytes("res://land/sleeper.f32").to_float32_array(); S_at = Vector3(way(620.0) * 0.5, ground_(0.0, 520.0) - 3.0, 640.0); S_on = true; S_k = 1.0; hill = Sleeper.new(S_at); add_child(hill)

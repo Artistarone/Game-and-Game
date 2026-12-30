@@ -1,11 +1,12 @@
 extends Node3D
 # The draft that is played: a meadow, a herd, somebody who wakes up in it.
-# For checks: ROBOT=1 plays by itself, OUT=<folder> AT=3,5.5 takes pictures at those moments, TO=<seconds> ends it, LOG=1 tells what happens.
+# For checks: START=<z> begins further down the valley, ON=mammoth begins on a back (with PACK=over the wolves are done with), ROBOT=1 plays by itself, OUT=<folder> AT=3,5.5 takes pictures at those moments, TO=<seconds> ends it, LOG=1 tells what happens.
 var world: World
 var cam: Camera3D
 var eye: Eye
 var hero: Hero
 var puffs: Puffs
+var birds: Birds
 var herds: Array = []                            # herd number -> its animals
 var all: Array[Wild] = []
 var hud: Hud
@@ -26,17 +27,24 @@ var trace: FileAccess
 var brain: Robot
 var record: AudioEffectRecord
 var pack: Pack
+var later: Array = []                            # what is to happen after a while: when, what
 var freeze := 0.0                                # the moment stands still when a blow lands
 
+static var start := -600.0                       # where he wakes: at the beginning, or in front of the mammoths
+
 func _ready():
-	seed(11 if robot else int(Time.get_unix_time_from_system()))
+	seed(int(OS.get_environment("SEED")) if OS.has_environment("SEED") else (11 if robot else int(Time.get_unix_time_from_system())))
 	keys(); world = World.new(); add_child(world); Things.fill()
 	cam = Camera3D.new(); cam.near = 0.08; cam.far = 3000.0; add_child(cam); world.board(cam); cam.current = true; eye = Eye.new(cam)
-	puffs = Puffs.new(); add_child(puffs); ear = Ear.new(); add_child(ear); hud = Hud.new(); hud.game = self; add_child(hud)
-	var z := float(OS.get_environment("START")) if OS.has_environment("START") else -600.0; var y0 := atan2(World.way(z + 46.0) + 6.0 - World.way(z), 46.0); hero = Hero.new(self, Vector3(World.way(z), 0, z), y0); add_child(hero.man); eye.yaw = y0
-	herd("stag", 0, Vector3(World.way(-554.0) + 6.0, 0, -554.0), 1, 6); herd("stag", 1, Vector3(World.way(-385.0) - 14.0, 0, -385.0), 1, 5); giants(2, -118.0)
+	puffs = Puffs.new(); add_child(puffs); birds = Birds.new(); add_child(birds); ear = Ear.new(); add_child(ear); hud = Hud.new(); hud.game = self; add_child(hud)
+	var z := float(OS.get_environment("START")) if OS.has_environment("START") else start; var y0 := atan2(World.way(z + 46.0) + 6.0 - World.way(z), 46.0); hero = Hero.new(self, Vector3(World.way(z), 0, z), y0); add_child(hero.man); eye.yaw = y0
+	herd("stag", 0, Vector3(World.way(-554.0) + 6.0, 0, -554.0), 1, 6); herd("stag", 1, Vector3(World.way(-385.0) - 14.0, 0, -385.0), 1, 5); giants(2, z + 1.0 if OS.has_environment("ON") else -118.0)
 	logs_(); pack = Pack.new(self, 3); world.broke = broken
+	if OS.has_environment("ON"):
+		var m: Wild = herds[2][0]; m.b.yaw = y0; m.put(0.0); m.mode = Wild.HELD; m.tame = true; hero.mount = m; hero.yaw = y0; hero.cz = m.b.seat.z; hero.ca = 0.0; hero.weights = {"top_sit": 1.0}; hero.firsts = {"top": true, "climb": true}; hero.to(Hero.TOP); hero.jolt = false; hud.veil = 0.0
+		if OS.get_environment("PACK") == "over": pack.state = Pack.OVER
 	puffs.heard = func(who, _foot, p): ear.foot(who, p, hero.rate)
+	if logs: print("ready after %.1f s" % (Time.get_ticks_msec() / 1000.0))
 	if OS.has_environment("AT"): for s in OS.get_environment("AT").split(","): stops.append(float(s))
 	if OS.has_environment("TRACE"): trace = FileAccess.open(OS.get_environment("TRACE"), FileAccess.WRITE)      # where everything is at every step, to find jerks
 	if OS.has_environment("TO"): last = float(OS.get_environment("TO"))
@@ -71,6 +79,7 @@ func logs_():
 		for q in spots: world.stand[q] = {"n": [m], "at": spots, "size": 1.0, "kind": "log"}
 
 func keys():
+	if InputMap.has_action("ahead"): return                                        # begun again
 	for e in [["ahead", [KEY_W, KEY_UP]], ["back", [KEY_S, KEY_DOWN]], ["left", [KEY_A, KEY_LEFT]], ["right", [KEY_D, KEY_RIGHT]], ["leap", [KEY_SPACE]], ["run", [KEY_SHIFT]], ["off", [KEY_E, KEY_F, KEY_CTRL]], ["hit", [KEY_J]], ["menu", [KEY_ESCAPE]]]:
 		InputMap.add_action(e[0], 0.25)
 		for k in e[1]: var ev := InputEventKey.new(); ev.physical_keycode = k; InputMap.action_add_event(e[0], ev)
@@ -111,7 +120,9 @@ func step(real: float):
 		var c := Vector3.ZERO; var n := 0
 		for x in herds[i]: if x.b.visible: c += x.p; n += 1
 		if n > 0: middle[i] = c / n
-	hero.go(dt, eye.yaw); pack.go(dt); world.go(dt)
+	for e in later: if w >= e[0]: e[1].call()
+	later = later.filter(func(e): return w < e[0])
+	hero.go(dt, eye.yaw); pack.go(dt); world.go(dt); world.hill.go(dt, self); birds.go(dt)
 	for i in all.size():
 		var x := all[i]
 		if x == hero.mount or not x.b.visible: continue
@@ -120,6 +131,7 @@ func step(real: float):
 		if not x.far: hooves(x.b)
 	if hero.mount: hooves(hero.mount.b)
 	frames += 1; puffs.go(dt); tread(); eye.go(real, hero, world); world.clear_view(cam.global_position, hero.hips); ear.go(real, self); hud.go(real)
+	if robot and not (hero.hips.is_finite() and cam.global_position.is_finite() and hero.hips.y > World.high(hero.hips.x, hero.hips.z) - 1.0 and absf(hero.p.x) < 995.0 and absf(hero.p.z) < 995.0) and frames % 30 == 0: print("%.2f  WRONG PLACE %s %s %s" % [T, Hero.NAMES[hero.state], hero.hips, cam.global_position])
 	if trace: var c := cam.global_position; var h := hero.hips; var k := hero.man.skel.global_transform * hero.man.g(hero.man.at["head"]).origin; trace.store_csv_line(PackedStringArray([str(T), str(hero.state), str(hero.rate), str(c.x), str(c.y), str(c.z), str(h.x), str(h.y), str(h.z), str(k.x), str(k.y), str(k.z), str(eye.yaw + eye.swing), str(cam.fov), str(hero.tilt), str(hero.p.x), str(hero.p.y), str(hero.p.z), str(hero.yaw), str(hero.mount.b.leap if hero.mount else -2.0), str(hero.mount.b.pitch_ if hero.mount else 0.0), str(hero.mount.b.lift if hero.mount else 0.0), str(hero.speed), str(eye.at.x), str(eye.at.y), str(eye.at.z), str(eye.dist)]))
 
 func tread():
@@ -212,7 +224,9 @@ func cut(h: Hero, who: Wild):
 	if struck == 0 and h.mount == null:                                                  # a young tree gives way as well
 		for o in Things.near(h.p + f * 1.2, 0.7): if o.w > 5.0 and o.z < 0.24: world.fell(o, f, 2.0); freeze = 0.04; ear.play("hit", h.p, 1.0, 0.7); break
 
-func hit(p: Vector3, k: float): freeze = 0.075; shake(0.34 * k); ear.play("hit", p, 1.0, 1.0, 2.0); hud.star(p); world.bits.burst("fur", p, 9, 0.26, Vector3.UP * 2.0, 3.2)
+func hit(p: Vector3, k: float):
+	# the mark stands on the side one sees
+	freeze = 0.075; shake(0.34 * k); ear.play("hit", p, 1.0, 1.0, 2.0); hud.star(p.lerp(hero.hips + Vector3.UP * 0.3, 0.22) + (cam.global_position - p).normalized() * 0.5); world.bits.burst("fur", p, 9, 0.26, Vector3.UP * 2.0, 3.2)
 
 func fur(on: Transform3D, n: int): world.bits.burst("fur", on.origin, n, 0.26, -on.basis.z * 2.0, 2.0)
 
@@ -221,6 +235,7 @@ func stomp(m: Wild, k: float): ear.play("stamp", m.p, hero.rate, k); shake(0.18 
 func stamp(at: Vector3, m: Wild):
 	# down with all its weight: the ground throws up what stands on it
 	shake(0.95); ear.play("stamp", at, 1.0, 1.6, 5.0); ear.play("boom", at, 1.0, 1.4, 4.0); at.y = World.high(at.x, at.z); var s := m.b.size
+	birds.up(at + Vector3(sin(m.b.yaw), 0, cos(m.b.yaw)) * 14.0, 7, 9.0, at)
 	for i in 20: var a := TAU * i / 20.0; puffs.burst(at + Vector3(cos(a), 0, sin(a)) * 2.6 * s, 3.2, 1); if i % 2 == 0: puffs.burst(at + Vector3(cos(a), 0, sin(a)) * 5.0 * s, 2.4, 1)
 	world.bits.burst("stone", at, 16, 0.22, Vector3.UP * 5.0, 5.0)
 	for o in Things.near(at, 4.6 * s): if Wild.breaks(o): world.fell(o, Vector3(o.x - at.x, 0, o.y - at.z).normalized(), 5.0)
@@ -238,6 +253,20 @@ func saved():
 	if logs: print("%.2f  the pack is gone" % T)
 	ear.won(null); hud.state("SAVED"); if hero.state == Hero.TOP: hero.mount.b.does("call"); sound("trumpet", hero.mount.p + Vector3.UP * 3.0, hero.mount)
 
+func stirs(m: Sleeper):
+	eye.show(m.face(), 13.0)
+	# the ground trembles
+	if logs: print("%.2f  the mountain stirs" % T)
+	ear.play("quake", m.face().lerp(hero.p, 0.5), 1.0, 1.0, 6.0); ear.state("STIR"); for k in 5: birds.up(hero.p.lerp(m.face(), 0.25 + 0.14 * k) + Vector3(randf_range(-30, 30), 0, 0), 9, 16.0, hero.p)
+	ear.play("flutter", hero.p + (m.face() - hero.p).normalized() * 14.0, 1.0, 1.0, 2.0); for i in 2: if middle[i].distance_to(hero.p) < 150.0: alarm(i)
+
+func awake(m: Sleeper):
+	if logs: print("%.2f  it is awake" % T)
+	ear.play("mountain", m.face(), 1.0, 1.0, 6.0); ear.play("breath", m.face(), 1.0, 1.0, 5.0); hud.state("AWAKE")
+	var n := 0
+	for x in all:                                                                 # and the herd answers, one after the other
+		if x.big and x.b.visible and x.p.distance_to(hero.p) < 140.0: later.append([w + 4.6 + n * 0.7 + randf() * 0.3, func(): if x.b.act == "": x.b.does("call"); ear.play("trumpet", x.p + Vector3.UP * 3.0, 0.85 + 0.3 * float(x.b.size < 0.7), 0.7 * sqrt(x.b.size), -3.0)]); n += 1
+
 func sound(what: String, p: Vector3, _who: Wild = null): ear.play(what, p, hero.rate)
 func shake(k: float): eye.shake = maxf(eye.shake, k)
 func land(p: Vector3, k: float): puffs.burst(p, k, 5); ear.play("land", p, hero.rate, k)
@@ -253,11 +282,16 @@ func play_alone():
 			for k in 3: await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("%s/f%05d.png" % [out, roundi(T * 100.0)]); RenderingServer.render_loop_enabled = false
 		elif i % 60 == 0: await get_tree().process_frame
+	if OS.has_environment("AGAIN"): var z := float(OS.get_environment("AGAIN")); OS.unset_environment("AGAIN"); again(z); return      # tries the menu's "again" once
 	print("played %.0f s in %.1f s, one step takes %.2f ms" % [T, (Time.get_ticks_msec() - t0) / 1000.0, (Time.get_ticks_msec() - t0) / float(i)]); leave()
+
+func again(z: float): start = z; set_process(false); hud.keep(); hero.man = null; pack.wolves.clear(); get_tree().reload_current_scene()
 
 func leave():
 	# puts everything away that is shared, then ends
-	set_process(false); hud.keep(); ear.queue_free(); for c in get_children(): c.queue_free()
+	set_process(false); hud.keep(); for w_ in pack.wolves: w_.pack = null
+	pack.wolves.clear(); if ear.music: ear.music.stop()
+	ear.queue_free(); for c in get_children(): c.queue_free()
 	await get_tree().process_frame; await get_tree().process_frame
 	for k in Rig.shelf: Rig.shelf[k].free()
 	Rig.shelf.clear(); Rig.paints.clear(); World.meshes.clear(); World.me = null; Hide.shelf.clear(); Bits.shapes.clear(); Puffs.ball = null; Things.grid.clear(); get_tree().quit()

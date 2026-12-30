@@ -8,7 +8,8 @@ var nextf := 0
 var sounds := {}
 var music: AudioStreamPlayer
 var layers: AudioStreamSynchronized
-var names: Array = ["calm", "chase", "beat", "fight", "ride", "horn", "gallop"]
+var names: Array = ["calm", "chase", "beat", "fight", "ride", "horn", "gallop", "giant", "pack"]
+const CARRIES := {"trumpet": 26.0, "trumpet_short": 22.0, "rumble": 15.0, "howl": 30.0, "boom": 24.0, "crash": 11.0, "crack": 10.0, "smash": 10.0, "hit": 10.0, "slash": 9.0, "draw": 9.0, "yelp": 11.0, "snarl": 11.0, "growl": 8.0, "bite": 12.0, "claw": 10.0, "stamp": 7.0, "bell": 12.0, "quake": 70.0, "grind": 60.0, "mountain": 90.0, "breath": 60.0, "flutter": 12.0}
 var level := {}                                  # how loud every layer is now, 0..1
 var aim := {}
 var air: AudioStreamPlayer
@@ -21,9 +22,9 @@ var dumb := false
 var bird := 2.0
 
 func _init():
-	if AudioServer.get_bus_effect_count(0) == 0: var lim := AudioEffectHardLimiter.new(); lim.ceiling_db = -1.0; AudioServer.add_bus_effect(0, lim)
+	if AudioServer.get_bus_effect_count(0) == 0: var lim := AudioEffectHardLimiter.new(); lim.ceiling_db = -1.0; var low := AudioEffectHighPassFilter.new(); low.cutoff_hz = 44.0; low.resonance = 0.4; AudioServer.add_bus_effect(0, low); AudioServer.add_bus_effect(0, lim)
 	dumb = Raw.bytes("res://sound/hoof_0.wav").is_empty()
-	for i in 30:
+	for i in 44:
 		var a := AudioStreamPlayer3D.new(); a.unit_size = 5.0; a.max_distance = 110.0; a.attenuation_filter_cutoff_hz = 9000.0; a.panning_strength = 0.8; add_child(a); pool.append(a)
 	for i in 8: var a := AudioStreamPlayer.new(); add_child(a); flat.append(a)
 	if dumb: return
@@ -51,11 +52,19 @@ func pick(n: String) -> AudioStream:
 
 func play(n: String, p: Vector3, rate := 1.0, strong := 1.0, db := 0.0):
 	var s := pick(n); if s == null: return
-	var a := pool[next]; next = (next + 1) % pool.size(); a.stream = s; a.global_position = p; a.pitch_scale = lerpf(0.45, 1.0, rate) * randf_range(0.93, 1.07); a.volume_db = db + linear_to_db(clampf(strong, 0.05, 2.0)); a.play()
+	var a := free_one(); a.stream = s; a.unit_size = CARRIES.get(n, 5.0); a.max_distance = maxf(110.0, a.unit_size * 14.0); a.global_position = p; a.pitch_scale = lerpf(0.45, 1.0, rate) * randf_range(0.93, 1.07); a.volume_db = db + linear_to_db(clampf(strong, 0.05, 2.0)); a.play()
+
+func free_one() -> AudioStreamPlayer3D:
+	# whoever is silent; if nobody is, somebody with a short sound, so that a long call is not cut off by steps
+	for want in 2:
+		for k in pool.size():
+			var i := (next + k) % pool.size(); var a := pool[i]
+			if not a.playing or want == 1 and a.stream.get_length() < 1.6: next = (i + 1) % pool.size(); return a
+	return pool[next]
 
 func foot(who: Object, p: Vector3, rate: float):
 	if who is Knight: play("step", p, rate, 0.8, -3.0)
-	elif who.skin: play("stamp", p, rate, 0.75 * who.size, -3.0)
+	elif who.skin: play("stamp", p, rate, 0.75 * who.size, -6.5)
 	elif who.kind == "wolf": play("step", p, rate, 0.6, -9.0)
 	else: play("hoof", p, rate, 1.0, -2.0 if who.size > 0.95 else -7.0)
 
@@ -63,6 +72,7 @@ func state(s: String): what = s; since = 0.0
 
 func won(_m): what = "WON"; since = 0.0; one("won", -4.0)
 
+var hush := 0.0                                  # the music holds its breath
 func one(n: String, db := 0.0):
 	var s := pick(n); if s == null: return
 	var a := flat[nextf]; nextf = (nextf + 1) % flat.size(); a.stream = s; a.volume_db = db; a.play()
@@ -74,18 +84,24 @@ func go(dt: float, game):
 	match h.state:
 		Hero.WAKE: aim.calm = 0.7
 		Hero.FOOT, Hero.AIR, Hero.TUMBLE, Hero.RISE:
-			if hunt: aim.chase = 0.9; aim.beat = clampf(1.2 - 0.02 * game.near_flight(), 0.3, 0.9)
+			if game.pack.hunting(): aim.pack = 1.0; aim.beat = 0.4
+			elif hunt: aim.chase = 0.9; aim.beat = clampf(1.2 - 0.02 * game.near_flight(), 0.3, 0.9)
 			else: aim.calm = 0.8
 		Hero.GRAB: aim.fight = 0.35; aim.calm = 0.3
 		Hero.BUCK: aim.fight = 1.0; aim.beat = 0.7
 		Hero.RIDE:
-			if game.pack.hunting(): aim.fight = 1.0; aim.chase = 0.8; aim.beat = 0.8
+			if game.pack.hunting(): aim.pack = 1.0; aim.chase = 0.6; aim.beat = 0.5
 			var k := smoothstep(3.0, 9.0, h.speed) * (0.0 if game.pack.hunting() else 1.0); aim.ride = 0.30 + 0.60 * k; aim.gallop = 0.85 * k; aim.horn = 0.95 * k * (1.0 if since > 1.0 else 0.0); aim.calm = 0.5 * (1.0 - k)
-		Hero.CLING: aim.fight = 0.9 if not h.mount.tame else 0.4; aim.beat = 0.8
+		Hero.CLING:
+			if game.pack.hunting(): aim.pack = 1.0; aim.beat = 0.5
+			else: aim.fight = 0.9 if not h.mount.tame else 0.3; aim.beat = 0.8
 		Hero.TOP:
-			if game.pack.state == Pack.HOWL: aim.fight = 0.5
-			elif game.pack.hunting(): aim.fight = 1.0; aim.beat = 1.0; aim.chase = 0.9
-			else: var k := smoothstep(2.0, 7.0, h.speed); aim.horn = 0.6 + 0.4 * k; aim.ride = 0.5 + 0.4 * k; aim.beat = 0.75 * k; aim.gallop = 0.6 * smoothstep(7.0, 11.0, h.speed)
+			if game.pack.state == Pack.HOWL: aim.fight = 0.3
+			elif game.pack.hunting(): aim.pack = 1.0; aim.chase = 0.35; aim.fight = 0.35 * clampf(game.pack.fallen / 7.0, 0.0, 1.0)
+			else: var k := smoothstep(2.0, 7.0, h.speed); aim.giant = 0.85 + 0.15 * k; aim.ride = 0.45 * k; aim.gallop = 0.45 * smoothstep(7.0, 11.0, h.speed)
+	if game.world.hill.state == Sleeper.STIR: hush = 1.0
+	elif game.world.hill.state != Sleeper.AWAKE or game.world.hill.t > 7.0: hush = move_toward(hush, 0.0, dt * 0.5)
+	if hush > 0.0: for n in names: aim[n] *= 1.0 - hush
 	for i in names.size():
 		var n: String = names[i]; level[n] = move_toward(level[n], aim[n], dt * (1.6 if aim[n] > level[n] else 0.7)); layers.set_sync_stream_volume(i, linear_to_db(maxf(level[n] * tunes, 0.001)))
 	bird -= dt

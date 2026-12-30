@@ -23,6 +23,7 @@ var warm := 0
 var note: Label                                  # how fast it runs here, for telling
 var stars: Array = []                            # where a blow has landed: place, how long ago
 var saved := ConfigFile.new()                    # what the person has set
+const STAR := 0.15                               # how long the mark of a blow is seen
 const INK := Color(0.20, 0.15, 0.13)
 const PAPER := Color(0.965, 0.925, 0.835)
 
@@ -32,9 +33,9 @@ func _init():
 
 func _ready():
 	sheet = Panel.new(); sheet.visible = false; var st := StyleBoxFlat.new(); st.bg_color = PAPER; st.border_color = INK; st.set_border_width_all(3); st.set_corner_radius_all(6); st.shadow_color = Color(0, 0, 0, 0.25); st.shadow_size = 14; sheet.add_theme_stylebox_override("panel", st)
-	sheet.set_anchors_preset(Control.PRESET_CENTER); sheet.custom_minimum_size = Vector2(440, 456); sheet.offset_left = -220; sheet.offset_right = 220; sheet.offset_top = -228; sheet.offset_bottom = 228; add_child(sheet)
+	sheet.set_anchors_preset(Control.PRESET_CENTER); sheet.custom_minimum_size = Vector2(440, 480); sheet.offset_left = -220; sheet.offset_right = 220; sheet.offset_top = -240; sheet.offset_bottom = 240; add_child(sheet)
 	var box := VBoxContainer.new(); box.set_anchors_preset(Control.PRESET_FULL_RECT); box.offset_left = 44; box.offset_right = -44; box.offset_top = 34; box.offset_bottom = -30; box.add_theme_constant_override("separation", 14); sheet.add_child(box)
-	button(box, "계속하기", func(): menu(false)); button(box, "처음부터 다시", func(): get_tree().paused = false; get_tree().reload_current_scene())
+	button(box, "계속하기", func(): menu(false)); button(box, "처음부터 다시", func(): game.again(-600.0)); button(box, "매머드 앞에서 시작", func(): game.again(-190.0))
 	saved.load("user://settings.cfg")
 	for e in [["소리", "sound", 1.0, func(v): game.ear.loud = v], ["음악", "music", 1.0, func(v): game.ear.tunes = v], ["마우스 빠르기", "mouse", 0.5, func(v): game.mouse_speed = 0.0006 + 0.0032 * v]]: slider(box, e[0], e[1], e[2], e[3])
 	button(box, "창 / 전체 화면", func(): DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)); button(box, "끝내기", func(): game.leave())
@@ -57,7 +58,7 @@ func keep(): if not game.robot: saved.save("user://settings.cfg")
 func menu(on: bool):
 	if on: note.text = "초당 %d장, 선명도 %d%%, %s" % [Engine.get_frames_per_second(), roundi(scale3 * 100.0), RenderingServer.get_video_adapter_name()]
 	else: keep()
-	var k := page.size.y / 1080.0 * 1.25; sheet.pivot_offset = Vector2(220, 228); sheet.scale = Vector2(k, k)
+	var k := page.size.y / 1080.0 * 1.25; sheet.pivot_offset = Vector2(220, 240); sheet.scale = Vector2(k, k)
 	open = on; sheet.visible = on; Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED; if game.ear.music: game.ear.music.stream_paused = on
 
 func state(s: String): what = s; since = 0.0
@@ -77,21 +78,24 @@ func go(dt: float):
 		Hero.BUCK: if absf(h.pull) > 0.0 and h.held < h.need - 0.7: k = "A" if h.pull > 0.0 else "D"; hint_side = -h.pull
 		Hero.RIDE:
 			if h.chance: k = "SPACE"
-			elif h.a > 1.2 and h.a < 7.0 and done.get("RUN", 0) < 1: k = "SHIFT"; if h.speed > 11.0: done["RUN"] = 1
+			elif h.a > 1.2 and h.a < 7.0 and done.get("RUN", 0) < 1: k = "SHIFT"
 			elif h.a > 6.0 and h.a < 30.0 and done.get("HOP", 0) < 2 and h.speed > 6.0: k = "SPACE"
+			if h.speed > 11.0: done["RUN"] = 1
+			if h.mount.air and h.mount.fell < dt * 1.5: done["HOP"] = done.get("HOP", 0) + 1
 		Hero.CLING:
 			if absf(h.tilt) > 0.30 and h.pull != 0.0: k = "A" if h.pull > 0.0 else "D"; hint_side = -h.pull
 			elif done.get("CLIMB", 0) < 3 or h.climbed < 0.6: k = "W"; if h.want.move.y > 0.5 and h.climbed > 1.0: done["CLIMB"] = done.get("CLIMB", 0) + 1
 		Hero.TOP:
 			var f: Wild = game.foe(h.hips, 4.2)
 			if f and f.mode in [Wolf.POUNCE, Wolf.HANG] and (done.get("CLICK", 0) < 4 or f.mode == Wolf.POUNCE): k = "CLICK"
-			elif h.a > 3.0 and h.a < 16.0 and done.get("CHARGE", 0) < 1: k = "SHIFT"; if h.speed > 9.0: done["CHARGE"] = 1
+			elif h.a > 3.0 and h.a < 16.0 and done.get("CHARGE", 0) < 1: k = "SHIFT"
 			elif done.get("STAMP", 0) < 1 and (h.a > 16.0 and h.a < 40.0 or game.foes().size() > 3): k = "SPACE"
+			if h.speed > 9.0: done["CHARGE"] = 1
 			if h.mount.b.act == "rear": done["STAMP"] = 1
 			if not h.blow.is_empty() and h.blow.t < dt * 1.5: done["CLICK"] = done.get("CLICK", 0) + 1
 	if k != "" and k == hint or show_ <= 0.02: hint = k if k != "" else hint
 	for e in stars: e[1] += dt
-	stars = stars.filter(func(e): return e[1] < 0.20)
+	stars = stars.filter(func(e): return e[1] < STAR)
 	show_ = move_toward(show_, 1.0 if k != "" and k == hint else 0.0, dt * 6.0); page.queue_redraw()
 
 func paint():
@@ -112,13 +116,15 @@ func rush(s: Vector2):
 func star(p: Vector3): stars.append([p, 0.0, randf() * TAU])
 
 func flash(e: Array, u: float):
-	# a blow that lands: a drawn star for a blink
+	# a blow that lands: for a blink a small star with uneven points, drawn round with the pen, and a few strokes that fly off
 	var cam: Camera3D = game.cam; if cam.is_position_behind(e[0]): return
-	var c := cam.unproject_position(e[0]); var k: float = e[1] / 0.20; var near := clampf(9.0 / maxf(cam.global_position.distance_to(e[0]), 1.0), 0.4, 1.6); var r := (54.0 + 120.0 * sqrt(k)) * u * near
-	for l in 2:
-		var pts := PackedVector2Array(); var n := 9
-		for i in n * 2: var a: float = e[2] + PI * i / n; var m := (1.0 if i % 2 == 0 else 0.30 + 0.25 * k) * (0.75 + 0.35 * sin(i * 2.7 + e[2] * 9.0)) * r * (1.0 if l == 1 else 1.10) + (0.0 if l == 1 else 5.0 * u); pts.append(c + Vector2(cos(a), sin(a)) * m)
-		page.draw_colored_polygon(pts, Color(INK, 0.8 * (1.0 - k)) if l == 0 else Color(1.0, 0.98, 0.90, 1.0 - k * k))
+	var c := cam.unproject_position(e[0]); var k: float = e[1] / STAR; var near := clampf(9.0 / maxf(cam.global_position.distance_to(e[0]), 1.0), 0.5, 1.5); var r := (30.0 + 46.0 * sqrt(k)) * u * near; var gone := smoothstep(0.55, 1.0, k); var n := 7; var pts := PackedVector2Array(); var edge := PackedVector2Array()
+	for i in n * 2:
+		var a: float = e[2] + PI * i / n + 0.16 * sin(i * 5.3 + e[2] * 3.0); var m := r * ((0.72 + 0.42 * absf(sin(i * 2.1 + e[2] * 7.0))) if i % 2 == 0 else 0.30 * (1.0 - gone)); pts.append(c + Vector2(cos(a), sin(a) * 0.86) * m)
+	if gone < 0.9: edge.append_array(pts); edge.append(pts[0]); page.draw_polyline(edge, Color(INK, 1.0 - gone), 5.0 * u * near, true); page.draw_colored_polygon(pts, Color(1.0, 0.985, 0.92, 1.0 - gone * 0.6))
+	for i in 5:
+		var a: float = e[2] * 1.7 + TAU * i / 5.0 + 0.3 * sin(i * 3.7 + e[2]); var d := Vector2(cos(a), sin(a) * 0.86); var p := c + d * r * (1.25 + 0.35 * k); var q := c + d * r * (1.75 + 0.75 * sqrt(k)); var w := Vector2(-d.y, d.x) * 2.6 * u * near * (1.0 - k)
+		page.draw_colored_polygon(PackedVector2Array([p + w, q, p - w]), Color(1.0, 0.985, 0.92, 1.0 - k))
 
 func mouse(c: Vector2, u: float, a: float):
 	# the mouse, its left button red

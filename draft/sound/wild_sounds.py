@@ -38,10 +38,15 @@ def far(y, room=2.6, wet=.8):
 
 def fx():
     # mammoths
+    def brass(s, pitch, amp, rough):
+        """a trunk blown like a horn: the edge of the tone breaks where it is loudest"""
+        t = t_(s); n = len(t); f = soft(curve(s, pitch)) * (1 + .010 * soft(rng.normal(size=n), .012) * 24 ** .5 + .012 * np.sin(2 * np.pi * 7.1 * t)); ph = np.cumsum(f) / SR; a = soft(curve(s, amp), .012)
+        saw = 2 * (ph % 1) - 1; under = np.sin(np.pi * ph) * np.clip(a * 2.2 - 1.3, 0, 1)                                   # an octave below comes in when it is blown hard
+        rasp = 1 - rough * a * (.5 + .5 * np.sign(np.sin(2 * np.pi * 57 * t + 3 * soft(rng.normal(size=n), .03) * 20))); y = np.tanh((saw + .5 * under) * soft(rasp, .002) * (1.2 + 2.2 * a)); y = throat(y + .12 * noise(s)[:n], [([420, 700, 820, 640], 1.), ([1200, 1750, 1900, 1500], 1.1), ([2500, 3100, 3200, 2700], .9), (4600, .45)], 1.5); return y / np.abs(y).max() * a
     for i, (s, k) in enumerate(((2.0, 1.), (1.8, .92))):
-        v = voice(s, [(0, 190 * k), (.10, 300 * k), (.26, 455 * k), (.42, 520 * k), (.60, 500 * k), (.78, 470 * k), (.92, 330 * k), (1, 230 * k)], [([500, 900, 1000, 900, 600], 1.), ([1500, 2200, 2300, 2000, 1500], .9), ([3000, 3700, 3600, 3200], .55)], .45, 58, .55, ((0, 0), (.06, .5), (.2, 1), (.75, .9), (1, 0)), .02, 1.4)
-        low = voice(s, [(0, 34), (.5, 46), (1, 28)], [(110, 1.), (230, .7), (420, .3)], .3, 21, .15, ((0, 0), (.1, 1), (.8, .7), (1, 0))); keep(f'trumpet_{i}', far(add((0, v), (0, low * .8)), 2.4, .35), .92)
-    v = voice(1.0, [(0, 230), (.2, 430), (.45, 560), (.7, 480), (1, 260)], [([600, 1000, 900, 600], 1.), ([1700, 2400, 2000], .9), ([3200, 3800, 3200], .5)], .5, 62, .6, ((0, 0), (.08, .7), (.25, 1), (.7, .8), (1, 0)), .02, 1.5); keep('trumpet_short', far(add((0, v), (0, voice(1.0, [(0, 40), (1, 30)], [(120, 1.), (260, .6)], .3, 22, .2) * .7)), 1.8, .28), .85)
+        v = brass(s, [(0, 170 * k), (.10, 270 * k), (.26, 410 * k), (.42, 470 * k), (.60, 455 * k), (.78, 430 * k), (.92, 300 * k), (1, 210 * k)], ((0, 0), (.06, .5), (.2, 1), (.75, .9), (1, 0)), .42)
+        low = voice(s, [(0, 34), (.5, 46), (1, 28)], [(110, 1.), (230, .7), (420, .3)], .3, 21, .15, ((0, 0), (.1, 1), (.8, .7), (1, 0))); keep(f'trumpet_{i}', far(add((0, v), (0, low * .45)), 2.4, .35), .72)
+    v = brass(1.0, [(0, 210), (.2, 390), (.45, 510), (.7, 440), (1, 240)], ((0, 0), (.08, .7), (.25, 1), (.7, .8), (1, 0)), .48); keep('trumpet_short', far(add((0, v), (0, voice(1.0, [(0, 40), (1, 30)], [(120, 1.), (260, .6)], .3, 22, .2) * .4)), 1.8, .28), .68)
     for i in range(3): s = rng.uniform(1.1, 1.5); keep(f'rumble_{i}', voice(s, [(0, 30), (.3, rng.uniform(38, 46)), (1, 26)], [(95, 1.), (190, .9), (390, .45), (800, .14)], .55, rng.uniform(17, 23), .25, ((0, 0), (.15, 1), (.7, .8), (1, 0))), .85)
     # the pack
     for i in range(4): s = rng.uniform(.8, 1.3); keep(f'growl_{i}', voice(s, [(0, 58), (.4, rng.uniform(66, 84)), (1, 52)], [(330, 1.), ([800, 1000, 760], .8), (1900, .3), (3300, .12)], .8, rng.uniform(24, 33), .5, ((0, 0), (.12, .8), (.6, 1), (1, 0))), .6)
@@ -65,7 +70,22 @@ def fx():
     for i in range(3): keep(f'crash_{i}', add((0, drum(1.1, 44, .9, .8)), (0, band(noise(1.5), 1300, 7500) * env(int(1.5 * SR), .03, .34) * .55), (.02, band(noise(.8), 200, 1100) * env(int(.8 * SR), .01, .14) * .9), *[(rng.uniform(.02, .5), snap(rng.uniform(.8, 1.6)) * rng.uniform(.2, .6)) for _ in range(9)]), .85)
     for i in range(3): keep(f'smash_{i}', add((0, drum(1.1, 56, .6, 1.4)), *[(rng.uniform(0, .10) if j < 6 else rng.uniform(.12, .75), (band(noise(.07), 700, 5200) * env(int(.07 * SR), .0005, .010) * 2 + np.sin(2 * np.pi * rng.uniform(600, 1900) * t_(.07)) * env(int(.07 * SR), .0005, .008)) * rng.uniform(.25, 1.) * (1 if j < 6 else .4)) for j in range(18)]), .85)
     t = t_(2.2); f = 27 + 34 * np.exp(-t / .16); keep('boom', add((0, np.sin(2 * np.pi * np.cumsum(f) / SR) * env(len(t), .004, .60) * 1.2), (0, band(noise(2.2), 35, 260) * env(len(t), .01, .42) * 1.5), (0, band(noise(1.4), 260, 2400) * env(int(1.4 * SR), .01, .16) * .35), *[(rng.uniform(.25, 1.3), (band(noise(.06), 700, 4200) * env(int(.06 * SR), .0005, .010)) * rng.uniform(.1, .4)) for _ in range(12)]), .95)
-    print('ready')
+    mountain(); print('ready')
+
+
+def mountain():
+    """what is heard when the ground itself moves"""
+    s = 7.; t = t_(s); slow = lambda k, lo=.35: np.interp(t, np.arange(0, s + 1, k), rng.uniform(lo, 1., len(np.arange(0, s + 1, k)))); shape = curve(s, ((0, 0), (.12, .8), (.4, 1), (.75, .7), (1, 0)))
+    rattle = sum((lambda i, g, f: np.r_[np.zeros(i), (np.sin(2 * np.pi * f * t_(.06)) * np.exp(-t_(.06) / .010) + band(noise(.06), 600, 4000) * np.exp(-t_(.06) / .008) * .7) * g, np.zeros(max(0, len(t) - i - len(t_(.06))))][:len(t)])(int(rng.uniform(.3, s - .3) * SR), rng.uniform(.1, 1) ** 2, rng.uniform(500, 1700)) for _ in range(130))
+    keep('quake', (band(noise(s), 38, 120) * 1.5 * slow(.22) + band(noise(s), 120, 420) * .55 * slow(.13) + band(noise(s), 420, 1500) * .10 * slow(.3) + rattle * .30) * shape, .92)
+    s = 3.4; t = t_(s); n = len(t); jerk = np.clip(soft(np.interp(t, np.arange(0, s + 1, .045), rng.uniform(-.5, 1., len(np.arange(0, s + 1, .045)))), .012), 0, 1); r = np.cumsum(np.interp(t, [0, s * .5, s], [34, 21, 40]) * (1 + .35 * soft(rng.normal(size=n), .06) * 40 ** .5)) / SR; tick = np.diff(np.floor(r), prepend=0); stone = sum(np.convolve(tick, np.exp(-t_(.05) / d) * np.sin(2 * np.pi * f * t_(.05)))[:n] * g for f, d, g in ((190, .013, 1.), (430, .009, .8), (980, .005, .5), (2100, .003, .25)))
+    keep('grind', far((band(noise(s)[:n], 130, 900) * jerk * .8 + stone * .9 + band(noise(s)[:n], 45, 130) * 1.1) * curve(s, ((0, 0), (.08, .8), (.6, 1), (.9, .6), (1, 0))), 3., .4), .8)
+    s = 6.4; t = t_(s); n = len(t); inn = np.clip(np.sin(np.pi * np.clip(t / 2.7, 0, 1)), 0, 1) ** 1.3; out = np.clip(np.sin(np.pi * np.clip((t - 3.0) / 3.4, 0, 1) ** .6), 0, 1) ** 1.2; w = noise(s)[:n]
+    keep('breath', far(throat(w, [([180, 260, 420, 300, 180, 150], 1.), ([500, 760, 1100, 700, 460, 400], .45)], 1.4, 22) * (inn * .6 + out) + band(noise(s)[:n], 35, 110) * out * 1.2, 3.4, .5), .7)
+    for i, keys in enumerate((((0, 49), (.14, 55), (.34, 82.4), (.60, 77.8), (.80, 58.3), (1, 46.2)), ((0, 58), (.2, 73.4), (.5, 65.4), (.8, 98), (1, 87.3)))):
+        s = 7.; t = t_(s); n = len(t); f = soft(curve(s, keys), .30) * (1 + .006 * np.sin(2 * np.pi * 3.1 * t)); ph = 2 * np.pi * np.cumsum(f) / SR; v = sum(np.sin(ph * k + k * k) * g for k, g in ((1, 1.), (2, .9), (3, .62), (4, .40), (5, .26), (6, .18), (8, .10), (11, .05))) * (1 - .30 * (.5 + .5 * np.sin(2 * np.pi * 15.5 * t)) * np.clip(1 - t / 2.5, 0, 1)); v = v + .10 * throat(noise(s)[:n], [([240, 420, 300], 1.), ([900, 1300, 800], .4)], 2.) * 6
+        keep(f'mountain_{i}', far(np.tanh(v * .45) * soft(curve(s, ((0, 0), (.10, .8), (.4, 1), (.75, .8), (1, 0))), .12), 5., .8), .92)
+    s = 2.6; keep('flutter', sum((lambda at, f, g: add((at, band(noise(1.4), 700, 3600) * np.clip(np.sin(2 * np.pi * f * t_(1.4)), 0, 1) ** 2 * env(int(1.4 * SR), .05, .45) * g), (s - .01, np.zeros(2))))(rng.uniform(0, 1.1), rng.uniform(11, 19), rng.uniform(.3, 1)) for _ in range(12)), .4)
 
 
 def music():
@@ -98,4 +118,5 @@ def music():
 
 if __name__ == '__main__':
     if len(sys.argv) < 2 or 'fx' in sys.argv: fx()
+    if 'mountain' in sys.argv: mountain()
     if len(sys.argv) < 2 or 'music' in sys.argv: sys.argv = sys.argv[:1]; music()

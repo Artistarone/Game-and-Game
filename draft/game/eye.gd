@@ -20,6 +20,10 @@ var over := 0.0
 
 func _init(cam_: Camera3D): cam = cam_
 
+var show_at := Vector3.ZERO                       # something worth seeing: it turns there by itself for a while, unless the mouse is moved
+var show_t := 0.0
+func show(p: Vector3, s: float): show_at = p; show_t = s
+
 func mouse(d: Vector2):
 	yaw = wrapf(yaw - d.x, -PI, PI); tip = clampf(tip + d.y, -0.45, 1.25); quiet = 0.0
 
@@ -34,7 +38,7 @@ func go(dt: float, hero: Hero, world: World):
 		Hero.BUCK: want = 6.2 * big; up = 1.9 * big; wide = 56.0; s = 0.0
 		Hero.RIDE: want = (5.0 + v * 0.14) * big; up = (2.05 + v * 0.015) * big; wide = 52.0 + v * 1.25; s = 0.35
 		Hero.CLING: want = 8.4; up = 3.3 * hero.mount.b.size; wide = 56.0; s = 0.0
-		Hero.TOP: var k := hero.mount.b.size; want = (8.6 + v * 0.20 - 2.0 * hero.rage) * k; up = (4.75 + 0.10 * hero.rage) * k; wide = 56.0 + v * 1.0; s = 0.0
+		Hero.TOP: var k := hero.mount.b.size; want = (8.6 + v * 0.20 - 2.7 * hero.rage) * k; up = (4.75 + 0.10 * hero.rage) * k; wide = 56.0 + v * 1.0; s = 0.0
 	if on and hero.mount.air: want *= 1.10
 	if on and hero.mount.b.act == "call": want *= 0.86; up *= 0.80
 	if hero.state == Hero.GRAB and hero.a < 0.05 and hero.mount.big: swing_to = 0.0
@@ -50,6 +54,9 @@ func go(dt: float, hero: Hero, world: World):
 		var d := wrapf(hero.yaw - yaw - (signf(hero.ca) * 0.95 if hero.state == Hero.CLING or hero.state == Hero.GRAB and hero.mount.big else 0.0), -PI, PI); var k := clampf((quiet - 0.7) * 1.2, 0.0, 1.0) * (1.9 if on else 1.0)
 		if absf(d) < 2.5 or hero.state == Hero.CLING: yaw = wrapf(yaw + d * (1.0 - exp(-dt * k)), -PI, PI)
 		tip = lerpf(tip, 0.15 + (0.27 * hero.rage + 0.05 if hero.state == Hero.TOP else 0.0), 1.0 - exp(-dt * k * 0.6))
+	show_t -= dt
+	if show_t > 0.0 and quiet > 0.8:
+		var d := show_at - at; var k := 1.0 - exp(-dt * 1.5 * minf((quiet - 0.8) * 1.5, 1.0)); yaw = wrapf(yaw + wrapf(atan2(d.x, d.z) - yaw, -PI, PI) * k, -PI, PI); tip = lerpf(tip, clampf(-atan2(d.y, Vector2(d.x, d.z).length()) + 0.10, -0.32, 0.3), k)
 	var yw := yaw + swing; var f := Vector3(sin(yw) * cos(tip), -sin(tip), cos(yw) * cos(tip)); var r := Vector3(-cos(yw), 0, sin(yw)); var eye := at - f * dist + r * side
 	var g := World.high(eye.x, eye.z) + 0.40; if eye.y < g: eye.y = g
 	var over_ := 0.0

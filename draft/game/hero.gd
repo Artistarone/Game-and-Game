@@ -88,7 +88,9 @@ func show(dt: float, aim: Dictionary, quick := 11.0, step_ := 0.0, times := {}):
 func place(t: Transform3D, dt: float):
 	# puts him there; when the kind of movement has changed the hips go on from where they were
 	man.global_transform = t; var now := man.skel.global_transform * man.g(0).origin
-	if jolt: jolt = false; carry = hips + hips_v * dt - now if hips != Vector3.ZERO else Vector3.ZERO; if carry.length() > 2.5: carry = Vector3.ZERO
+	if jolt:
+		jolt = false; carry = hips + hips_v * dt - now if hips != Vector3.ZERO else Vector3.ZERO
+		if carry.length() > 2.5: carry = Vector3.ZERO
 	else: carry *= exp(-dt * 8.0)
 	man.global_position += carry; now += carry
 	if dt > 0.0: hips_v = hips_v.lerp((now - hips) / dt, 1.0 - exp(-dt * 20.0)) if hips != Vector3.ZERO else Vector3.ZERO
@@ -372,4 +374,4 @@ func tumble(dt: float):
 
 func rise(dt: float, _push: float):
 	speed = 0.0; p.y = World.high(p.x, p.z); show(dt, {"kneel": 1.0 - smoothstep(0.25, 0.55, a), "foot": smoothstep(0.25, 0.55, a)}, 14.0); place(upright(), dt)
-	if a > 0.6: to(FOOT); jolt = false
+	if a > 0.6: turned = 0.0; to(FOOT); jolt = false
