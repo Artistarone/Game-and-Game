@@ -36,6 +36,7 @@ var later: Array = []                            # what is to happen after a whi
 var freeze := 0.0                                # the moment stands still when a blow lands
 
 static var start := -600.0                       # where he wakes: at the beginning, or in front of the mammoths
+static var riding := ""                          # or on a mammoth already, in front of the mountain
 
 func _ready():
 	seed(int(OS.get_environment("SEED")) if OS.has_environment("SEED") else (11 if robot else int(Time.get_unix_time_from_system())))
@@ -44,11 +45,11 @@ func _ready():
 	giant = Giant.new(World.S_at, 0.0, World.ground_); add_child(giant); giant.grow(); giant.on_foot = footfall; giant.transform = giant.M; lying(true)
 	puffs = Puffs.new(); add_child(puffs); birds = Birds.new(); add_child(birds); ear = Ear.new(); add_child(ear); hud = Hud.new(); hud.game = self; add_child(hud)
 	var z := float(OS.get_environment("START")) if OS.has_environment("START") else start; var y0 := atan2(World.way(z + 46.0) + 6.0 - World.way(z), 46.0); hero = Hero.new(self, Vector3(World.way(z), 0, z), y0); add_child(hero.man); eye.yaw = y0
-	herd("stag", 0, Vector3(World.way(-554.0) + 6.0, 0, -554.0), 1, 6); herd("stag", 1, Vector3(World.way(-385.0) - 14.0, 0, -385.0), 1, 5); giants(2, z + 1.0 if OS.has_environment("ON") else -118.0)
+	herd("stag", 0, Vector3(World.way(-554.0) + 6.0, 0, -554.0), 1, 6); herd("stag", 1, Vector3(World.way(-385.0) - 14.0, 0, -385.0), 1, 5); var on_ := OS.get_environment("ON") if OS.has_environment("ON") else riding; giants(2, z + 1.0 if on_ != "" else -118.0)
 	logs_(); pack = Pack.new(self, 3); world.broke = broken; clouds = Clouds.new(); world.add_child(clouds); night = Night.new(giant); world.add_child(night); flock()
-	if OS.has_environment("ON"):
-		var m: Wild = herds[2][0]; m.b.yaw = y0; m.put(0.0); m.mode = Wild.HELD; m.tame = true; hero.mount = m; hero.yaw = y0; hero.cz = m.b.seat.z; hero.ca = 0.0; hero.weights = {"top_sit": 1.0}; hero.firsts = {"top": true, "climb": true}; hero.to(Hero.TOP); hero.jolt = false; hud.veil = 0.0
-		if OS.get_environment("PACK") == "over": pack.state = Pack.OVER
+	if on_ != "":
+		var m: Wild = herds[2][0]; m.b.yaw = y0; m.put(0.0); m.mode = Wild.HELD; m.tame = true; hero.mount = m; hero.yaw = y0; hero.cz = m.b.seat.z; hero.ca = 0.0; hero.weights = {"top_sit": 1.0}; hero.firsts = {"top": true, "climb": true}; hero.to(Hero.TOP); hero.jolt = false; hud.veil = 0.0 if robot else 1.0
+		if OS.get_environment("PACK") == "over" or riding != "": pack.state = Pack.OVER
 	if OS.has_environment("UP"): up_there(OS.get_environment("UP"))
 	puffs.heard = func(who, _foot, p): ear.foot(who, p, hero.rate)
 	if logs: print("ready after %.1f s" % (Time.get_ticks_msec() / 1000.0))
@@ -67,7 +68,7 @@ func up_there(how: String):
 	if how == "asleep":                                                             # on its back before it wakes
 		pack.state = Pack.OVER; hero.mount = null; hud.veil = 0.0; hero.firsts = {"top": true, "climb": true}; hero.p = giant.M * Vector3(40, 0, -60); hero.p.y = World.high(hero.p.x, hero.p.z); eye.first = true; hero.to(Hero.FOOT); hero.jolt = false; return
 	lying(false); pack.state = Pack.OVER; giant.stood(); hero.mount = null; hero.leg = {}; hud.veil = 0.0; hero.firsts = {"top": true, "climb": true, "rock": true, "aloft": true}; board(); hero.p = Vector3(66, 0, -96) if how == "back" else Vector3(1.0, 0, -168.0); hero.p.y = World.high(hero.p.x, hero.p.z); hero.yaw = PI; eye.yaw = PI; eye.first = true; eye.tip = 0.12; hero.to(Hero.FOOT); hero.jolt = false; day.first = false; day.hour = 4.0 if how != "ride" else 5.2; clouds.closed = 1.0
-	if how == "ride": hero.p = Hero.BROW; hero.p.y = World.high(hero.p.x, hero.p.z); accepted(); hero.to(Hero.RULE); hero.going = 0.0
+	if how == "ride": hero.p = Hero.BROW; hero.p.y = World.high(hero.p.x, hero.p.z); accepted(); hero.to(Hero.RULE); hero.going = 0.0; hero.a = -1.0 / 30.0
 
 func herd(lead: String, n: int, at: Vector3, stags: int, does: int):
 	var list: Array = []
@@ -387,7 +388,7 @@ func footfall(l: Dictionary, hard := 1.0):
 	# a foot of the mountain comes down
 	var p: Vector3 = l.p; var d := in_valley(hero.hips).distance_to(p); var k := smoothstep(420.0, 24.0, d)
 	if logs: print("%.2f    a foot comes down %.0f m away" % [T, d])
-	if World.aloft: shake(0.16 if hard < 2.0 else 0.7); ear.play("boom", hero.hips - Vector3.UP * 30.0, 0.6, 0.8 * hard, 0.0); if hard > 2.0: ear.play("stamp", hero.hips - Vector3.UP * 20.0, 0.5, 1.4, 4.0); clouds.wave(p)
+	if World.aloft: shake(0.16 if hard < 2.0 else 0.7); ear.play("tread", hero.hips - Vector3.UP * 30.0, 1.0, 0.9 * minf(hard, 2.0), 2.0); if hard > 2.0: ear.play("stamp", hero.hips - Vector3.UP * 20.0, 0.5, 1.4, 4.0); clouds.wave(p)
 	if World.aloft: return
 	shake(0.18 + 0.95 * k * k); ear.play("boom", p, 0.62, 1.8, 6.0); ear.play("crash", p, 0.5, 1.2, 4.0); world.dent(p, 26.0, 2.6)
 	puffs.burst(p, 30.0, 18, 4.6, 30.0); for o in Things.near(p, 27.0): if Wild.breaks(o): world.fell(o, Vector3(o.x - p.x, 0, o.y - p.z).normalized(), 9.0)
@@ -408,10 +409,10 @@ func play_alone():
 			for k in 3: await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("%s/f%05d.png" % [out, roundi(T * 100.0)]); RenderingServer.render_loop_enabled = false
 		elif i % 60 == 0: await get_tree().process_frame
-	if OS.has_environment("AGAIN"): var z := float(OS.get_environment("AGAIN")); OS.unset_environment("AGAIN"); again(z); return      # tries the menu's "again" once
+	if OS.has_environment("AGAIN"): var z := float(OS.get_environment("AGAIN")); OS.unset_environment("AGAIN"); again(z, "mammoth" if z > 0.0 else ""); return      # tries the menu's "again" once
 	print("played %.0f s in %.1f s, one step takes %.2f ms" % [T, (Time.get_ticks_msec() - t0) / 1000.0, (Time.get_ticks_msec() - t0) / float(i)]); leave()
 
-func again(z: float): start = z; set_process(false); hud.keep(); hero.man = null; pack.wolves.clear(); get_tree().reload_current_scene()
+func again(z: float, ride := ""): start = z; riding = ride; set_process(false); hud.keep(); hero.man = null; pack.wolves.clear(); get_tree().reload_current_scene()
 
 func leave():
 	# puts everything away that is shared, then ends

@@ -453,7 +453,7 @@ func climb(dt: float, mv: Vector2):
 		v = 2.5 * clampf(mv.y, -1.0, 1.0) * (1.0 - 0.70 * absf(pull)) * (1.0 - 0.6 * absf(tilt)); if jump: v = 5.9 / 0.62 * 1.5 * (1.0 - spring / 0.62) * clampf(1.3 - 0.5 * absf(pull), 0.4, 1.0)
 		lu += v * dt; var r := maxf(on.origin.distance_to(g.on_axis(leg, lu, World.aloft)), 8.0); la += mv.x * 2.2 * (1.0 - absf(pull)) * dt / r
 		if lu < 1.5 and v < 0.0: lets_go(false); return
-	climbed += (absf(v) if not jump else v * 0.35) * dt / 1.15 * signf(v)
+	var hand := floorf(climbed * 2.0); climbed += (absf(v) if not jump else v * 0.35) * dt / 1.15 * signf(v); if floorf(climbed * 2.0) != hand and slip <= 0.0: game.sound("grip", hips)
 	# further up only the outer side of the leg leads to the meadow
 	var out: float = PI * 0.5 * leg.s; var room := lerpf(PI, 0.70, smoothstep(78.0, 128.0, lu)); var off := wrapf(la - out, -PI, PI); if absf(off) > room: la -= (off - signf(off) * room) * (1.0 - exp(-dt * 2.0))
 	on = rock(); var reach_ := sin(PI * clampf(spring / 0.62, 0.0, 1.0)) if jump else 0.0; var swing := smoothstep(0.25, 0.85, absf(tilt)) * 0.9; if slip > 0.0: swing = 1.0
@@ -464,7 +464,7 @@ func climb(dt: float, mv: Vector2):
 
 func loses(m: float):
 	# his hands slip
-	slip = minf(m, maxf(0.5, lu - 4.0)); held = 0.0; spring = 9.0; tilt = clampf(tilt, -0.9, 0.9); slide = 0.0; hurt = 0.6; game.sound("thrown", hips); game.shake(0.35); firsts["slipped"] = true
+	slip = minf(m, maxf(0.5, lu - 4.0)); held = 0.0; spring = 9.0; tilt = clampf(tilt, -0.9, 0.9); slide = 0.0; hurt = 0.6; game.sound("thrown", hips); game.sound("gravel", hips); game.shake(0.35); firsts["slipped"] = true
 
 func lets_go(hard: bool):
 	var on := rock(); var out := -on.basis.z; out.y = 0.0; p = hips - Vector3.UP * 0.9 - on.basis.z * 0.7; vel = out.normalized() * 4.0 + Vector3.UP * 1.5; leg = {}; tilt = 0.0; if hard: tumble_from(vel)
@@ -480,7 +480,9 @@ func vault(dt: float):
 	var k := smoothstep(0.0, 1.0, a / 1.25); var e := from.interpolate_with(edge, k); e.origin.y = lerpf(from.origin.y, edge.origin.y, smoothstep(0.0, 0.62, a / 1.25)) + 1.4 * sin(PI * clampf(a / 1.25, 0.0, 1.0)); var g := World.high(e.origin.x, e.origin.z); if g > -300.0 and k > 0.45: e.origin.y = maxf(e.origin.y, g)
 	show(dt, {"leap": 1.0 - smoothstep(0.25, 0.55, a), "ball": smoothstep(0.25, 0.5, a) * (1.0 - smoothstep(0.7, 0.95, a)), "kneel": smoothstep(0.7, 0.95, a)}, 16.0); place(e, dt); p = e.origin; yaw = lerp_angle(atan2(from.basis.z.x, from.basis.z.z), atan2(edge.basis.z.x, edge.basis.z.z), k); speed = 0.0
 	if a > 1.0 and going == 0.0: going = 1.0; game.land(p, 1.0)
-	if a > 1.7: leg = {}; p = edge.origin; firsts["aloft"] = true; to(RISE); jolt = false; a = 0.2
+	if a > 1.7:
+		if not firsts.has("aloft"): game.eye.show(OAK + Vector3(0, 7, 0), 5.5)                 # there it goes on
+		leg = {}; p = edge.origin; firsts["aloft"] = true; to(RISE); jolt = false; a = 0.2
 
 # ---- on its head
 func hold_fast():

@@ -35,7 +35,8 @@ vec2 domes(vec2 p, float cell, float seed, float tall) {
 	vec2 b = floor(p / cell); float h = -1.0, second = -1.0;
 	for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
 		vec2 c = b + vec2(float(i), float(j)); float a = h2(c + seed), e = h2(c * 1.7 + seed + 9.0), z = h2(c + seed + 31.0);
-		vec2 o = (c + 0.5 + (vec2(a, e) - 0.5) * 0.70) * cell; float r = cell * (0.56 + 0.44 * z) * cover(o - vec2(now * 2.4, now * 0.9), a) * (1.0 + 0.05 * sin(now * 0.21 + a * 40.0));
+		vec2 o = (c + 0.5 + (vec2(a, e) - 0.5) * 0.70) * cell; if (distance(p, o) > cell * 1.05) continue;          // too far for even the largest
+		float r = cell * (0.56 + 0.44 * z) * cover(o - vec2(now * 2.4, now * 0.9), a) * (1.0 + 0.05 * sin(now * 0.21 + a * 40.0));
 		float d = distance(p, o) / max(r, 0.01), y = d < 1.0 ? r * tall * sqrt(1.0 - d * d) : -1.0; if (y > h) { second = h; h = y; } else second = max(second, y);
 	}
 	return vec2(h, h - max(second, 0.0));

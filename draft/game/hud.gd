@@ -35,9 +35,9 @@ func _init():
 
 func _ready():
 	sheet = Panel.new(); sheet.visible = false; var st := StyleBoxFlat.new(); st.bg_color = PAPER; st.border_color = INK; st.set_border_width_all(3); st.set_corner_radius_all(6); st.shadow_color = Color(0, 0, 0, 0.25); st.shadow_size = 14; sheet.add_theme_stylebox_override("panel", st)
-	sheet.set_anchors_preset(Control.PRESET_CENTER); sheet.custom_minimum_size = Vector2(440, 480); sheet.offset_left = -220; sheet.offset_right = 220; sheet.offset_top = -240; sheet.offset_bottom = 240; add_child(sheet)
+	sheet.set_anchors_preset(Control.PRESET_CENTER); sheet.custom_minimum_size = Vector2(440, 540); sheet.offset_left = -220; sheet.offset_right = 220; sheet.offset_top = -270; sheet.offset_bottom = 270; add_child(sheet)
 	var box := VBoxContainer.new(); box.set_anchors_preset(Control.PRESET_FULL_RECT); box.offset_left = 44; box.offset_right = -44; box.offset_top = 34; box.offset_bottom = -30; box.add_theme_constant_override("separation", 14); sheet.add_child(box)
-	button(box, "계속하기", func(): menu(false)); button(box, "처음부터 다시", func(): game.again(-600.0)); button(box, "매머드 앞에서 시작", func(): game.again(-190.0))
+	button(box, "계속하기", func(): menu(false)); button(box, "처음부터 다시", func(): game.again(-600.0)); button(box, "매머드 앞에서 시작", func(): game.again(-190.0)); button(box, "산 앞에서 시작", func(): game.again(215.0, "mammoth"))
 	saved.load("user://settings.cfg")
 	for e in [["소리", "sound", 1.0, func(v): game.ear.loud = v], ["음악", "music", 1.0, func(v): game.ear.tunes = v], ["마우스 빠르기", "mouse", 0.5, func(v): game.mouse_speed = 0.0006 + 0.0032 * v]]: slider(box, e[0], e[1], e[2], e[3])
 	button(box, "창 / 전체 화면", func(): DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)); button(box, "끝내기", func(): game.leave())
@@ -60,7 +60,7 @@ func keep(): if not game.robot: saved.save("user://settings.cfg")
 func menu(on: bool):
 	if on: note.text = "초당 %d장, 선명도 %d%%, %s" % [Engine.get_frames_per_second(), roundi(scale3 * 100.0), RenderingServer.get_video_adapter_name()]
 	else: keep()
-	var k := page.size.y / 1080.0 * 1.25; sheet.pivot_offset = Vector2(220, 240); sheet.scale = Vector2(k, k)
+	var k := page.size.y / 1080.0 * 1.2; sheet.pivot_offset = Vector2(220, 270); sheet.scale = Vector2(k, k)
 	open = on; sheet.visible = on; Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED; if game.ear.music: game.ear.music.stream_paused = on
 
 func state(s: String): what = s; since = 0.0

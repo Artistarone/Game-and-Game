@@ -8,12 +8,18 @@ var nextf := 0
 var sounds := {}
 var music: AudioStreamPlayer
 var layers: AudioStreamSynchronized
-var names: Array = ["calm", "chase", "beat", "fight", "ride", "horn", "gallop", "giant", "pack"]
-const CARRIES := {"trumpet": 26.0, "trumpet_short": 22.0, "rumble": 15.0, "howl": 30.0, "boom": 24.0, "crash": 11.0, "crack": 10.0, "smash": 10.0, "hit": 10.0, "slash": 9.0, "draw": 9.0, "yelp": 11.0, "snarl": 11.0, "growl": 8.0, "bite": 12.0, "claw": 10.0, "stamp": 7.0, "bell": 12.0, "quake": 70.0, "grind": 60.0, "mountain": 90.0, "breath": 60.0, "flutter": 12.0}
+var names: Array = ["calm", "chase", "beat", "fight", "ride", "horn", "gallop", "giant", "pack", "climb", "high", "night", "crown", "dawn"]
+const CARRIES := {"trumpet": 26.0, "trumpet_short": 22.0, "rumble": 15.0, "howl": 30.0, "boom": 24.0, "crash": 11.0, "crack": 10.0, "smash": 10.0, "hit": 10.0, "slash": 9.0, "draw": 9.0, "yelp": 11.0, "snarl": 11.0, "growl": 8.0, "bite": 12.0, "claw": 10.0, "stamp": 7.0, "bell": 12.0, "quake": 70.0, "grind": 60.0, "mountain": 90.0, "breath": 60.0, "flutter": 12.0, "tread": 60.0, "owl": 16.0, "gravel": 9.0, "grip": 8.0}
 var level := {}                                  # how loud every layer is now, 0..1
 var aim := {}
 var air: AudioStreamPlayer
 var rush: AudioStreamPlayer
+var gale: AudioStreamPlayer                      # the wind high up, and what chirps in the grass at night
+var crickets: AudioStreamPlayer
+var swell: AudioStreamPlayer                     # leads into the music of the sunrise
+var ran := 0.0                                   # how long the music has run since the sunrise
+var dawn_left := -1.0
+var again := 0
 var since := 0.0
 var what := "WAKE"
 var loud := 1.0
@@ -34,7 +40,8 @@ func _init():
 	for i in names.size():
 		var o := AudioStreamOggVorbis.load_from_buffer(Raw.bytes("res://sound/music_%s.ogg" % names[i])); o.loop = true; layers.set_sync_stream(i, o); layers.set_sync_stream_volume(i, -60.0); level[names[i]] = 0.0; aim[names[i]] = 0.0
 	music = AudioStreamPlayer.new(); music.stream = layers; music.volume_db = -7.5; add_child(music)
-	air = loop("wind", -20.0); rush = loop("rush", -60.0)
+	air = loop("wind", -20.0); rush = loop("rush", -60.0); gale = loop("gale", -60.0); crickets = loop("crickets", -60.0)
+	swell = AudioStreamPlayer.new(); swell.stream = AudioStreamOggVorbis.load_from_buffer(Raw.bytes("res://sound/music_swell.ogg")); swell.volume_db = music.volume_db; add_child(swell)
 
 func loop(n: String, db: float) -> AudioStreamPlayer:
 	var a := AudioStreamPlayer.new(); var s: AudioStreamWAV = sounds.get(n); if s: s.loop_mode = AudioStreamWAV.LOOP_FORWARD; s.loop_end = int(s.get_length() * s.mix_rate)
@@ -42,7 +49,7 @@ func loop(n: String, db: float) -> AudioStreamPlayer:
 
 func _ready():
 	if dumb: return
-	music.play(); air.play(); rush.play()
+	music.play(); air.play(); rush.play(); gale.play(); crickets.play()
 
 func pick(n: String) -> AudioStream:
 	if sounds.has(n): return sounds[n]
@@ -99,12 +106,47 @@ func go(dt: float, game):
 			if game.pack.state == Pack.HOWL: aim.fight = 0.3
 			elif game.pack.hunting(): aim.pack = 1.0; aim.chase = 0.35; aim.fight = 0.35 * clampf(game.pack.fallen / 7.0, 0.0, 1.0)
 			else: var k := smoothstep(2.0, 7.0, h.speed); aim.giant = 0.85 + 0.15 * k; aim.ride = 0.45 * k; aim.gallop = 0.45 * smoothstep(7.0, 11.0, h.speed)
+		Hero.GRASP, Hero.CLIMB, Hero.VAULT: aim.climb = 1.0; aim.high = smoothstep(38.0, 110.0, h.lu) if h.state != Hero.VAULT else 1.0
+		Hero.CROWN: aim.crown = 0.9; aim.beat = 0.4
+	mountain(dt, h, game)
 	if game.giant.state in [Giant.STIR, Giant.RISE]: hush = 1.0
 	elif game.giant.state != Giant.AWAKE and game.giant.t > 5.0 or game.giant.state == Giant.ASLEEP: hush = move_toward(hush, 0.0, dt * 0.5)
-	if hush > 0.0: for n in names: aim[n] *= 1.0 - hush
+	if hush > 0.0 and not World.aloft: for n in names: aim[n] *= 1.0 - hush
 	for i in names.size():
 		var n: String = names[i]; level[n] = move_toward(level[n], aim[n], dt * (1.6 if aim[n] > level[n] else 0.7)); layers.set_sync_stream_volume(i, linear_to_db(maxf(level[n] * tunes, 0.001)))
+	var late := smoothstep(3.2, 3.9, game.day.hour) * smoothstep(5.3, 4.7, game.day.hour); var up_: float = clampf(h.lu / 140.0, 0.0, 1.0) if h.state == Hero.CLIMB else (1.0 if World.aloft else 0.0)
+	gale.volume_db = linear_to_db(maxf(0.001, move_toward(db_to_linear(gale.volume_db), up_ * lerpf(0.20, 0.32, late), dt * 0.15))); crickets.volume_db = linear_to_db(maxf(0.001, move_toward(db_to_linear(crickets.volume_db), late * (0.0 if h.state in [Hero.CLIMB, Hero.CROWN, Hero.AIR] else 0.5), dt * 0.2)))
 	bird -= dt
-	if bird < 0.0 and h.state != Hero.BUCK: bird = randf_range(1.5, 7.0); play("bird", h.p + Vector3(randf_range(-40, 40), 8.0, randf_range(-40, 40)), 1.0, 1.0, 4.0)
-	rush.volume_db = linear_to_db(maxf(0.001, 0.5 * smoothstep(5.0, 15.0, h.hips_v.length()))); rush.pitch_scale = lerpf(0.6, 1.0, h.rate) * (0.8 + h.speed * 0.02); air.volume_db = -19.0
+	if bird < 0.0 and late > 0.3: bird = randf_range(8.0, 19.0); play("owl", h.p + Vector3(randf_range(-26, 26), 7.0, randf_range(-26, 26)), 1.0, 0.8)
+	elif bird < 0.0 and h.state != Hero.BUCK and h.state != Hero.CLIMB and (not World.aloft or game.day.hour > 5.6): bird = randf_range(1.5, 7.0); play("bird", h.p + Vector3(randf_range(-40, 40), 8.0, randf_range(-40, 40)), 1.0, 1.0, 4.0)
+	rush.volume_db = linear_to_db(maxf(0.001, (0.5 if not World.aloft else 0.30) * smoothstep(5.0, 15.0, h.hips_v.length()))); rush.pitch_scale = lerpf(0.6, 1.0, h.rate) * (0.8 + h.speed * 0.02); air.volume_db = -19.0
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(loud, 0.001)))
+
+const ROUND := 64 * 21400.0 / 48000.0           # sixteen bars, the length of the longest pieces
+const RAY := 12.5                                # the first ray of the sun, the title and the tune come together, so long after the mountain has accepted him
+const LEAD := 20 * 21400.0 / 48000.0             # five bars lead there
+func mountain(dt: float, h: Hero, game):
+	# the music for what happens on the mountain
+	var g: Giant = game.giant; var won_: float = game.w - game.won_at if game.won_at > 0.0 else -1.0
+	if won_ < 0.0:
+		ran = -1.0; dawn_left = -1.0; again = 0
+		if World.aloft and not h.state in [Hero.CROWN, Hero.VAULT]:                              # the night on its back
+			var k := smoothstep(3.0, 10.0, h.speed) if h.state == Hero.RIDE else 0.0; for n in names: aim[n] *= 0.15 if n == "fight" or n == "beat" else 0.0
+			aim.night = 1.0; aim.gallop = 0.30 * k
+		elif g.state == Giant.WALK and h.state in [Hero.FOOT, Hero.AIR, Hero.TUMBLE, Hero.RISE, Hero.RIDE, Hero.TOP]:       # it walks, and he is still down there
+			for n in ["calm", "giant", "ride", "horn", "chase"]: aim[n] *= 0.35
+			aim.climb = 0.85; aim.beat = maxf(aim.beat, 0.35)
+		if h.state == Hero.AIR and h.vel.y < -14.0: for n in names: aim[n] *= 0.25               # falling: one hears the air
+		return
+	for n in names: aim[n] = 0.0
+	if won_ >= RAY - LEAD and won_ - dt < RAY - LEAD: swell.play()
+	if won_ >= RAY and won_ < RAY + 5.0 and ran < 0.0: ran = 0.0; music.play(0.0); level.dawn = 1.3; dawn_left = ROUND - 0.6
+	if ran < 0.0: return
+	ran += dt; dawn_left -= dt; var where := fmod(ran, ROUND)
+	if again == 0 and game.clouds.hole > 100.0: again = 1                                         # and once more when the valley opens below
+	if again == 1 and dawn_left < 0.0 and where < 0.12: again = 2; dawn_left = ROUND - 0.6
+	if dawn_left > 0.0:
+		aim.dawn = 1.3
+		if again == 2 and where < 0.5: level.dawn = 1.3
+	else:
+		var k := smoothstep(3.0, 14.0, g.speed) if h.state == Hero.RULE else 0.0; aim.calm = 0.55 * (1.0 - k); aim.ride = 0.25 + 0.45 * k; aim.giant = 0.75 * k; aim.horn = 0.75 * k; aim.gallop = 0.45 * smoothstep(12.0, 18.0, g.speed)

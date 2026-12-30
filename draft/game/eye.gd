@@ -73,7 +73,7 @@ func go(dt: float, hero: Hero, world: World):
 	elif hero.state == Hero.GRAB and hero.a < 0.05: swing_to = 1.0 if world.sun.transform.basis.z.dot(Vector3(-cos(yaw), 0, sin(yaw))) > 0.0 else -1.0          # to the side the light comes from
 	var aim := swing_to * (1.05 if not hero.firsts.has("grab") else 0.6) if hero.state == Hero.GRAB else 0.0; var k_ := 26.0 if hero.state == Hero.GRAB else 7.0
 	swinging += ((aim - swing) * k_ - swinging * 2.0 * sqrt(k_)) * dt; swing += swinging * dt
-	var p := hero.p + Vector3.UP * up; if hero.state == Hero.RULE: title_ = move_toward(title_, 1.0 if alone and tour > 7.0 and tour < 21.0 else 0.0, dt / 5.0); p = p.lerp(Vector3(0, 30 + 58.0 * smoothstep(0.0, 1.0, title_), -36), smoothstep(30.0, 240.0, dist))
+	var p := hero.p + Vector3.UP * up; if hero.state == Hero.RULE: title_ = move_toward(title_, 1.0 if alone and tour > 7.0 and tour < 21.0 else 0.0, dt / 5.0); p = p.lerp(Vector3(0, 30 + 80.0 * smoothstep(0.0, 1.0, title_), -36), smoothstep(30.0, 240.0, dist))
 	if first: at = p; first = false; dist = want
 	var stiff := Vector3(14.0, 7.0, 14.0); if hero.state == Hero.GRAB: stiff = Vector3(9.0, 6.0, 9.0)
 	if hero.state in [Hero.AIR, Hero.TUMBLE]: stiff.y = lerpf(7.0, 45.0, smoothstep(9.0, 26.0, absf(hero.vel.y))); stiff.x = lerpf(14.0, 30.0, drop); stiff.z = stiff.x
