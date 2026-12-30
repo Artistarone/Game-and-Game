@@ -36,3 +36,5 @@ func go(dt: float):
 		e.v.y -= 9.8 * dt; e.v *= exp(-dt * e.light * 0.5); m.position += e.v * dt; m.rotation += e.s * dt; var g := World.high(m.position.x, m.position.z) + 0.03
 		if m.position.y < g: m.position.y = g; e.v = Vector3(e.v.x * 0.5, -e.v.y * 0.3, e.v.z * 0.5); e.s *= 0.45
 		m.scale = Vector3.ONE * e.k * smoothstep(e.life, e.life - 0.4, e.t)
+
+func shift(x: Transform3D): for e in pool: if e.t < e.life: e.m.position = x * e.m.position; e.v = x.basis.orthonormalized() * e.v

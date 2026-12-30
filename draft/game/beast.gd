@@ -77,7 +77,7 @@ func go(dt: float):
 func fly(x: float, y: float, z: float, tip: float, dt := 0.0):
 	# in the air
 	pitch_ = lerpf(pitch_, -tip, 1.0 - exp(-dt * 7.0)) if dt > 0.0 else -tip
-	global_transform = Transform3D((Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, nose - pitch_)).scaled(Vector3.ONE * size), Vector3(x, y, z)); tail_at = Vector3(x, y, z)
+	transform = Transform3D((Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, nose - pitch_)).scaled(Vector3.ONE * size), Vector3(x, y, z)); tail_at = Vector3(x, y, z)
 
 var pitch_ := 0.0
 
@@ -85,7 +85,7 @@ func stand_on(x: float, z: float, dt := 0.0):
 	# feet on the ground, back along the slope
 	var f := Vector3(sin(yaw), 0, cos(yaw)) * span * 0.5 * size; var a := World.high(x + f.x, z + f.z); var b := World.high(x - f.x, z - f.z)
 	var pitch := clampf(atan2(a - b, span * size), -0.85, 0.85); pitch_ = lerpf(pitch_, pitch, 1.0 - exp(-dt * 13.0)) if dt > 0.0 else pitch; pitch = pitch_
-	global_transform = Transform3D((Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, nose - pitch)).scaled(Vector3.ONE * size), Vector3(x, (a + b) * 0.5 + lift, z)); tail_at = Vector3(x, (a + b) * 0.5, z)
+	transform = Transform3D((Basis(Vector3.UP, yaw) * Basis(Vector3.BACK, roll) * Basis(Vector3.RIGHT, nose - pitch)).scaled(Vector3.ONE * size), Vector3(x, (a + b) * 0.5 + lift, z)); tail_at = Vector3(x, (a + b) * 0.5, z)
 
 # ---- on the skin of a big one
 func carry(z: float) -> Transform3D:

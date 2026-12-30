@@ -67,11 +67,18 @@ func did(k: String): done[k] = done.get(k, 0) + 1
 
 func go(dt: float):
 	t += dt; since += dt; veil = move_toward(veil, 0.0, dt / 2.6); var h: Hero = game.hero; var k := ""; hint_side = 0.0
+	if not h.way_up.is_empty() and h.chance == null: k = "SPACE"
 	match h.state:
+		Hero.CLIMB:
+			if absf(h.tilt) > 0.24 and absf(h.pull) > 0.12: k = "A" if h.pull > 0.0 else "D"; hint_side = -h.pull
+			elif h.a < 7.0 and done.get("UP", 0) < 1: k = "W"
+			elif done.get("SPRING", 0) < 3 and h.a > 5.0 and h.spring > 1.2: k = "SPACE"
+			if h.lu > 24.0: done["UP"] = 1
+			if h.spring < dt * 1.5: done["SPRING"] = done.get("SPRING", 0) + 1
 		Hero.WAKE: if since > 2.4 and h.going == 0.0: k = "W"
 		Hero.FOOT:
 			if game.foes_near(h.p) < 3.4: k = "CLICK"
-			elif h.chance: k = "SPACE"
+			elif h.chance or not h.way_up.is_empty(): k = "SPACE"
 			elif done.get("SHIFT", 0) < 1 and game.near_flight() < 60.0 and since > 1.0: k = "SHIFT"
 			if h.want.run and h.speed > 8.0: done["SHIFT"] = 1
 		Hero.AIR: if h.chance: k = "SPACE"
@@ -87,7 +94,8 @@ func go(dt: float):
 			elif done.get("CLIMB", 0) < 3 or h.climbed < 0.6: k = "W"; if h.want.move.y > 0.5 and h.climbed > 1.0: done["CLIMB"] = done.get("CLIMB", 0) + 1
 		Hero.TOP:
 			var f: Wild = game.foe(h.hips, 4.2)
-			if f and f.mode in [Wolf.POUNCE, Wolf.HANG] and (done.get("CLICK", 0) < 4 or f.mode == Wolf.POUNCE): k = "CLICK"
+			if not h.way_up.is_empty(): k = "SPACE"
+			elif f and f.mode in [Wolf.POUNCE, Wolf.HANG] and (done.get("CLICK", 0) < 4 or f.mode == Wolf.POUNCE): k = "CLICK"
 			elif h.a > 3.0 and h.a < 16.0 and done.get("CHARGE", 0) < 1: k = "SHIFT"
 			elif done.get("STAMP", 0) < 1 and (h.a > 16.0 and h.a < 40.0 or game.foes().size() > 3): k = "SPACE"
 			if h.speed > 9.0: done["CHARGE"] = 1

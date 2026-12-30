@@ -1,9 +1,10 @@
 global uniform float now;       // the clock of the world, which can run slower than ours
 // What ground, grass and everything standing on it share.
 uniform sampler2D heights : filter_linear, repeat_disable;
-const float SPAN = 2048.0;
+uniform float span = 2048.0;                  // how much land the heights cover, and where its middle is
+uniform vec2 middle = vec2(0.0);
 
-float high(vec2 p) { return textureLod(heights, p / SPAN + 0.5, 0.0).r; }
+float high(vec2 p) { return textureLod(heights, (p - middle) / span + 0.5, 0.0).r; }
 vec3 slope(vec2 p, float d) { return normalize(vec3(high(p - vec2(d, 0.0)) - high(p + vec2(d, 0.0)), 2.0 * d, high(p - vec2(0.0, d)) - high(p + vec2(0.0, d)))); }
 float hash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float soft2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);

@@ -42,7 +42,7 @@ void fragment() {
 
 void light() {
 	float nl = dot(NORMAL, LIGHT);
-	float sh = smoothstep(0.35, 0.65, ATTENUATION + wash * 0.25);
+	float sh = smoothstep(0.35, 0.65, ATTENUATION * LIGHT_COLOR.r * 0.31831 + wash * 0.25);
 	float t = nl + wash * 0.10;
 	vec3 tone;
 	if (what.y > 0.5 && what.y < 1.5) {                          // cut pieces: every plane keeps its own tone

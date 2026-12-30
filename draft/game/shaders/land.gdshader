@@ -2,11 +2,13 @@
 shader_type spatial;
 render_mode cull_back, ambient_light_disabled, specular_disabled;
 #include "land.gdshaderinc"
+global uniform mat4 to_valley;     // from where things are drawn to where they are in the valley, and back
+global uniform mat4 from_valley;
 varying vec3 w;
 varying float veil;
 
 void vertex() {
-	vec4 p = MODEL_MATRIX * vec4(VERTEX.x, 0.0, VERTEX.z, 1.0);
+	vec4 p = to_valley * (MODEL_MATRIX * vec4(VERTEX.x, 0.0, VERTEX.z, 1.0));
 	w = vec3(p.x, high(p.xz), p.z);
 	VERTEX = vec3(VERTEX.x, w.y + VERTEX.y, VERTEX.z);             // y in the mesh: how far the skirt hangs down
 }
@@ -25,7 +27,7 @@ void fragment() {
 	float line = smoothstep(0.075, 0.02, abs(f.x - lean * f.y) / (0.35 + 0.65 * (1.0 - f.y))) * step(f.y, 0.62) * step(0.80, s);
 	c *= 1.0 - line * 0.42 * smoothstep(34.0, 10.0, far) * (1.0 - steep);
 	ALBEDO = c;
-	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	NORMAL = normalize((VIEW_MATRIX * (from_valley * vec4(n, 0.0))).xyz);
 	ROUGHNESS = 0.0;
 	veil = overcast(w.xz, far);
 }
@@ -41,7 +43,7 @@ void light() {
 	// a shadow thrown is laid in with the side of a pencil
 	vec2 a = vec2(w.x * 0.94 + w.z * 0.34, w.z * 0.94 - w.x * 0.34);
 	float st = soft2(vec2(a.x * 1.7, a.y * 26.0)) * 0.7 + soft2(vec2(a.x * 5.0, a.y * 57.0)) * 0.3;
-	float dark = 1.0 - ATTENUATION;
+	float dark = 1.0 - ATTENUATION * LIGHT_COLOR.r * 0.31831;
 	float m = smoothstep(0.58 - 0.62 * dark, 0.70 - 0.52 * dark, st) * smoothstep(0.02, 0.30, dark);
 	tone = mix(tone, min(tone, shade), m * 0.92);
 	DIFFUSE_LIGHT += tone;

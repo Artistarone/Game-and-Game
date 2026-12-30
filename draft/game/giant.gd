@@ -1,0 +1,305 @@
+class_name Giant
+extends Node3D
+# A mountain on four legs.  It sleeps at the end of the valley and breathes; when somebody comes close the ground trembles, it opens its eyes, gets up and walks.
+# Its own space: metres, it looks towards -z, y = 0 is the ground it lies on.  M carries it from there into the valley; whoever is on its back lives in its own space, and the valley moves past below.
+enum {ASLEEP, STIR, AWAKE, RISE, WALK}
+const L1 := 58.0                                 # hip to knee, knee to ankle, ankle to sole
+const L2 := 56.0
+const ANKLE := 14.0
+const TALL := 112.0                              # how high it carries itself
+const HIP := {"front": Vector3(92, -6, -80), "hind": Vector3(92, -6, 98)}
+const LIES := {"front": Vector3(114, 14, -92), "hind": Vector3(114, 14, 110)}     # where the ankles are while it sleeps
+const DUTY := 0.74                               # how much of a stride a foot stands
+const NECK := Vector3(0, 14, -112)
+const FACE := Vector3(0, 32, -228)
+const WAY_UP := 17.0                             # seconds it takes to get up
+var state := ASLEEP
+var t := 0.0
+var w := 0.0
+var parts: Array = []                            # everything drawn, for the light in its cracks
+var body: MeshInstance3D
+var head: Node3D
+var legs: Array = []
+var at := Vector3.ZERO                           # the ground under its middle
+var yaw := 0.0
+var M := Transform3D()                           # from its own space to the valley
+var up := Vector2.ZERO                           # front and hind: 0 it lies, 1 it stands
+var lean := Vector2.ZERO                         # pitch and roll
+var sway := Vector3.ZERO
+var phase := 0.0
+var speed := 0.0
+var spin := 0.0
+var want := 0.0                                  # how fast, and where to
+var want_yaw := 0.0
+var size := 1.0
+var breath := 1.0
+var throw := Vector2.ZERO                        # it shakes itself: roll and turn
+var nod := Vector2.ZERO                          # its head: up, and to its left
+var nod_to := Vector2.ZERO
+var glow := 0.0
+var calm := false                                # it carries somebody and has accepted it
+var eyes: Array = []
+var stones: Array = []
+var due := 0.0                                   # when the next stone comes loose
+var blink := 6.0
+var rest := 0.0                                  # how long it does not care to wake again
+var look := Vector3.ZERO
+var dart := Vector3.ZERO
+var on_foot: Callable                            # told when a foot comes down: which leg
+var ground: Callable                             # height of the ground at a place
+
+static func paint(id: float, mossy: Vector3, snow: float, seed_: float) -> ShaderMaterial:
+	var m := ShaderMaterial.new(); m.shader = load("res://shaders/hill.gdshader"); m.set_shader_parameter("id", id); m.set_shader_parameter("mossy", mossy.normalized()); m.set_shader_parameter("snow", snow); m.set_shader_parameter("seed", seed_); return m
+
+func _init(at_: Vector3, yaw_: float, ground_: Callable, size_ := 1.0, with_eyes := true):
+	name = "giant"; at = at_; yaw = yaw_; want_yaw = yaw_; ground = ground_; size = size_
+	body = part("body", 66.0, Vector3.UP, 118.0, 0.0); add_child(body); head = Node3D.new(); head.position = NECK; add_child(head); var h := part("head", 66.0, Vector3.UP, 1e9, 1.0); h.position = -NECK; head.add_child(h)
+	for i in 4:                                                                    # hind left, front left, hind right, front right: the order in which they step
+		var k: String = "hind" if i % 2 == 0 else "front"; var s := -1.0 if i < 2 else 1.0; var l := {"i": i, "kind": k, "s": s, "hip": Vector3(HIP[k].x * s, HIP[k].y, HIP[k].z), "p": Vector3.ZERO, "from": Vector3.ZERO, "to": Vector3.ZERO, "u": 1.0, "swing": false, "tip": 0.0, "yaw": yaw, "yaw0": yaw, "v": Vector3.ZERO, "a": Vector3.ZERO}
+		for n in ["thigh", "shin", "foot"]:
+			var j := Node3D.new(); var m := part("%s_%s" % [k, n], 66.0, Vector3(0, 1, -0.4) if n == "foot" else Vector3(0.0, 1.0, 0.0), 1e9, 2.0 + i + (0.3 if n == "shin" else 0.0)); m.scale.x = s; j.add_child(m); add_child(j); l[n] = j
+		var a: Vector3 = LIES[k]; l.p = at + Basis(Vector3.UP, yaw) * Vector3(a.x * s, 0, a.z) * size; l.p.y = ground.call(l.p.x, l.p.z); legs.append(l)
+	if with_eyes: for s in [1.0, -1.0]: eye(s)
+	pose()
+
+# ---- what grows on it
+class Tree_:                                     # one of many: can be hidden like a thing of its own
+	var mm: MultiMesh
+	var i := 0
+	var t := Transform3D()
+	var visible := true:
+		set(v): visible = v; mm.set_instance_transform(i, t if v else Transform3D(Basis().scaled(Vector3.ZERO), t.origin))
+	var transform := Transform3D():
+		set(v): transform = v; mm.set_instance_transform(i, v)
+var stand := {}                                  # as World.stand and Things.grid, for the time one is up here
+var grid := {}
+
+func grow():
+	var j: Dictionary = JSON.parse_string(Raw.text("res://land/hill.json")); var valley := Things.grid; Things.grid = grid
+	for k in j:
+		var of := {"pine": ["pine_0", "pine_1"], "bush": ["bush_0", "bush_1"], "rock": ["rock_0", "rock_1", "rock_2"], "oak": ["oak_1"]}[k] as Array
+		for a in of.size():
+			var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.mesh = World.solid("res://land/%s.glb" % of[a]); var list: Array = []; for i in range(a, j[k].size(), of.size()): list.append(j[k][i])
+			mm.instance_count = list.size()
+			for i in list.size():
+				var q: Array = list[i]; var x: float = q[0]; var z: float = q[1]; var u := int(x) + 150; var v := int(z) + 240; var y: float = World.U_[v * 301 + u] - (0.5 if k == "pine" else 0.12) * q[2]; var e := Tree_.new(); e.mm = mm; e.i = i; e.t = Transform3D(Basis(Vector3.UP, q[3]).scaled(Vector3.ONE * q[2]), Vector3(x, y, z)); e.transform = e.t
+				stand[Vector2(x, z)] = {"n": [e], "at": [Vector2(x, z)], "size": q[2], "kind": of[a]}; var r: float = {"pine": 0.30, "oak": 0.42, "rock": 0.78}.get(k, 0.0); if r > 0.0: Things.add(x, z, r * q[2], 9.0 if r < 0.7 else 0.75 * q[2])
+			var n := MultiMeshInstance3D.new(); n.multimesh = mm; n.material_override = World.me.cel; add_child(n)
+	Things.grid = valley
+
+func part(n: String, id: float, mossy: Vector3, snow: float, seed_: float) -> MeshInstance3D:
+	var m := MeshInstance3D.new(); m.mesh = World.solid("res://land/hill_%s.glb" % n); m.material_override = paint(id, mossy, snow, seed_); parts.append(m); return m
+
+func eye(s: float):
+	var out := Vector3(0.40 * s, 0.10, -0.91).normalized(); var r := Vector3.UP.cross(out).normalized(); var e := Node3D.new(); e.transform = Transform3D(Basis(r, out.cross(r), out), Vector3(29.5 * s, 34.0, -204.5) - NECK); head.add_child(e)
+	var got := {"n": e, "open": 0.0, "wide": 0.0}
+	for n in ["ball", "up", "low"]:
+		var m := MeshInstance3D.new(); m.mesh = World.solid("res://land/eye_%s.glb" % n); m.material_override = World.me.cel; e.add_child(m); got[n] = m
+	var sm := ShaderMaterial.new(); sm.shader = load("res://shaders/eye.gdshader"); got.ball.material_override = sm; got["m"] = sm; eyes.append(got); lids(got)
+
+func lids(e: Dictionary): var o: float = e.open; e.up.rotation.x = -0.66 * o; e.low.rotation.x = 0.40 * o; e.ball.visible = o > 0.01
+
+func open_eyes(o: float): for e in eyes: e.open = o; lids(e)
+
+func alive(k: float): for m in parts: m.material_override.set_shader_parameter("alive", k)
+
+func face() -> Vector3: return M * (NECK + head.basis * (FACE - NECK))
+
+func ahead() -> Vector3: return Vector3(-sin(yaw), 0, -cos(yaw))
+
+# ---- how it stands
+func pose():
+	# the body where it is carried, and the legs from the hips to where the feet stand
+	var a := (lerpf(-3.0, TALL, up.x) + lerpf(-3.0, TALL, up.y)) * 0.5; var tip := atan2((up.x - up.y) * (TALL + 3.0), 178.0); var B := Basis(Vector3.UP, yaw + throw.y) * Basis(Vector3.RIGHT, lean.x + tip) * Basis(Vector3.BACK, lean.y + throw.x)
+	M = Transform3D(B * Basis.from_scale(Vector3(size, size * breath, size)), at + (Vector3(0, a, 0) + Basis(Vector3.UP, yaw) * sway) * size); var inv := M.affine_inverse()
+	head.basis = Basis(Vector3.UP, nod.y) * Basis(Vector3.RIGHT, nod.x)
+	for l in legs:
+		var k := smoothstep(0.0, 0.8, up.x if l.kind == "front" else up.y); var flat := Basis(Vector3.UP, l.yaw) * Basis(Vector3.RIGHT, l.tip); var ankle: Vector3 = inv * (l.p + flat * Vector3(0, ANKLE * size, 0)); var hip: Vector3 = l.hip; var d := ankle - hip; var D := clampf(d.length(), 6.0, (L1 + L2) * 0.997); d = d.normalized(); ankle = hip + d * D
+		var pole := Vector3(l.s * 0.80, 0.62, -0.10).slerp(Vector3(l.s * 0.20, 0.0, -1.0).normalized(), k); var o := (pole - d * pole.dot(d)).normalized(); var ca := clampf((L1 * L1 + D * D - L2 * L2) / (2.0 * L1 * D), -1.0, 1.0); var knee: Vector3 = hip + (d * ca + o * sqrt(1.0 - ca * ca)) * L1; var x := d.cross(o).normalized()
+		l.knee = knee; l.ankle = ankle; l.thigh.transform = bone(hip, knee, x); l.shin.transform = bone(knee, ankle, x); l.foot.transform = Transform3D((inv.basis.orthonormalized() * flat).orthonormalized(), ankle)
+
+func bone(a: Vector3, b: Vector3, x: Vector3) -> Transform3D:
+	var y := (a - b).normalized(); return Transform3D(Basis(x, y, x.cross(y)), a)
+
+# ---- the skin of its legs, for those who climb: u = metres from the sole upwards, a = round the leg (0 behind, a quarter to +x)
+static var skins := {}
+static var limb := PackedFloat32Array()          # shin and thigh: 2 kinds, 9 bends of the knee, 101 heights, 48 directions
+const TOP_U := 149.0                             # there the shoulder ends under the edge of the meadow
+const KNEE := 70.0
+
+static func skin() -> Dictionary:
+	if skins.is_empty():
+		limb = Raw.bytes("res://land/legs.f32").to_float32_array(); var j: Dictionary = JSON.parse_string(Raw.text("res://land/legs.json"))
+		for k in j: skins[k] = {"y0": float(j[k].y0), "n": int(j[k].n), "na": int(j[k].na), "r": PackedFloat32Array(j[k].r)}
+	return skins
+
+func sole(k: String, y: float, a: float) -> float:
+	var q: Dictionary = skin()[k]; var r: PackedFloat32Array = q.r; var na: int = q.na; var v := clampf(y - q.y0, 0.0, q.n - 1.001); var i := int(v); v -= i; var u := fposmod(a / TAU, 1.0) * na; var j := int(u) % na; u -= int(u); var j2 := (j + 1) % na
+	return lerpf(lerpf(r[i * na + j], r[i * na + j2], u), lerpf(r[(i + 1) * na + j], r[(i + 1) * na + j2], u), v)
+
+func far(k: String, bend: float, u: float, a: float) -> float:
+	skin(); var b := clampf(bend / (PI / 12.0), 0.0, 7.999); var n := int(b); b -= n; var v := clampf(u / 1.5, 0.0, 99.999); var i := int(v); v -= i; var c := fposmod(a / TAU, 1.0) * 48.0; var j := int(c) % 48; c -= int(c); var j2 := (j + 1) % 48; var o := (n + (0 if k == "front" else 9)) * 4848 + i * 48; var r := limb
+	return lerpf(lerpf(lerpf(r[o + j], r[o + j2], c), lerpf(r[o + 48 + j], r[o + 48 + j2], c), v), lerpf(lerpf(r[o + 4848 + j], r[o + 4848 + j2], c), lerpf(r[o + 4896 + j], r[o + 4896 + j2], c), v), b)
+
+func line(l: Dictionary, u: float) -> Array:
+	# the middle line of a leg: a place on it, how the leg stands there, how far the knee is bent; in its own space
+	var s: Basis = l.shin.transform.basis; var t: Basis = l.thigh.transform.basis; var bend := atan2(s.x.dot(s.y.cross(t.y)), s.y.dot(t.y)); return [l.knee + (s.y if u < KNEE else t.y) * (u - KNEE), Basis(s.x, bend * smoothstep(52.0, 88.0, u)) * s, bend]
+
+func spot(l: Dictionary, u: float, a: float) -> Vector3:
+	# a place on the rock, in its own space
+	var m := a if l.s > 0.0 else -a; var d := Vector3(sin(a), 0, cos(a)); var k: String = l.kind; var p := Vector3.ZERO
+	if u > 13.0: var q := line(l, u); p = q[0] + q[1] * d * far(k, q[2], u, m)
+	if u < 24.0: var y := u - ANKLE; p = (l.foot.transform * (d * sole(k, y, m) + Vector3(0, y, 0))).lerp(p, smoothstep(13.0, 24.0, u))
+	return p
+
+func on(l: Dictionary, u: float, a: float) -> Transform3D:
+	# a place on a leg: y up along the rock, z into it; in its own space
+	var h := 1.2; var o := spot(l, u, a); var t := (spot(l, u + h, a) - spot(l, u - h, a)).normalized(); var s := spot(l, u, a + h / 24.0) - spot(l, u, a - h / 24.0); var n := s.cross(t).normalized()
+	var x := t.cross(-n).normalized(); return Transform3D(Basis(x, t, -n), o)
+
+func on_axis(l: Dictionary, u: float, own: bool) -> Vector3:
+	# the middle of a leg at that height
+	var q: Vector3 = l.foot.transform * Vector3(0, u - ANKLE, 0) if u < 14.0 else line(l, u)[0]; return q if own else M * q
+
+func round_at(l: Dictionary, p: Vector3, u: float) -> float:
+	# round which side of a leg a place lies; p in its own space
+	var q: Vector3 = l.foot.transform.affine_inverse() * p if u < 18.0 else (line(l, u)[1] as Basis).inverse() * (p - line(l, u)[0]); return atan2(q.x, q.z)
+
+func leg_near(p: Vector3, dir: Vector3, reach: float) -> Dictionary:
+	# the leg that a leap from p (in the valley) would reach, if there is one
+	if state != WALK: return {}
+	var best := {}; var least := reach
+	for l in legs:
+		if l.swing and l.u < (1.0 - DUTY) * 0.93: continue
+		var d := Vector3(l.p.x - p.x, 0, l.p.z - p.z); if d.length() > 34.0 * size + reach or absf(p.y - l.p.y) > 30.0: continue
+		if d.normalized().dot(dir) < 0.25: continue
+		var h := clampf(p.y - l.p.y + 3.0, 3.0, 12.0); var a := round_at(l, M.affine_inverse() * p, h); var q := M * spot(l, h, a); var m := Vector2(q.x - p.x, q.z - p.z).length(); if m < least: least = m; best = {"l": l, "u": h, "a": a, "d": m}
+	return best
+
+# ---- how it walks
+func stride_time() -> float: return lerpf(16.0, 8.0, smoothstep(4.0, 22.0, speed / size)) * sqrt(size)
+
+func walk(dt: float):
+	speed = move_toward(speed, want, dt * (1.4 if want > speed else 2.0)); var turn := clampf(wrapf(want_yaw - yaw, -PI, PI) * 0.8, -1.0, 1.0) * lerpf(0.055, 0.085, clampf(speed / 20.0, 0.0, 1.0)) * clampf(speed / 3.0, 0.0, 1.0); spin = move_toward(spin, turn, dt * 0.035)
+	yaw = wrapf(yaw + spin * dt, -PI, PI); var f := ahead(); at.x += f.x * speed * dt; at.z += f.z * speed * dt; var T := stride_time(); var R := Basis(Vector3.UP, yaw); var stirring := speed > 0.25
+	if not stirring: for l in legs: if l.swing or neutral(l, R).distance_to(Vector3(l.p.x, 0, l.p.z)) > 11.0 * size: stirring = true
+	if stirring: phase = fposmod(phase + dt / T, 1.0)
+	var sum := Vector2.ZERO
+	for l in legs:
+		var u := fposmod(phase - l.i * 0.25, 1.0); var air := 1.0 - DUTY
+		if stirring and u < air and not l.swing and u < 0.12: l.swing = true; l.from = l.p; l.yaw0 = l.yaw; l.u = u
+		if l.swing:
+			if u >= air or u < l.u - 0.5: land(l)
+			else:
+				var s := u / air; var left := (1.0 - s) * air * T; var to := at + f * (speed * (left + 0.5 * DUTY * T)) + Basis(Vector3.UP, yaw + spin * left) * Vector3(l.hip.x * 1.05, 0, l.hip.z) * size; to.y = ground.call(to.x, to.z)
+				if s > 0.72: to = l.to
+				l.to = to; var e := s * s * s * (s * (s * 6.0 - 15.0) + 10.0); var was: Vector3 = l.p; l.p = l.from.lerp(to, e); l.p.y += (27.0 * pow(sin(PI * pow(s, 0.85)), 0.9)) * size; l.tip = -0.42 * sin(PI * clampf(s * 1.35, 0.0, 1.0)); l.yaw = lerp_angle(l.yaw0, yaw + spin * left, e)
+				if dt > 0.0: var v: Vector3 = (l.p - was) / dt; l.a = l.a.lerp((v - l.v) / dt, 1.0 - exp(-dt * 6.0)); l.v = v
+		else: l.v = Vector3.ZERO; l.a = l.a.lerp(Vector3.ZERO, 1.0 - exp(-dt * 8.0))
+		l.u = u; sum += Vector2(l.p.y if not l.swing else l.from.lerp(l.to, u / air).y, 0.0 if l.kind == "front" else 1.0) * Vector2(0.25, 0.0)
+	at.y = lerpf(at.y, sum.x, 1.0 - exp(-dt * 0.8)); var go_ := clampf(speed / 5.0, 0.0, 1.0); var c := phase * TAU
+	# it leans over the feet that stand, and gives a little with every one that comes down
+	var front := 0.0; var hind := 0.0
+	for l in legs: if l.kind == "front": front += (l.from.lerp(l.to, l.u / (1.0 - DUTY)).y if l.swing else l.p.y) * 0.5
+	for l in legs: if l.kind == "hind": hind += (l.from.lerp(l.to, l.u / (1.0 - DUTY)).y if l.swing else l.p.y) * 0.5
+	dip = move_toward(dip, 0.0, dt * 1.6); lean.x = lerpf(lean.x, atan2(front - hind, 178.0 * size) * 0.6 + 0.012 * go_ * sin(c * 2.0 + 0.6), 1.0 - exp(-dt * 1.5)); lean.y = lerpf(lean.y, 0.028 * go_ * sin(c - 0.9), 1.0 - exp(-dt * 1.5)); sway = sway.lerp(Vector3(-4.5 * go_ * sin(c - 0.9), -1.8 * go_ * cos(c * 4.0) - dip, 0), 1.0 - exp(-dt * 2.5))
+
+var dip := 0.0
+func neutral(l: Dictionary, R: Basis) -> Vector3: var q: Vector3 = at + R * Vector3(l.hip.x * 1.05, 0, l.hip.z) * size; q.y = 0.0; return q
+
+func land(l: Dictionary):
+	l.swing = false; l.p = l.to; l.p.y = ground.call(l.p.x, l.p.z); l.tip = 0.0; l.v = Vector3.ZERO; l.a = Vector3(0, 40.0, 0); dip = 2.4 * clampf(speed / 6.0, 0.3, 1.2)
+	if on_foot.is_valid(): on_foot.call(l)
+
+func circles() -> Array:
+	# where its feet are, for those who run about between them: x, z, how wide, how high
+	var o: Array = []
+	for l in legs:
+		var s: float = l.u / (1.0 - DUTY) if l.swing else 1.0; if s < 0.72: continue
+		var p: Vector3 = l.to if l.swing else l.p; o.append(Vector4(p.x, p.z, 33.0 * size * (smoothstep(0.72, 0.98, s) if l.swing else 1.0), 99.0))
+	return o
+
+# ---- how it lives
+func go(dt: float, game):
+	t += dt; w += dt; rest -= dt; var hero: Hero = game.hero; var hp: Vector3 = game.in_valley(hero.hips); var d := hp - face(); var far := Vector2(d.x, d.z).length(); breath = 1.0 + 0.0075 * (1.0 if state == ASLEEP else 1.6) * (0.5 - 0.5 * cos(w * TAU / 8.5)) * (1.0 if state < RISE else 0.35); World.S_k = breath
+	match state:
+		ASLEEP:
+			var on_it: bool = not World.aloft and World.S_on and hero.p.y > World.ground_(hero.p.x, hero.p.z) + 9.0 and absf(hero.p.x - at.x) < 130.0 and absf(hero.p.z - at.z) < 170.0
+			if (far < 150.0 or on_it) and rest < 0.0 and not game.pack.hunting() and game.pack.state != Pack.HOWL and hero.state in [Hero.TOP, Hero.RIDE, Hero.FOOT]: to(STIR); due = 0.5; game.stirs(self)
+		STIR:
+			game.shake(0.62 * smoothstep(0.0, 0.9, t) * smoothstep(6.0, 3.0, t)); stone(dt, game); var o := smoothstep(2.4, 5.4, t); for e in eyes: e.open = o * (0.86 + 0.14 * sin(t * 9.0) * (1.0 - o))
+			if t > 2.3 and t - dt <= 2.3: game.ear.play("grind", face(), 1.0, 1.0, 5.0)
+			if t > 5.8: to(AWAKE); game.awake(self)
+		AWAKE:
+			glow = move_toward(glow, 1.0, dt * 0.22)
+			if t > 12.5: to(RISE); game.rises(self)
+		RISE:
+			glow = 1.0; var a := t / WAY_UP; up.x = 0.03 * smoothstep(0.0, 0.10, a) + 0.97 * ease_(clampf((a - 0.10) / 0.50, 0.0, 1.0)); up.y = 0.015 * smoothstep(0.02, 0.12, a) + 0.985 * ease_(clampf((a - 0.34) / 0.50, 0.0, 1.0)); throw = Vector2(0.055, 0.03) * sin((t - 0.84 * WAY_UP) * 4.4) * smoothstep(0.84, 0.90, a) * smoothstep(1.16, 0.98, a); nod_to.x = 0.10 * sin(a * PI)
+			game.shake(0.45 + 0.35 * sin(t * 1.7)); stone(dt, game)
+			if a > 1.16: throw = Vector2.ZERO; up = Vector2.ONE; to(WALK); game.stands(self)
+		WALK:
+			if t > 5.0 and not calm: want = 5.8; lead(hp)
+			walk(dt)
+	seen(dt, hp, far); nod = nod.lerp(nod_to, 1.0 - exp(-dt * 1.1)); alive(glow); pose(); transform = Transform3D() if World.aloft else M; roll(dt, game)
+
+func to(s: int): state = s; t = 0.0
+
+func ease_(x: float) -> float: return x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
+
+var turning := -1.0                               # which way along the valley it is going: -1 back towards the first meadow
+func lead(_hp: Vector3):
+	# along the open valley, and round at its end
+	if at.z < -560.0: turning = 1.0
+	elif at.z > 560.0: turning = -1.0
+	var z := at.z + turning * 170.0; var to_ := Vector3(World.way(z) * 0.7, 0, z) - at; want_yaw = atan2(-to_.x, -to_.z)
+
+var wide_ := 1.0
+func seen(dt: float, hp: Vector3, _far: float):
+	# its eyes, and the head after them
+	if state == ASLEEP or eyes.is_empty(): return
+	if state >= AWAKE:
+		wide_ = move_toward(wide_, 1.0 if state == AWAKE and t < 6.0 or state == RISE else 0.74, dt * 0.35); blink -= dt; var shut := 0.0; if blink < 0.0: shut = sin(PI * clampf(-blink / 0.55, 0.0, 1.0)); 
+		if blink < -0.55: blink = randf_range(3.5, 9.0)
+		for e in eyes: e.open = lerpf(wide_, 0.03, shut)
+	if fmod(w, 1.9) < dt: dart = Vector3(randf_range(-1, 1), randf_range(-0.6, 0.6), 0) * (0.035 if randf() < 0.75 else 0.16)
+	var h := Transform3D(head.basis, NECK)
+	for e in eyes:
+		var q: Vector3 = (M * h * e.n.transform).affine_inverse() * (hp + Vector3.UP * 0.6); var a := clampf(atan2(q.x, q.z), -0.62, 0.62) + dart.x; var b := clampf(atan2(q.y, Vector2(q.x, q.z).length()), -0.42, 0.40) + dart.y
+		if World.aloft: a = dart.x; b = dart.y
+		e["a"] = lerp_angle(e.get("a", 0.0), a, 1.0 - exp(-dt * 7.0)); e["b"] = lerpf(e.get("b", 0.0), b, 1.0 - exp(-dt * 7.0))
+		e.ball.rotation = Vector3(-e.b, e.a, 0); e.wide = lerpf(e.wide, 0.17 + 0.03 * sin(w * 0.8) if e.open > 0.4 else 0.34, 1.0 - exp(-dt * 1.3)); e.m.set_shader_parameter("pupil", e.wide); lids(e)
+	if state == WALK or state == RISE:
+		if World.aloft: nod_to = Vector2.ZERO
+		else: var q: Vector3 = M.affine_inverse() * hp - NECK; nod_to = Vector2(clampf(atan2(q.y, Vector2(q.x, q.z).length()) * 0.5, -0.22, 0.12), clampf(atan2(-q.x, -q.z) * 0.6, -0.30, 0.30) if q.z < 20.0 else 0.0)
+
+func stone(dt: float, game):
+	# rocks come loose above and roll down into the valley
+	due -= dt; if due > 0.0 or stones.size() > 16 or state == STIR and t > 4.6: return
+	due = randf_range(0.18, 0.45); var q := M * Vector3(randf_range(-62, 62), 30, randf_range(-215, -190)); if state == RISE: q = M * Vector3(randf_range(-110, 110), 12, randf_range(-140, -60)); due = randf_range(0.10, 0.30)
+	var s := randf_range(0.9, 2.3) * (1.0 if state == STIR else 1.8); var m := MeshInstance3D.new(); m.mesh = World.solid("res://land/rock_%d.glb" % (randi() % 3)); m.material_override = World.me.cel; World.me.add_child(m); var side := signf(game.in_valley(game.hero.p).x - q.x); if state == STIR: q.y = World.high(q.x, q.z) + s
+	stones.append({"m": m, "p": q, "v": Vector3(side * randf_range(0, 4), 2.0, -randf_range(3, 8)), "r": s * 0.62, "s": s, "b": Basis(Vector3(randf(), randf(), randf()).normalized(), randf() * TAU), "t": 0.0, "lie": false})
+
+func roll(dt: float, game):
+	if stones.is_empty(): return
+	var hero: Hero = game.hero; var land_ := func(x: float, z: float) -> float: return World.ground_(x, z) if World.aloft or not World.S_on else World.high(x, z)
+	for e in stones:
+		if e.lie: continue
+		e.t += dt; e.v.y -= 13.0 * dt; e.p += e.v * dt; var g: float = land_.call(e.p.x, e.p.z) + e.r * 0.72
+		if e.p.y < g:
+			var n := Vector3(land_.call(e.p.x - 1.4, e.p.z) - land_.call(e.p.x + 1.4, e.p.z), 2.8, land_.call(e.p.x, e.p.z - 1.4) - land_.call(e.p.x, e.p.z + 1.4)).normalized(); var into: float = e.v.dot(n); e.p.y = g
+			if into < 0.0:
+				e.v -= n * into * 1.42; if into < -4.0 and not World.aloft: game.ear.play("smash", e.p, 0.8, clampf(-into / 12.0, 0.3, 1.2), -3.0); game.puffs.burst(e.p, 0.9 * e.s, 3)
+			e.v *= exp(-dt * 0.55)
+		var fast: float = e.v.length(); var ax := Vector3.UP.cross(e.v); if ax.length() > 0.1: e.b = Basis(ax.normalized(), fast * dt / e.r) * e.b
+		e.m.transform = Transform3D(e.b.orthonormalized().scaled(Vector3.ONE * e.s), e.p)
+		if fast < 0.9 and e.t > 3.0 or e.t > 22.0:
+			e.lie = true; if not World.aloft: Things.add(e.p.x, e.p.z, e.r, e.s * 0.7); World.me.stand[Vector2(e.p.x, e.p.z)] = {"n": [e.m], "at": [Vector2(e.p.x, e.p.z)], "size": e.s, "kind": "rock"}
+			continue
+		if World.aloft: continue
+		var d: Vector3 = hero.p - e.p; d.y = 0.0
+		if hero.mount and hero.mount.big and d.length() < e.r + 1.9 * hero.mount.b.size and absf(hero.p.y - e.p.y) < 5.0: gone(e, game)
+		elif hero.mount == null and hero.state == Hero.FOOT and d.length() < e.r + 0.4 and fast > 3.0 and absf(hero.p.y - e.p.y) < 2.0: hero.tumble_from(e.v * 0.5 + Vector3.UP * 3.5); game.sound("fall", hero.p); e.v *= 0.5
+	stones = stones.filter(func(e): return not e.lie)
+
+func gone(e: Dictionary, game):
+	e.lie = true; e.m.visible = false; World.me.bits.burst("stone", e.p, 14, 0.6 * e.s, e.v * 0.4 + Vector3.UP * 4.0, 5.0); game.ear.play("smash", e.p, 1.0, 1.2, 2.0); game.shake(0.3); game.freeze = maxf(game.freeze, 0.04); e.m.queue_free()

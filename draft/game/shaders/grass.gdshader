@@ -42,5 +42,5 @@ void fragment() { ALBEDO = paint; NORMAL = up; ROUGHNESS = 0.0; }
 void light() {
 	float nl = dot(NORMAL, LIGHT);
 	vec3 shade = vec3(0.34, 0.385, 0.46), full = vec3(1.16, 1.09, 0.93);
-	DIFFUSE_LIGHT += mix(vec3(1.0), vec3(0.47, 0.54, 0.62), veil * 0.85) * mix(shade, full, smoothstep(0.20, 0.50, nl) * smoothstep(0.35, 0.65, ATTENUATION));
+	DIFFUSE_LIGHT += mix(vec3(1.0), vec3(0.47, 0.54, 0.62), veil * 0.85) * mix(shade, full, smoothstep(0.20, 0.50, nl) * smoothstep(0.35, 0.65, ATTENUATION * LIGHT_COLOR.r * 0.31831));
 }

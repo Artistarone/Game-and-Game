@@ -1,8 +1,8 @@
 class_name Hero
 extends RefCounted
 # The one who is played.  On his own feet, in the air, on a back.  want: move (right, ahead), leap, run, off.
-enum {WAKE, FOOT, AIR, GRAB, BUCK, RIDE, TUMBLE, RISE, CLING, TOP}
-const NAMES := ["WAKE", "FOOT", "AIR", "GRAB", "BUCK", "RIDE", "TUMBLE", "RISE", "CLING", "TOP"]
+enum {WAKE, FOOT, AIR, GRAB, BUCK, RIDE, TUMBLE, RISE, CLING, TOP, GRASP, CLIMB, VAULT, CROWN, RULE}
+const NAMES := ["WAKE", "FOOT", "AIR", "GRAB", "BUCK", "RIDE", "TUMBLE", "RISE", "CLING", "TOP", "GRASP", "CLIMB", "VAULT", "CROWN", "RULE"]
 const STROKES := {"slash_1": 0.20, "slash_2": 0.19, "slash_3": 0.29}          # when the blade is where it should hit
 const FALL := 15.0
 var man: Knight
@@ -46,6 +46,14 @@ var combo := 0
 var trail: Trail
 var last_hilt := Vector3.ZERO
 var hurt := 0.0
+# on the mountain
+var leg := {}                                    # the leg he hangs on, how high, and round which side
+var lu := 0.0
+var la := 0.0
+var way_up := {}                                 # the leg a leap would reach now
+var spring := 9.0                                # since he sprang upwards along the rock
+var slip := 0.0                                  # how far he is still going to slide down
+var edge := Transform3D()
 
 func _init(game_, at: Vector3, yaw_: float):
 	game = game_; p = at; yaw = yaw_; man = Knight.new(); trail = Trail.new(); man.add_child(trail)
@@ -58,7 +66,7 @@ func ahead() -> Vector3: return Vector3(sin(yaw), 0, cos(yaw))
 func go(dt: float, look: float):
 	# look: where the camera looks, as a turn
 	a += dt; hurt = maxf(0.0, hurt - dt); var m: Vector2 = want.move; var f := Vector3(sin(look), 0, cos(look)); var r := Vector3(-f.z, 0, f.x); var dir := f * m.y + r * m.x; var push_ := minf(dir.length(), 1.0); if push_ > 0.0: dir = dir.normalized()
-	rate = 1.0; chance = null
+	rate = 1.0; chance = null; way_up = {}
 	match state:
 		WAKE: wake(dt, push_)
 		FOOT: foot(dt, dir, push_)
@@ -70,6 +78,9 @@ func go(dt: float, look: float):
 		RISE: rise(dt, push_)
 		CLING: cling(dt, m)
 		TOP: top(dt, dir, push_)
+		GRASP: grasp(dt)
+		CLIMB: climb(dt, m)
+		VAULT: vault(dt)
 	want.leap = false; want.off = false; want.hit = false; blade(dt)
 	var wind := -hips_v
 	man.cloth(dt, wind, mount.b if mount else null)
@@ -114,7 +125,9 @@ func foot(dt: float, dir: Vector3, push_: float):
 		var d := wrapf(atan2(dir.x, dir.z) - yaw, -PI, PI); var most := lerpf(12.0, 5.0, clampf(speed / 9.0, 0.0, 1.0)); var s := clampf(d * 9.0, -most, most); spin = lerpf(spin, s, 1.0 - exp(-dt * 14.0)); yaw += spin * dt
 		if absf(d) > 1.9: speed = move_toward(speed, 2.0, dt * 40.0)
 	else: spin = 0.0
-	var r := Things.walk(p, p + ahead() * speed * dt, 0.34, 2.4); p.x = r[0].x; p.z = r[0].z; p.y = World.high(p.x, p.z); if r[1] > 0.3: speed = move_toward(speed, minf(speed, 1.6), dt * 40.0 * r[1])
+	var r := Things.walk(p, p + ahead() * speed * dt, 0.34, 2.4); p.x = r[0].x; p.z = r[0].z; var floor_ := World.high(p.x, p.z)
+	if floor_ < p.y - 1.1: vel = ahead() * maxf(speed, 1.5); to(AIR); return                      # over an edge
+	p.y = floor_; if r[1] > 0.3: speed = move_toward(speed, minf(speed, 1.6), dt * 40.0 * r[1])
 	if speed > 4.0:                                                                       # vaults over what is low
 		for o in Things.near(p + ahead() * speed * 0.16, 0.35): if o.w < 1.1: vel = ahead() * speed; vel.y = 4.7; to(AIR); game.sound("jump", p); return
 	turned = lerpf(turned, clampf(-spin * speed * 0.014, -0.30, 0.30), 1.0 - exp(-dt * 9.0))
@@ -126,8 +139,10 @@ func foot(dt: float, dir: Vector3, push_: float):
 	var idle_ := clampf(drawn * 2.0, 0.0, 1.0) * (1.0 - smoothstep(0.4, 1.6, speed)); var aim := {"foot": (1.0 - e) * (1.0 - idle_), "ready": (1.0 - e) * idle_}; if e > 0.0: aim[blow.clip] = e
 	show(dt, aim, 12.0 if e == 0.0 else 26.0, speed, times()); place(upright(0.0, turned), dt); game.steps(man)
 	chance = game.nearest(p, dir if push_ > 0.1 else ahead(), 7.0, null)
+	way_up = game.giant.leg_near(p, dir if push_ > 0.1 else ahead(), 5.5) if not World.aloft else {}
 	if want.leap:
-		if chance: leap_to(chance)
+		if chance and (way_up.is_empty() or not chance.big): leap_to(chance)
+		elif not way_up.is_empty(): leap_at(way_up)
 		else: vel = ahead() * speed * 1.02; vel.y = 5.6; to(AIR); game.sound("jump", p)
 
 func air(dt: float, dir: Vector3, push_: float):
@@ -136,6 +151,8 @@ func air(dt: float, dir: Vector3, push_: float):
 	var reach_ := smoothstep(0.0, 0.12, a) * (1.0 - smoothstep(0.30, 0.55, a)) * smoothstep(3.0, 6.0, speed); show(dt, {"leap": reach_ * 0.5, "fall": 1.0 - reach_ * 0.5}, 12.0); place(upright(), dt)
 	chance = game.nearest(p, dir if push_ > 0.1 else ahead(), 7.5, null)
 	if want.leap and chance: leap_to(chance); return
+	way_up = game.giant.leg_near(p, ahead(), 6.0) if not World.aloft else {}
+	if want.leap and not way_up.is_empty(): leap_at(way_up); return
 	var g := World.high(p.x, p.z)
 	if p.y <= g and vel.y < 0.0:
 		p.y = g; var hard := -vel.y; going = 0.8; game.land(p, clampf(hard / 9.0, 0.4, 1.8))
@@ -233,6 +250,8 @@ func top(dt: float, dir: Vector3, push_: float):
 	var slope := (World.high(m.p.x + f.x * 3.0, m.p.z + f.z * 3.0) - World.high(m.p.x, m.p.z)) / 3.0; most_v *= clampf(1.05 - maxf(slope, 0.0) * 0.9, 0.3, 1.05)
 	if m.speed > 0.5 and World.high(m.p.x + f.x * 3.4, m.p.z + f.z * 3.4) < m.p.y - 2.2: most_v = 0.0; m.speed = move_toward(m.speed, 0.0, dt * 26.0)
 	m.spin = move_toward(m.spin, s, dt * 2.6); m.speed = move_toward(m.speed, most_v, dt * ((3.6 if m.speed < 6.0 else 2.6) if most_v > m.speed else (24.0 if busy else 5.0))); b.yaw += m.spin * dt; b.bend = lerpf(b.bend, clampf(s * 0.5, -0.5, 0.5), 1.0 - exp(-dt * 4.0))
+	way_up = game.giant.leg_near(m.p + Vector3.UP * 4.0 * b.size, dir if push_ > 0.1 else f, 10.0) if not World.aloft and m.tame else {}
+	if want.leap and not way_up.is_empty(): leap_at(way_up); return
 	if want.leap and not busy: b.does("rear"); game.sound("trumpet_short", m.p + Vector3.UP * 3.0, m)
 	var was := b.act_t if b.act == "rear" else 9.0; m.step(dt)
 	if b.act == "rear" and was < 0.99 and b.act_t >= 0.99: game.stamp(m.p + f * 1.3 * b.size, m)
@@ -336,6 +355,8 @@ func ride(dt: float, dir: Vector3, push_: float, _m: Vector2):
 	m.wait -= dt
 	if not m.air:
 		m.spin = move_toward(m.spin, s, dt * 11.0); m.speed = move_toward(m.speed, top, dt * (6.5 if top > m.speed and m.speed < 9.0 else (3.6 if top > m.speed else 5.5)))
+		way_up = game.giant.leg_near(m.p + Vector3.UP * 1.5, dir if push_ > 0.1 else f, 7.5) if not World.aloft else {}
+		if want.leap and not way_up.is_empty(): leap_at(way_up); return
 		if want.leap: m.hop(6.0 + m.speed * 0.13); game.sound("spring", m.p, m)
 		else: low_things(m, f)
 	else:
@@ -375,3 +396,64 @@ func tumble(dt: float):
 func rise(dt: float, _push: float):
 	speed = 0.0; p.y = World.high(p.x, p.z); show(dt, {"kneel": 1.0 - smoothstep(0.25, 0.55, a), "foot": smoothstep(0.25, 0.55, a)}, 14.0); place(upright(), dt)
 	if a > 0.6: turned = 0.0; to(FOOT); jolt = false
+
+# ---- up the leg of the mountain
+func leap_at(w: Dictionary):
+	var o := upright()
+	if mount: o = Transform3D(Basis(Vector3.UP, yaw), man.global_position); mount.mode = Wild.FOLLOW if mount.tame else Wild.GRAZE; mount.wait = 3.0; mount.b.buck = 0.0; mount = null; rage = 0.0
+	blow = {}; drawn = 0.0; leg = w.l; lu = w.u; la = w.a; from = o; going = 0.0; slip = 0.0; spring = 9.0; hurt = 0.0; game.sound("leap", p); to(GRASP)
+
+func rock() -> Transform3D:
+	# where he hangs, in the space he lives in now
+	var t: Transform3D = game.giant.on(leg, lu, la); if World.aloft: return t
+	t = game.giant.M * t; return Transform3D(t.basis.orthonormalized(), t.origin)
+
+func grasp(dt: float):
+	var flight := 0.72; var first: bool = not firsts.has("rock"); rate = lerpf(1.0, 0.30 if first else 0.6, smoothstep(0.02, 0.10, a) * (1.0 - smoothstep(0.66, 0.92, a)))
+	var on := rock(); var e := smoothstep(0.0, flight, a); var fly := from.interpolate_with(on, e); fly.origin.y += (0.5 + maxf(0.0, on.origin.y - from.origin.y) * 0.25) * sin(PI * clampf(a / flight, 0.0, 1.0)); var up := 1.0 - smoothstep(0.52, 0.74, a)
+	show(dt, {"leap": up, "climb": (1.0 - up) * 0.4, "dangle": (1.0 - up) * 0.6}, 20.0, 0.0, times()); place(fly, dt); p = fly.origin; yaw = lerp_angle(yaw, atan2(on.basis.z.x, on.basis.z.z), 1.0 - exp(-dt * 10.0)); speed = 0.0; tilt = 0.0; slide = 0.0; pull = 0.0; held = 0.0
+	if a > flight and going == 0.0: going = 1.0; game.sound("catch", hips); game.shake(0.5); game.pebbles(on, 10)
+	if a > flight + 0.34: firsts["rock"] = true; climbed = 0.0; to(CLIMB); jolt = false
+
+func climb(dt: float, mv: Vector2):
+	# W climbs, A and D go round the leg and hold against its swing, Space springs up a good way
+	var g: Giant = game.giant; held += dt; spring += dt; var on := rock(); var hold: float = lerpf(1.0, 0.5, lu / Giant.TOP_U); var acc: Vector3 = leg.a; if World.aloft: acc = g.M.basis.inverse() * acc
+	pull = clampf(acc.dot(on.basis.x) / 15.0, -1.0, 1.0) * hold; if leg.swing == false: pull *= 0.5
+	var help := 0.62 if held < 14.0 else 0.85; slide += (-pull * 6.6 * help - mv.x * 6.0 * smoothstep(0.05, 0.3, absf(pull) + absf(tilt)) - tilt * 2.2 - slide * 2.7) * dt; tilt += slide * dt
+	if absf(tilt) > 0.99 and slip <= 0.0: loses(6.0)
+	var jump := spring < 0.62; var v := 0.0
+	if slip > 0.0:                                                                    # he slides down until his hands find something
+		var s := minf(slip, dt * (4.0 + 9.0 * smoothstep(0.0, 0.4, held))); slip -= s; lu -= s; tilt = move_toward(tilt, 0.0, dt * 1.2); slide *= exp(-dt * 3.0); if randf() < dt * 14.0: game.pebbles(on, 2)
+		if slip <= 0.0: game.sound("catch", hips); game.shake(0.3)
+	else:
+		if want.leap and spring > 0.95 and absf(tilt) < 0.75: spring = 0.0; game.sound("jump", hips); game.pebbles(on, 4)
+		v = 2.5 * clampf(mv.y, -1.0, 1.0) * (1.0 - 0.70 * absf(pull)) * (1.0 - 0.6 * absf(tilt)); if jump: v = 5.9 / 0.62 * 1.5 * (1.0 - spring / 0.62) * clampf(1.3 - 0.5 * absf(pull), 0.4, 1.0)
+		lu += v * dt; var r := maxf(on.origin.distance_to(g.on_axis(leg, lu, World.aloft)), 8.0); la += mv.x * 2.2 * (1.0 - absf(pull)) * dt / r
+		if lu < 1.5 and v < 0.0: lets_go(false); return
+	climbed += (absf(v) if not jump else v * 0.35) * dt / 1.15 * signf(v)
+	# further up only the outer side of the leg leads to the meadow
+	var out: float = PI * 0.5 * leg.s; var room := lerpf(PI, 0.70, smoothstep(78.0, 128.0, lu)); var off := wrapf(la - out, -PI, PI); if absf(off) > room: la -= (off - signf(off) * room) * (1.0 - exp(-dt * 2.0))
+	on = rock(); var reach_ := sin(PI * clampf(spring / 0.62, 0.0, 1.0)) if jump else 0.0; var swing := smoothstep(0.25, 0.85, absf(tilt)) * 0.9; if slip > 0.0: swing = 1.0
+	show(dt, {"climb": (1.0 - swing) * (1.0 - reach_ * 0.85), "dangle": swing, "leap": reach_ * 0.85 * (1.0 - swing)}, 14.0, 0.0, times()); var hang := on * Vector3(0, 0.9, 0); var turn := Basis(on.basis.z.normalized(), tilt * 0.95); var t := Transform3D(turn * on.basis, hang + turn * (on.origin - hang)); t.origin -= on.basis.z * (0.45 * reach_ + 0.04)
+	place(t, dt); p = t.origin; yaw = atan2(on.basis.z.x, on.basis.z.z); speed = absf(v); turn_ = 0.0
+	if want.off: lets_go(false); return
+	if lu > Giant.TOP_U and slip <= 0.0: arrive()
+
+func loses(m: float):
+	# his hands slip
+	slip = minf(m, maxf(0.5, lu - 4.0)); held = 0.0; spring = 9.0; tilt = clampf(tilt, -0.9, 0.9); slide = 0.0; hurt = 0.6; game.sound("thrown", hips); game.shake(0.35); firsts["slipped"] = true
+
+func lets_go(hard: bool):
+	var on := rock(); var out := -on.basis.z; out.y = 0.0; p = hips - Vector3.UP * 0.9 - on.basis.z * 0.7; vel = out.normalized() * 4.0 + Vector3.UP * 1.5; leg = {}; tilt = 0.0; if hard: tumble_from(vel)
+	else: to(AIR); game.sound("jump", p)
+
+func arrive():
+	# over the edge, onto the meadow: from here on the mountain is his ground, and the valley moves by below
+	if not World.aloft: game.board()
+	from = man.global_transform; var h: Vector3 = leg.hip; var z := h.z + (-4.0 if leg.kind == "front" else -3.0); edge = Transform3D(Basis(Vector3.UP, atan2(-signf(h.x), -0.35)), Vector3(97.0 * leg.s, 0, z)); edge.origin.y = World.high(edge.origin.x, z); to(VAULT); jolt = false; going = 0.0; game.sound("leap", hips)
+
+func vault(dt: float):
+	var k := smoothstep(0.0, 1.0, a / 1.25); var e := from.interpolate_with(edge, k); e.origin.y = lerpf(from.origin.y, edge.origin.y, smoothstep(0.0, 0.62, a / 1.25)) + 1.4 * sin(PI * clampf(a / 1.25, 0.0, 1.0)); var g := World.high(e.origin.x, e.origin.z); if g > -300.0 and k > 0.45: e.origin.y = maxf(e.origin.y, g)
+	show(dt, {"leap": 1.0 - smoothstep(0.25, 0.55, a), "ball": smoothstep(0.25, 0.5, a) * (1.0 - smoothstep(0.7, 0.95, a)), "kneel": smoothstep(0.7, 0.95, a)}, 16.0); place(e, dt); p = e.origin; yaw = lerp_angle(atan2(from.basis.z.x, from.basis.z.z), atan2(edge.basis.z.x, edge.basis.z.z), k); speed = 0.0
+	if a > 1.0 and going == 0.0: going = 1.0; game.land(p, 1.0)
+	if a > 1.7: leg = {}; p = edge.origin; firsts["aloft"] = true; to(RISE); jolt = false; a = 0.2

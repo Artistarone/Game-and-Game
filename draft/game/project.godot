@@ -28,6 +28,18 @@ now={
 "type": "float",
 "value": 0.0
 }
+to_valley={
+"type": "mat4",
+"value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+}
+from_valley={
+"type": "mat4",
+"value": Projection(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+}
+tint={
+"type": "vec3",
+"value": Vector3(1, 1, 1)
+}
 
 [rendering]
 

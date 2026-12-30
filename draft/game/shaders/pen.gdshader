@@ -11,6 +11,13 @@ uniform vec3 pale : source_color = vec3(0.62, 0.56, 0.50);
 uniform vec2 away = vec2(0.55, 0.83);
 uniform float grain = 0.04;
 uniform float reach = 9.0;            // metres: up to here lines have their full width
+uniform vec3 lit = vec3(1.0);         // what the hour of the day does to light and to shade
+uniform vec3 dim = vec3(1.0);
+uniform float full = 1.0;             // how full the colours are
+uniform vec3 haze : source_color = vec3(0.925, 0.885, 0.775);
+uniform vec3 blaze : source_color = vec3(0.925, 0.885, 0.775);       // the haze where the sun stands
+uniform vec3 to_sun = vec3(0.0, 0.0, -1.0);
+uniform vec4 fog = vec4(30.0, 1150.0, 0.62, 0.86);                   // begins, ends, how it grows, how thick
 void vertex() { POSITION = vec4(VERTEX.xy, 1.0, 1.0); }
 float h2(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -68,6 +75,11 @@ void fragment() {
 		}
 	}
 	float close = smoothstep(0.10, 0.40, mine);
+	if (!sky) {
+		vec3 own = max(col - 1.35, 0.0); col = min(col, 1.35); float l = dot(col, vec3(0.30, 0.59, 0.11));
+		col = mix(vec3(l), col, full) * mix(dim, lit, smoothstep(0.03, 0.42, l)) + own;
+		float s = max(dot(normalize(p), to_sun), 0.0); col = mix(col, mix(haze, blaze, s * s * s), pow(smoothstep(fog.x, fog.y, length(p)), fog.z) * fog.w);
+	}
 	col = mix(col, min(col * 1.55 + 0.03, vec3(1.0)), bright * 0.5 * close);
 	col = mix(col, ink, crease * 0.62 * close * fine);
 	col = mix(col, ink, thin * (0.35 + 0.60 * close) * smoothstep(0.05, 0.16, mine) * fine);

@@ -15,7 +15,7 @@ var herd := 0
 func _init(game_, herd_: int, n := 8):
 	game = game_; herd = herd_; var list: Array = []
 	for i in n:
-		var b := Beast.new("res://models/wolf.glb", 1.02 + 0.10 * fposmod(i * 0.618, 1.0) + (0.26 if i == 0 else 0.0)); game.add_child(b); var w := Wolf.new(b, "wolf", herd, Vector3(0, 0, -900), herd * 20 + i); w.pack = self; w.slot = [Vector2(-4.2, 1.5), Vector2(4.0, 2.5), Vector2(-6.5, -2.0), Vector2(6.8, -1.5), Vector2(-3.0, -6.0), Vector2(3.4, -6.5), Vector2(-8.5, 4.0), Vector2(9.0, 4.5)][i % 8]
+		var b := Beast.new("res://models/wolf.glb", 1.02 + 0.10 * fposmod(i * 0.618, 1.0) + (0.26 if i == 0 else 0.0)); game.world.add_child(b); var w := Wolf.new(b, "wolf", herd, Vector3(0, 0, -900), herd * 20 + i); w.pack = self; w.slot = [Vector2(-4.2, 1.5), Vector2(4.0, 2.5), Vector2(-6.5, -2.0), Vector2(6.8, -1.5), Vector2(-3.0, -6.0), Vector2(3.4, -6.5), Vector2(-8.5, 4.0), Vector2(9.0, 4.5)][i % 8]
 		w.side = -1.0 if i % 2 == 0 else 1.0; w.out_ = 6.2 + 1.3 * (i / 2); w.along = [2.5, 1.0, -1.0, -2.5, 3.5, -3.5, 0.0, 2.0][i % 8]; w.ring = TAU * i / n; w.vanish(); wolves.append(w); list.append(w); game.all.append(w)
 	game.herds.append(list); game.middle.append(Vector3(0, 0, -900))
 

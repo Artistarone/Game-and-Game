@@ -53,7 +53,7 @@ func clear(dir: Vector3, reach: float) -> Vector3:
 		if up > 0.42: out -= q / 9.0 * (up - 0.42) * 2.5
 	return out.normalized()
 
-static func breaks(o: Vector4) -> bool: return o.w > 5.0 or o.w < 1.3               # trees, and stones that are not too big
+static func breaks(o: Vector4) -> bool: return o.w > 5.0 and o.w < 90.0 or o.w < 1.3               # trees, and stones that are not too big
 
 func trample(dir: Vector3):
 	# what stands in its way does not stand there any longer

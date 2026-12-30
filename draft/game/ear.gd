@@ -99,8 +99,8 @@ func go(dt: float, game):
 			if game.pack.state == Pack.HOWL: aim.fight = 0.3
 			elif game.pack.hunting(): aim.pack = 1.0; aim.chase = 0.35; aim.fight = 0.35 * clampf(game.pack.fallen / 7.0, 0.0, 1.0)
 			else: var k := smoothstep(2.0, 7.0, h.speed); aim.giant = 0.85 + 0.15 * k; aim.ride = 0.45 * k; aim.gallop = 0.45 * smoothstep(7.0, 11.0, h.speed)
-	if game.world.hill.state == Sleeper.STIR: hush = 1.0
-	elif game.world.hill.state != Sleeper.AWAKE or game.world.hill.t > 7.0: hush = move_toward(hush, 0.0, dt * 0.5)
+	if game.giant.state in [Giant.STIR, Giant.RISE]: hush = 1.0
+	elif game.giant.state != Giant.AWAKE and game.giant.t > 5.0 or game.giant.state == Giant.ASLEEP: hush = move_toward(hush, 0.0, dt * 0.5)
 	if hush > 0.0: for n in names: aim[n] *= 1.0 - hush
 	for i in names.size():
 		var n: String = names[i]; level[n] = move_toward(level[n], aim[n], dt * (1.6 if aim[n] > level[n] else 0.7)); layers.set_sync_stream_volume(i, linear_to_db(maxf(level[n] * tunes, 0.001)))

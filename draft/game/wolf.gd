@@ -72,7 +72,7 @@ func leap_at(pr: Wild, hero: Hero, game):
 func seat_on(pr: Wild) -> Transform3D:
 	var o := pr.b.on(wz, wa); var n := -o.basis.z; return Transform3D(Basis(n.cross(o.basis.y), n, o.basis.y), o.origin - n * 0.10 * b.size)
 
-func lay(x: Transform3D, dt: float): b.global_transform = Transform3D(x.basis.orthonormalized().scaled(Vector3.ONE * b.size), x.origin); p = x.origin; b.go(dt)
+func lay(x: Transform3D, dt: float): b.transform = Transform3D(x.basis.orthonormalized().scaled(Vector3.ONE * b.size), x.origin); p = x.origin; b.go(dt)
 
 func spring(dt: float, game, hero: Hero):
 	var pr := prey(hero); var T := 0.46; var e := clampf(t / T, 0.0, 1.0); var aim: Transform3D
@@ -121,6 +121,6 @@ func tumble(dt: float, game):
 		if vel.y < -2.5: game.land(p, 1.3); bounced += 1
 		p.y = g; vel.y = -vel.y * 0.34 if vel.y < -2.5 else 0.0; vel.x *= 0.66; vel.z *= 0.66
 	var down := p.y < g + 0.05 and absf(vel.y) < 1.0; if down: vel.x *= exp(-dt * 2.4); vel.z *= exp(-dt * 2.4)
-	rot += dt * (2.0 + fast * 0.9) * (1.0 if not down else clampf(fast * 0.4, 0.0, 1.0)); var c := p + Vector3.UP * 0.42 * b.size; var B := Basis(axis, rot) * Basis(Vector3.UP, b.yaw); b.global_transform = Transform3D(B.scaled(Vector3.ONE * b.size), c - B * Vector3(0, 0.95, 0) * b.size); b.go(dt)
+	rot += dt * (2.0 + fast * 0.9) * (1.0 if not down else clampf(fast * 0.4, 0.0, 1.0)); var c := p + Vector3.UP * 0.42 * b.size; var B := Basis(axis, rot) * Basis(Vector3.UP, b.yaw); b.transform = Transform3D(B.scaled(Vector3.ONE * b.size), c - B * Vector3(0, 0.95, 0) * b.size); b.go(dt)
 	if down and fast < 0.8 and t > 1.8 or t > 6.0:
 		b.only = ""; speed = 0.0; spin = 0.0; t = 0.0; out_ = randf_range(6.0, 9.0); mode = HUNT if lives > 0 and pack.hunting() else GONE; put(dt)

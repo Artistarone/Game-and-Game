@@ -27,6 +27,12 @@ func think(dt: float):
 	if OS.get_environment("ROBOT") == "wild": wild_hands(dt); return
 	t += dt; var h: Hero = g.hero; var w: Dictionary = h.want; w.move = Vector2.ZERO; w.run = false
 	var giant: Wild = g.herds[2][0]
+	if g.giant.state == Giant.WALK and not World.aloft and h.state in [Hero.TOP, Hero.RIDE, Hero.FOOT] and g.giant.t > 6.0:
+		var best := {}; var least := 1e9                                              # to the foot that stands longest
+		for l in g.giant.legs:
+			var d: float = h.p.distance_to(l.p if not l.swing else l.to) + (0.0 if l.swing or l.u < 0.7 else 60.0); if d < least: least = d; best = l
+		w.move = toward(best.p if not best.swing else best.to); w.run = least > 60.0; if not h.way_up.is_empty() and not best.swing: w.leap = true
+		return
 	match h.state:
 		Hero.WAKE: if t > 1.6: w.move = Vector2(0, 1)
 		Hero.FOOT:
@@ -37,6 +43,7 @@ func think(dt: float):
 			w.move = toward(best.p + Vector3(sin(best.b.yaw), 0, cos(best.b.yaw)) * best.speed * 0.4); w.run = h.a > 1.0
 			if h.chance and h.chance.kind == best.kind and h.p.distance_to(h.chance.p) < 6.0: w.leap = true
 		Hero.BUCK: if not clumsy and h.a > 0.2: w.move = Vector2(-h.pull if absf(h.tilt) > 0.1 and signf(h.tilt) != signf(h.pull) else (h.tilt * 1.5 if absf(h.tilt) > 0.3 else 0.0), 0).limit_length(1.0)
+		Hero.CLIMB: w.move = Vector2(-signf(h.pull) if absf(h.tilt) > 0.12 and absf(h.pull) > 0.1 and signf(h.tilt) != signf(h.pull) else 0.0, 1.0); if h.spring > 1.6 and absf(h.pull) < 0.3: w.leap = true
 		Hero.CLING: w.move = Vector2(-h.pull if absf(h.tilt) > 0.15 and h.pull != 0.0 else 0.0, 1.0)
 		Hero.TOP:
 			var z: float = h.p.z + 34.0; w.move = toward(Vector3(World.way(z), 0, z)); w.run = h.a > 5.0 and fmod(h.a, 16.0) < 12.0

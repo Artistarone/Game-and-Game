@@ -28,6 +28,10 @@ func reset():
 	for i in b.size(): p.append(p[i] + (w.basis * (par.basis * way[i])).normalized() * L[i])
 	o = p.duplicate()
 
+func shift(x: Transform3D):
+	# everything is measured anew
+	for i in p.size(): p[i] = x * p[i]; o[i] = x * o[i]
+
 func step(dt: float, wind: Vector3, round_: Array):
 	if p.is_empty(): reset()
 	# round_: bodies the cloth lies on, each [from, to, radius] in the world

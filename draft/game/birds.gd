@@ -24,3 +24,6 @@ func go(dt: float):
 		var d: Vector3 = e.c - e.p; var flat := Vector3(d.x, 0, d.z); var round_: Vector3 = Vector3(-flat.z, 0, flat.x).normalized() * e.w; var want: Vector3 = round_ * 11.0 + flat.normalized() * clampf((flat.length() - 24.0) * 0.4, -5.0, 7.0) + Vector3.UP * clampf(d.y * 0.5, -2.0, 6.0) if e.t < 9.0 else (e.v * Vector3(1, 0, 1)).normalized() * 13.0 + Vector3.UP * 2.5
 		e.v = e.v.lerp(want, 1.0 - exp(-dt * 1.6)); e.p += e.v * dt; var f: Vector3 = e.v.normalized(); var r: Vector3 = Vector3.UP.cross(f).normalized(); var b: Basis = Basis(r, f.cross(r), f) * Basis(Vector3.BACK, -0.45 * e.w * smoothstep(1.0, 3.0, e.t))
 		multimesh.set_instance_transform(i, Transform3D(b.scaled(Vector3.ONE * e.k * (1.0 - smoothstep(14.0, 16.0, e.t))), e.p)); multimesh.set_instance_custom_data(i, Color(e.o, 1.0 if fposmod(e.t + e.o * 5.0, 2.4) < 1.7 else 0.1, 0, 0))
+
+func clear():
+	for i in N: if list[i].t <= 16.0: list[i].t = 99.0; multimesh.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
