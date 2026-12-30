@@ -36,6 +36,7 @@ void fragment() {
 	bool sky = d0 <= 0.0000001, bare = sky || id < 0.5, puff = id > 124.0;
 	vec3 p = sky ? vec3(0.0, 0.0, -100000.0) : place(uv, d0, INV_PROJECTION_MATRIX);
 	float wob = n2(uv / px / (outer * k_ * 9.0)) * 0.75 + n2(uv / px / (outer * k_ * 3.1)) * 0.25;
+	bool rock = !bare && abs(id - 66.0) < 0.5;                                    // the mountain: its great faces, seen along them, go far back from dot to dot, which is no edge
 	float line = 0.0, thin = 0.0, crease = 0.0, bright = 0.0, crest = 0.0, at = -p.z;
 	float mine = clamp(reach / max(-p.z, 0.1), 0.0, 1.0);
 	float fine = pow(min(1.0, inner * k_ * max(mine, 0.5) / 0.75), 1.4);          // a line cannot be thinner than a dot: then it is paler instead
@@ -54,7 +55,8 @@ void fragment() {
 				if (f <= wide + 0.09 || r_out <= 1.0) {
 					float i1 = textureLod(normal_tex, u1, 0.0).w * 127.0;
 					if (puff && i1 > 124.0 && p1.z - p.z < max(7.0, -p.z * 0.07)) continue;            // one cloud before another: only where there is much between
-					if (i1 > 0.5) { if (bare || p1.z - p.z > 0.075 * (1.0 + 0.10 * -p.z)) { if (p1.z > p.z + 0.02) { line = max(line, (smoothstep(0.0, 0.35, near) * 0.45 + 0.55 * smoothstep(0.0, 0.035, near)) * mix(0.30, 1.0, min(1.0, outer * k_ * 0.92 * wide))); at = min(at, -p1.z); } } }
+					bool same = rock && abs(i1 - id) < 0.5 && d1 - d0 < 1.9 * (d0 - textureLod(depth_tex, uv - d * px * max(r_out, 1.0), 0.0).r);
+					if (i1 > 0.5) { if (bare || !same && p1.z - p.z > 0.075 * (1.0 + 0.10 * -p.z)) { if (p1.z > p.z + 0.02) { line = max(line, (smoothstep(0.0, 0.35, near) * 0.45 + 0.55 * smoothstep(0.0, 0.035, near)) * mix(0.30, 1.0, min(1.0, outer * k_ * 0.92 * wide))); at = min(at, -p1.z); } } }
 					else if (ring == 0 && bare && p1.z - p.z > max(3.0, -p1.z * 0.16)) { crest = 1.0; at = min(at, -p1.z); }
 				}
 			}
@@ -66,6 +68,7 @@ void fragment() {
 				if (d2 > 0.0000001 && i2 > 0.5) {
 					vec3 p2 = place(u2, d2, INV_PROJECTION_MATRIX), m = nr2.xyz * 2.0 - 1.0, q = p2 - p;
 					float gap = max(abs(dot(n, q)), abs(dot(m, q)));
+					if (rock && abs(i2 - id) < 0.5) gap = min(gap, abs(p2.z - place(uv, max(2.0 * d0 - textureLod(depth_tex, uv - d * px * max(r_in, 0.75), 0.0).r, 0.0000001), INV_PROJECTION_MATRIX).z));
 					if (abs(i2 - id) > 0.5) thin = 1.0;
 					else if (gap > 0.011 * max(1.0, -p.z * 0.16)) thin = 1.0;
 					else {

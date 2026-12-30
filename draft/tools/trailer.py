@@ -15,15 +15,24 @@ BARS = at; TAIL = SHOTS['tail']; SHOTS['shots'][-1]['n'] += round(TAIL * FPS); L
 
 
 def take(folder, names):
-    todo = [s for s in SHOTS['shots'] if not names or s['name'] in names]; run = []
+    # only what is not there yet (empty a scene's folder to have it again), in stretches of a hundred pictures, four at a time
+    every = int(os.environ.get('EVERY', 1)); todo = []; run = []
+    for s in SHOTS['shots']:
+        if names and s['name'] not in names: continue
+        d = f"{folder}/{s['name']}"; os.makedirs(d, exist_ok=True); want = range(s['t0'], s['t0'] + s['n'], every); old = {int(f[1:6]) for f in os.listdir(d)}; [os.remove(f'{d}/f{k:05d}.jpg') for k in old - set(want)]
+        for k in want:
+            if k in old: continue
+            if todo and todo[-1][0] is s and todo[-1][2] == k - every and (k - todo[-1][1]) // every < 100: todo[-1][2] = k
+            else: todo.append([s, k, k])
+    print(len(todo), 'stretches,', sum((b - a) // every + 1 for _, a, b in todo), 'pictures', flush=True)
     while todo or run:
         while todo and len(run) < 4:
-            s = todo.pop(0); d = f"{folder}/{s['name']}"; os.makedirs(d, exist_ok=True); [os.remove(f'{d}/{f}') for f in os.listdir(d)]
-            e = dict(os.environ, SEED=str(SHOTS['seed']), ROBOT='1', BARE='1', FILM=str(s['t0'] / FPS), TO=str((s['t0'] + s['n'] + .5) / FPS), SCENE='res://play.tscn', LIMIT='1500', LINES_='3', **s.get('env', {})); e.pop('AT', None)
-            run.append((s['name'], subprocess.Popen(['/home/user/film/film.sh', d, os.environ.get('W', '1920'), os.environ.get('H', '1080')], env=e, stdout=open(f'{d}.log', 'w'), stderr=subprocess.STDOUT)))
+            s, a, b = todo.pop(0); d = f"{folder}/{s['name']}"
+            e = dict(os.environ, SEED=str(SHOTS['seed']), ROBOT='1', BARE='1', FILM=str(a / FPS), TO=str((b + .5) / FPS), SCENE='res://play.tscn', LIMIT='6000', LINES_='3', **s.get('env', {})); e.pop('AT', None)
+            run.append((f"{s['name']} {a}..{b}", subprocess.Popen(['/home/user/film/film.sh', d, os.environ.get('W', '1920'), os.environ.get('H', '1080')], env=e, stdout=open(f'{d}_{a}.log', 'w'), stderr=subprocess.STDOUT)))
         done = [r for r in run if r[1].poll() is not None]; run = [r for r in run if r[1].poll() is None]
-        for n, _ in done: print(n, len(os.listdir(f'{folder}/{n}')), flush=True)
-        if run and not done: run[0][1].wait(timeout=None) if len(run) == 1 else __import__('time').sleep(.5)
+        for n, _ in done: print(n, flush=True)
+        if run and not done: __import__('time').sleep(.5)
 
 
 def load(path):
@@ -75,8 +84,8 @@ def join(folder, out):
     for s in SHOTS['shots']:
         have = sorted(os.listdir(f"{folder}/{s['name']}"))
         for i in range(s['n']): f = f"f{s['t0'] + i:05d}.jpg"; f = f if f in have else have[-1]; os.symlink(os.path.abspath(f"{folder}/{s['name']}/{f}"), f'{folder}/all/{k:05d}.jpg'); k += 1
-    fade = SHOTS.get('fade', 2.2); vf = f"fade=t=in:st=0:d=0.5:color=0xF6ECD5,fade=t=out:st={k / FPS - fade:.3f}:d={fade}:color=0xF6ECD5,format=yuv420p"
-    subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-framerate', str(FPS), '-i', f'{folder}/all/%05d.jpg', '-i', f'{folder}/sound.wav', '-vf', vf, '-c:v', 'libx264', '-preset', 'slow', '-crf', os.environ.get('CRF', '19'), '-c:a', 'aac', '-b:a', '224k', '-movflags', '+faststart', '-shortest', out], check=True); print(k, 'pictures', round(k / FPS, 2), 's', os.path.getsize(out) // 1024, 'KB')
+    fade = SHOTS.get('fade', 2.2); vf = f"scale={os.environ.get('SIZE', '1920:1080')}:flags=lanczos,fade=t=in:st=0:d=0.5:color=0xF6ECD5,fade=t=out:st={k / FPS - fade:.3f}:d={fade}:color=0xF6ECD5,format=yuv420p"
+    subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-framerate', str(FPS), '-i', f'{folder}/all/%05d.jpg', '-i', f'{folder}/sound.wav', '-vf', vf, '-c:v', 'libx264', '-preset', 'slow', '-crf', os.environ.get('CRF', '21'), '-c:a', 'aac', '-b:a', '224k', '-movflags', '+faststart', '-shortest', out], check=True); print(k, 'pictures', round(k / FPS, 2), 's', os.path.getsize(out) // 1024, 'KB')
 
 
 if __name__ == '__main__':
