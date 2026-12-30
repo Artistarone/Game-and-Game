@@ -83,6 +83,8 @@ def join(folder, out):
     os.makedirs(f'{folder}/all', exist_ok=True); [os.remove(f'{folder}/all/{f}') for f in os.listdir(f'{folder}/all')]; k = 0
     for s in SHOTS['shots']:
         have = sorted(os.listdir(f"{folder}/{s['name']}"))
+        gone = [s['t0'] + i for i in range(s['n']) if f"f{s['t0'] + i:05d}.jpg" not in have]
+        if gone: print('missing in', s['name'], gone, flush=True)
         for i in range(s['n']): f = f"f{s['t0'] + i:05d}.jpg"; f = f if f in have else have[-1]; os.symlink(os.path.abspath(f"{folder}/{s['name']}/{f}"), f'{folder}/all/{k:05d}.jpg'); k += 1
     fade = SHOTS.get('fade', 2.2); vf = f"scale={os.environ.get('SIZE', '1920:1080')}:flags=lanczos,fade=t=in:st=0:d=0.5:color=0xF6ECD5,fade=t=out:st={k / FPS - fade:.3f}:d={fade}:color=0xF6ECD5,format=yuv420p"
     subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-framerate', str(FPS), '-i', f'{folder}/all/%05d.jpg', '-i', f'{folder}/sound.wav', '-vf', vf, '-c:v', 'libx264', '-preset', 'slow', '-crf', os.environ.get('CRF', '21'), '-c:a', 'aac', '-b:a', '224k', '-movflags', '+faststart', '-shortest', out], check=True); print(k, 'pictures', round(k / FPS, 2), 's', os.path.getsize(out) // 1024, 'KB')
