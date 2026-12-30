@@ -90,6 +90,7 @@ void fragment() {
 		}
 		float s = max(dot(normalize(p), to_sun), 0.0); col = mix(col, mix(haze, blaze, s * s * s), pow(smoothstep(fog.x, fog.y, length(p)), fog.z) * fog.w);
 	}
+	if (abs(id - 66.0) < 0.4) bright *= 1.0 - smoothstep(0.02, 0.10, (col.g - max(col.r, col.b)) / max(col.g, 0.004));      // where the rock is overgrown its edges are soft
 	col = mix(col, min(col * 1.55 + 0.03, vec3(1.0)), bright * 0.5 * close);
 	col = mix(col, ink, crease * 0.62 * close * fine);
 	col = mix(col, ink, thin * (0.35 + 0.60 * close) * smoothstep(0.05, 0.16, mine) * fine);

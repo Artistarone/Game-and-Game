@@ -28,7 +28,7 @@ def take(folder, names):
     while todo or run:
         while todo and len(run) < 4:
             s, a, b = todo.pop(0); d = f"{folder}/{s['name']}"
-            e = dict(os.environ, SEED=str(SHOTS['seed']), ROBOT='1', BARE='1', FILM=str(a / FPS), TO=str((b + .5) / FPS), SCENE='res://play.tscn', LIMIT='6000', LINES_='3', **s.get('env', {})); e.pop('AT', None)
+            e = {**os.environ, 'SEED': str(SHOTS['seed']), 'ROBOT': '1', 'BARE': '1', 'FILM': str(a / FPS), 'TO': str((b + .5) / FPS), 'SCENE': 'res://play.tscn', 'LIMIT': '6000', 'LINES_': '3', **s.get('env', {})}; e.pop('AT', None)
             run.append((f"{s['name']} {a}..{b}", subprocess.Popen(['/home/user/film/film.sh', d, os.environ.get('W', '1920'), os.environ.get('H', '1080')], env=e, stdout=open(f'{d}_{a}.log', 'w'), stderr=subprocess.STDOUT)))
         done = [r for r in run if r[1].poll() is not None]; run = [r for r in run if r[1].poll() is None]
         for n, _ in done: print(n, flush=True)

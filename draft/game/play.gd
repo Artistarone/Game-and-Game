@@ -306,7 +306,7 @@ func shift(x: Transform3D):
 	# he and what follows him, from one space into the other
 	var r := x.basis.orthonormalized(); var turn := func(a: float) -> float: var d := r * Vector3(sin(a), 0, cos(a)); return atan2(d.x, d.z)
 	hero.p = x * hero.p; hero.yaw = turn.call(hero.yaw); hero.vel = r * hero.vel; hero.hips = x * hero.hips; hero.hips_v = r * hero.hips_v; hero.carry = r * hero.carry; hero.last_hilt = x * hero.last_hilt; hero.man.global_transform = Transform3D(r * hero.man.global_transform.basis, x * hero.man.global_transform.origin); hero.man.cape.shift(x); hero.man.front.shift(x); hero.man.skel.force_update_all_bone_transforms()
-	eye.at = x * eye.at; eye.yaw = turn.call(eye.yaw); eye.show_t = 0.0; puffs.shift(x); world.bits.shift(x); birds.clear()
+	eye.at = x * eye.at; eye.yaw = turn.call(eye.yaw); eye.show_t = 0.0; cam.global_transform = Transform3D(r * cam.global_transform.basis, x * cam.global_transform.origin); puffs.shift(x); world.bits.shift(x); birds.clear()
 
 func lying(on: bool):
 	# as long as it sleeps, what grows on the mountain stands in the valley like everything else
