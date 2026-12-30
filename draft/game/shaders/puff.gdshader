@@ -7,4 +7,4 @@ global uniform vec3 tint;
 instance uniform float thin = 0.0;
 varying vec3 r;
 void vertex() { r = normalize((MODEL_MATRIX * vec4(normalize(VERTEX), 0.0)).xyz); }
-void fragment() { ALBEDO = mix(low, light_, smoothstep(-0.25, 0.05, r.y + r.x * 0.35)) * tint; ALPHA = smoothstep(0.12, 0.62, dot(NORMAL, VIEW)) * 0.62 * (1.0 - thin); }
+void fragment() { ALBEDO = mix(low, light_, smoothstep(-0.25, 0.05, r.y + r.x * 0.35)) * tint; ALPHA = smoothstep(0.12, 0.62, dot(NORMAL, VIEW)) * 0.62 * (1.0 - thin) * smoothstep(0.6, 3.4, -VERTEX.z); }      // what drifts past the eye does not cover the picture
