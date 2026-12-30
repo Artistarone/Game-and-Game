@@ -65,9 +65,17 @@ class Clay:
         gx = np.sqrt((G[..., 0] / w ** 2) ** 2 + (h / a) ** 2 + (over / r ** 2) ** 2)
         self.blend(sl, np.where(rho < .3, (rho - 1) * r, rho * (rho - 1) / np.maximum(gx, 1e-6)), k)
 
+    def close(self, r):
+        """fills holes and slits narrower than 2 r, softly"""
+        from scipy.ndimage import distance_transform_edt as edt, binary_fill_holes, gaussian_filter
+        away = edt(self.d > 0) * self.step; back = edt(away <= r) * self.step                     # grown by r, then taken back by r
+        full = r - back; solid = binary_fill_holes(full < 0); full[solid & (full > -self.step)] = -self.step
+        full = gaussian_filter(full.astype(np.float32), 1.2); h = np.clip(.5 + .5 * (self.d - full) / .012, 0, 1); self.d = (self.d * (1 - h) + full * h - .012 * h * (1 - h) * 0).astype(np.float32)
+
     def skin(self):
-        v, f, _, _ = marching_cubes(self.d, 0.0)
-        return v * self.step + self.lo, f[:, ::-1]
+        from meshes import outward
+        v, f, _, _ = marching_cubes(self.d, 0.0); v = v * self.step + self.lo
+        return v, outward(v, f)
 
 
 def thin(v, f, faces, keep=None):

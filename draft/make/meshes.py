@@ -31,8 +31,20 @@ def flat(v, f, *more):
     return (v[i], np.arange(len(i)).reshape(-1, 3), np.repeat(n, 3, 0)) + tuple(m[i] for m in more)
 
 
+def outward(v, f):
+    """every closed piece shows its outside"""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    _, i = np.unique(np.round(v, 6), axis=0, return_inverse=True); g = i.reshape(-1)[f]; m = g.max() + 1
+    e = np.vstack([g[:, [0, 1]], g[:, [1, 2]], g[:, [2, 0]]]); _, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), (m, m)), directed=False); lf = lab[g[:, 0]]; k = lab.max() + 1
+    u, n = np.unique(np.sort(e, 1), axis=0, return_counts=True); closed = np.ones(k, bool); closed[lab[u[n != 2, 0]]] = False
+    c = np.stack([np.bincount(lf, v[f].mean(1)[:, q], k) for q in range(3)], 1) / np.maximum(np.bincount(lf, minlength=k), 1)[:, None]; w = v[f] - c[lf][:, None]
+    vol = np.bincount(lf, np.einsum('ij,ij->i', w[:, 0], np.cross(w[:, 1], w[:, 2])), k); turn = (closed & (vol < 0))[lf]; f = f.copy(); f[turn] = f[turn][:, ::-1]; return f
+
+
 def creased(v, f, angle=38, *more):
     """smooth inside a plane, sharp where two planes meet at more than `angle`"""
+    f = outward(v, f)
     fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
     area = np.linalg.norm(fn, axis=1, keepdims=True)
     un = fn / np.maximum(area, 1e-12)
@@ -61,7 +73,8 @@ def creased(v, f, angle=38, *more):
 
 
 def top4(W):
-    j = np.argsort(-W, axis=1)[:, :4]
+    if W.shape[1] < 4: W = np.c_[W, np.zeros((len(W), 4 - W.shape[1]))]
+    j = np.argsort(-W, axis=1, kind="stable")[:, :4]
     w = np.take_along_axis(W, j, 1)
     s = w.sum(1, keepdims=True); s[s == 0] = 1
     return j, w / s
