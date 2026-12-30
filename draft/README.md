@@ -50,6 +50,7 @@ The game (from 2026-12-30 evening; all three stages of the draft: deer, mammoth,
     steps higher than Giant.LEDGE, and Eye.free_side looks ahead for the nearest direction from which nothing of the mountain hides him (Giant.sight).
     Over the edge: the tops of the thighs are ground as well (Giant.shoulder, a table of each made at the start and turned with the leg), Giant.wall_above finds holds up
     the last wall, Hero.vault springs from one to the next and out onto the shoulder. Until he has left it that foot stays down and the mountain waits (Giant.still).
+    On the way through the clouds no heap may reach the line from the camera to him (view and seen in cloud.gdshader).
     On its back Hero.abyss keeps him from running over the brim (only a leap takes him down), Hero.ledge springs up a wall in his way, on steep rock he uses his hands, and
     Eye turns slowly along Giant.upwards while nobody moves the mouse: whoever only holds W comes to the old tree from all four legs.
 
