@@ -161,6 +161,10 @@ func put(dt: float):
 		if p.y <= ground and vy < 0.0: air = false; lag = clampf(p.y - ground, -1.6, 0.0); p.y = ground; b.leap = -1.0; b.nose = 0.0; sinking = minf(-vy, 11.0) * 0.32
 		else: b.fly(p.x, p.y, p.z, clampf(-vy * 0.018, -0.14, 0.20), dt); b.go(dt); return
 	else: p.y = ground
+	if dt > 0.0 and not big and (speed < 4.0 or mode == HELD):                     # no log and no rock under its belly
+		var f := Vector3(sin(b.yaw), 0, cos(b.yaw)); var o := Vector3.ZERO
+		for k in [0.74, -0.74]: var q: Vector3 = p + f * k * b.size; o += Things.push(q, 0.36) - q
+		o.y = 0.0; if o.length() > 0.01: o = o.limit_length((2.8 if speed < 4.0 else 8.0) * dt); p.x += o.x; p.z += o.z
 	var n := ceili(dt / 0.012); for i in n: sinking -= (sink * 230.0 + sinking * 21.0) * dt / n; sink += sinking * dt / n
 	if mode != HELD or b.buck < 0.01: lag *= exp(-dt * 11.0); b.lift = -clampf(sink, 0.0, 0.17) + lag
 	b.stand_on(p.x, p.z, dt)

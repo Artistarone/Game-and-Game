@@ -49,17 +49,26 @@ func loop(n: String, db: float) -> AudioStreamPlayer:
 
 func _ready():
 	if dumb: return
+	if OS.has_environment("NOTES"): notes = FileAccess.open(OS.get_environment("NOTES"), FileAccess.WRITE)
 	music.play(); air.play(); rush.play(); gale.play(); crickets.play()
 
+var picked := ""                                 # and which one it was
+var notes: FileAccess                            # NOTES=<file>: every sound that is played, for the sound of a film
 func pick(n: String) -> AudioStream:
+	picked = n
 	if sounds.has(n): return sounds[n]
 	var k := 0
 	while sounds.has("%s_%d" % [n, k]): k += 1
-	return sounds["%s_%d" % [n, randi() % k]] if k > 0 else null
+	if k > 0: picked = "%s_%d" % [n, randi() % k]
+	return sounds[picked] if k > 0 else null
+
+func note(rate: float, db: float, size: float, p: Vector3):
+	var c := get_viewport().get_camera_3d(); var q := c.global_transform.affine_inverse() * p if c else Vector3.ZERO; notes.store_line(JSON.stringify([snappedf(get_parent().T, 0.001), picked, rate, db, size, q.x, q.y, q.z]))
 
 func play(n: String, p: Vector3, rate := 1.0, strong := 1.0, db := 0.0):
 	var s := pick(n); if s == null: return
 	var a := free_one(); a.stream = s; a.unit_size = CARRIES.get(n, 5.0); a.max_distance = maxf(110.0, a.unit_size * 14.0); a.global_position = p; a.pitch_scale = lerpf(0.45, 1.0, rate) * randf_range(0.93, 1.07); a.volume_db = db + linear_to_db(clampf(strong, 0.05, 2.0)); a.play()
+	if notes: note(a.pitch_scale, a.volume_db, a.unit_size, p)
 
 func free_one() -> AudioStreamPlayer3D:
 	# whoever is silent; if nobody is, somebody with a short sound, so that a long call is not cut off by steps
@@ -83,6 +92,7 @@ var hush := 0.0                                  # the music holds its breath
 func one(n: String, db := 0.0):
 	var s := pick(n); if s == null: return
 	var a := flat[nextf]; nextf = (nextf + 1) % flat.size(); a.stream = s; a.volume_db = db; a.play()
+	if notes: note(1.0, db, 0.0, Vector3.ZERO)
 
 func go(dt: float, game):
 	if dumb: return

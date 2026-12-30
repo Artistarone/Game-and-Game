@@ -19,6 +19,7 @@ var fps_n := 0
 var gpu := 0.0
 var scale3 := 1.0
 var pad := false
+var bare := OS.has_environment("BARE")          # no keys in the picture, for a film
 var warm := 0
 var title: ImageTexture
 var title_t := -1.0
@@ -123,8 +124,8 @@ func paint():
 	if veil > 0.0: page.draw_rect(Rect2(Vector2.ZERO, s), Color(PAPER, smoothstep(0.0, 1.0, veil)))
 	rush(s); for e in stars: flash(e, u)
 	if title_t > 0.0 and title_t < 9.5: var a := smoothstep(0.0, 1.6, title_t) * smoothstep(9.5, 7.6, title_t); var tw := s.y * 1.12; var r := Rect2(Vector2(s.x - tw, s.y * 0.085 - 8.0 * (1.0 - a)) * Vector2(0.5, 1.0), Vector2(tw, tw * 0.28)); page.draw_texture_rect(title, r, false, Color(1, 1, 1, a))
-	if title_t > 96.0 and title_t < 106.0: line_(s, u, "10분 초안은 여기까지입니다.  산은 계속 타고 다닐 수 있습니다.", smoothstep(96.0, 97.5, title_t) * smoothstep(106.0, 104.0, title_t))
-	if show_ > 0.01 and hint != "" and not open: key(Vector2(s.x * (0.5 + 0.13 * signf(hint_side) - (0.17 if game.hero.state == Hero.RULE else 0.0)), s.y * ((0.80 if game.hero.state != Hero.RULE else 0.86) if hint_side == 0.0 else 0.62)), hint, u, show_)
+	if title_t > 96.0 and title_t < 106.0 and not bare: line_(s, u, "10분 초안은 여기까지입니다.  산은 계속 타고 다닐 수 있습니다.", smoothstep(96.0, 97.5, title_t) * smoothstep(106.0, 104.0, title_t))
+	if show_ > 0.01 and hint != "" and not open and not bare: key(Vector2(s.x * (0.5 + 0.13 * signf(hint_side) - (0.17 if game.hero.state == Hero.RULE else 0.0)), s.y * ((0.80 if game.hero.state != Hero.RULE else 0.86) if hint_side == 0.0 else 0.62)), hint, u, show_)
 
 func line_(s: Vector2, u: float, text: String, a: float):
 	var fs := int(25 * u); var z := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs); var p := Vector2((s.x - z.x) * 0.5, s.y * 0.915); page.draw_string_outline(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, int(8 * u), Color(INK, a)); page.draw_string(font, p, text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(PAPER, a))

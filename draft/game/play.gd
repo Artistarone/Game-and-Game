@@ -402,11 +402,18 @@ func land(p: Vector3, k: float): puffs.burst(p, k, 5); ear.play("land", p, hero.
 
 # ---- plays by itself, for looking at it
 func play_alone():
-	var fps := float(OS.get_environment("FPS")) if OS.has_environment("FPS") else 30.0; var i := 0; var t0 := Time.get_ticks_msec()
+	var fps := float(OS.get_environment("FPS")) if OS.has_environment("FPS") else 30.0; var i := 0; var t0 := Time.get_ticks_msec(); var film := float(OS.get_environment("FILM")) if OS.has_environment("FILM") else INF; var every := int(OS.get_environment("EVERY")) if OS.has_environment("EVERY") else 1          # FILM=<s>: from there on every picture is kept, for a film; EVERY=<n>: only every so many
 	while T < last:
 		if brain: brain.think(1.0 / fps)
 		step(1.0 / fps); i += 1
-		if stops.any(func(s): return absf(s - T) < 0.5 / fps) or (out != "" and stops.is_empty()):
+		if film < INF:
+			if T < film - 0.5 / fps: if i % 60 == 0: await get_tree().process_frame
+			if T < film - 0.5 / fps: continue
+			if every > 1 and roundi((T - film) * fps) % every != 0: RenderingServer.render_loop_enabled = false; continue
+			RenderingServer.render_loop_enabled = true
+			for k in 1 if T > film + 0.6 / fps and every == 1 else 4: await RenderingServer.frame_post_draw
+			get_viewport().get_texture().get_image().save_jpg("%s/f%05d.jpg" % [out, roundi(T * fps)], 0.97)
+		elif stops.any(func(s): return absf(s - T) < 0.5 / fps) or (out != "" and stops.is_empty()):
 			RenderingServer.render_loop_enabled = true
 			for k in 3: await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png("%s/f%05d.png" % [out, roundi(T * 100.0)]); RenderingServer.render_loop_enabled = false

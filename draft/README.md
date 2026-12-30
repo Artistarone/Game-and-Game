@@ -41,11 +41,14 @@ The game (from 2026-12-30 evening; all three stages of the draft: deer, mammoth,
                      listen.sh sound in real time, win.sh the Windows program through wine, hands.py the packed program with real keys. Paths in them are those of the container
                      they were made in (/home/user/film).
 
+    tools/trailer.py the film draft-1.mp4: one play of the robot, twenty stretches of it cut to the bars of the music (trailer.json); pictures, sound and joining are three steps
+
     Two spaces: until he is on the mountain's back everything stands in the valley. Up there the mountain's own space is the world (World.aloft) and the valley is moved
     past below it, so that he, the deer and the trees up there stand still while it walks. World.high() answers for whichever of the two holds.
 
     Environment of the game for checks: START=<z> wakes further down the valley (-190: before the mammoths), ON=mammoth begins on its back (PACK=over: no wolves any more),
-    UP=back|oak|ride begins on the mountain (at the shoulders, at the tree on its head, accepted by it), HOUR=<0..7> holds the hour, SEED, AGAIN=<z> tries the menu's new beginning, ROBOT=1|clumsy|wild|falls|deer|still plays by itself, OUT=<folder> AT=3,5.5 takes pictures, TO=<seconds> ends it, LOG=1, TRACE=<csv>, RECORD=<wav>, FPS, SCALE.
+    UP=back|oak|ride begins on the mountain (at the shoulders, at the tree on its head, accepted by it), HOUR=<0..7> holds the hour, SEED, AGAIN=<z> tries the menu's new beginning, ROBOT=1|clumsy|wild|falls|deer|still plays by itself, OUT=<folder> AT=3,5.5 takes pictures, TO=<seconds> ends it, LOG=1, TRACE=<csv>, RECORD=<wav>, FPS, SCALE; FILM=<s> keeps every picture from there on (EVERY=<n>: every so many), NOTES=<file> writes down every sound that is played, BARE=1 leaves the keys out of the picture,
+    SPOT=<x>,<z>,<degrees> places the mountain for UP, AFAR=<m> how far back the camera stands on it, HEAR=1 and HOURS=1 log the layers of the music and the hour.
     wine 9.0 falls over VirtualProtect(.., NULL) in the engine's own start; for the test only, three bytes of a copy are changed (45 31 c9 -> 49 89 e1 at 0x1400059cb). Windows itself allows the call.
 
 Style, as Artistar asked on 2026-12-30: drawn like a cartoon; see the project's art-style note. Later the same day: the protagonist is
