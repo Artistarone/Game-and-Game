@@ -11,7 +11,7 @@ Everything here is made by code; nothing is painted by hand and nothing is taken
     game/studio.gd   photographs models without the game (STUDIO=<json>, see its head)
     game/shaders/    cel (paint in few tones), ink (the pen, over the finished picture), floor (pencil shadow)
 
-    sheets/          the two style sheets: lists of pictures (shots/*.json: v1-v3 person, m1-m3 horse), both.sh takes them, sheet_person.py and sheet_horse.py lay them out
+    sheets/          the two style sheets: lists of pictures (lists/*.json: v1-v3 person, m1-m3 horse), both.sh takes them, sheet_person.py and sheet_horse.py lay them out
 
 Style, as Artistar asked on 2026-12-30: nine heads tall, drawn like a cartoon; see the project's art-style note.
 

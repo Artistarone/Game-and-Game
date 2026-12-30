@@ -1,0 +1,1 @@
+{"size": [1500, 1300], "over": 2, "out": "/home/user/film/shots", "shots": [{"name": "m_side", "cam": [10.6, 1.5, 0.12], "look": [0, 1.16, 0.1], "fov": 15.4, "sun": [52, 38], "ink": [3.4, 1.4], "things": [{"glb": "/home/user/film/models/horse_free.glb", "anim": "stand"}]}]}

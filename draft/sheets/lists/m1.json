@@ -1,0 +1,1 @@
+{"size": [1400, 1500], "over": 2, "out": "/home/user/film/shots", "shots": [{"name": "m_ride", "cam": [7.0, 1.9, 8.2], "look": [0.02, 1.36, 0.1], "fov": 16.2, "sun": [70, 36], "ink": [3.4, 1.4], "things": [{"glb": "/home/user/film/models/horse.glb", "anim": "stand"}, {"glb": "/home/user/film/models/rider.glb", "anim": "ride"}]}]}
