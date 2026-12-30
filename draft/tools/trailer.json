@@ -16,9 +16,8 @@
   {"name": "climb2", "from": 190.1, "bars": 2, "loops": {"gale": 0.25}},
   {"name": "meadow", "from": 217.3, "bars": 2, "loops": {"gale": 0.12, "crickets": 0.45}, "fx": 0.6},
   {"name": "oak", "from": 230.1, "bars": 2, "loops": {"gale": 0.3}, "fx": 0.7},
-  {"name": "sunrise", "from": 240.71, "bars": 11, "loops": {"gale": 0.16}, "fx": 0.5},
-  {"name": "sea", "from": 277.9, "bars": 4, "loops": {"gale": 0.16}, "fx": 0.45},
-  {"name": "valley", "from": 328.5, "bars": 4, "loops": {"gale": 0.16}, "fx": 0.45},
+  {"name": "sunrise", "from": 241.41, "bars": 16, "notes": "notes2", "loops": {"gale": 0.16}, "fx": 0.5},
+  {"name": "valley", "from": 329.39, "bars": 3, "loops": {"gale": 0.16}, "fx": 0.45},
   {"name": "far", "from": 342.9, "bars": 2, "loops": {"gale": 0.16}, "env": {"AFAR": "390"}, "fx": 0.45}],
  "music": [
   {"bar": 0, "bars": 4, "loop": 2, "layers": {"chase": 0.95, "beat": 0.8}},

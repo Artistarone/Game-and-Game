@@ -60,8 +60,8 @@ func think(dt: float):
 	match h.state:
 		Hero.CROWN: if absf(h.tilt) > 0.1 and not (clumsy and not h.firsts.has("shaken")): w.move = Vector2(-signf(h.pull) if h.pull != 0.0 and signf(h.tilt) != signf(h.pull) else signf(h.tilt) * 0.6, 0)
 		Hero.RULE when OS.has_environment("HEAD"):                                       # HEAD=<x>,<z>: goes there
-			if h.going > 28.0: var q := OS.get_environment("HEAD").split_floats(","); var d: Vector3 = g.giant.M.basis.orthonormalized().inverse() * (Vector3(q[0], 0, q[1]) - g.giant.at); var a := wrapf(atan2(d.x, d.z) - g.eye.yaw, -PI, PI); w.move = Vector2(-sin(a), cos(a)); w.run = true
-		Hero.RULE: if h.going > 28.0: w.move = Vector2(0.35 if fmod(h.going, 50.0) > 30.0 else 0.0, 1.0); w.run = fmod(h.going, 40.0) > 22.0; w.leap = fmod(h.going, 23.0) < dt
+			if h.going > 34.0: var q := OS.get_environment("HEAD").split_floats(","); var d: Vector3 = g.giant.M.basis.orthonormalized().inverse() * (Vector3(q[0], 0, q[1]) - g.giant.at); var a := wrapf(atan2(d.x, d.z) - g.eye.yaw, -PI, PI); w.move = Vector2(-sin(a), cos(a)); w.run = true
+		Hero.RULE: if h.going > 34.0: w.move = Vector2(0.35 if fmod(h.going, 50.0) > 30.0 else 0.0, 1.0); w.run = fmod(h.going, 40.0) > 22.0; w.leap = fmod(h.going, 23.0) < dt
 		Hero.WAKE: if t > 1.6: w.move = Vector2(0, 1)
 		Hero.FOOT:
 			var best: Wild = null

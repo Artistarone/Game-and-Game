@@ -90,21 +90,23 @@ func go(dt: float, hero: Hero, world: World):
 	var was_ := dist; dist = lerpf(dist, want, 1.0 - exp(-dt * 3.0)); if hero.state == Hero.RULE: dist = clampf(dist, was_ - 170.0 * dt, was_ + 170.0 * dt)
 	speed = lerpf(speed, (dist - was_) / maxf(dt, 0.001), 1.0 - exp(-dt * 8.0)); fov = lerpf(fov, wide, 1.0 - exp(-dt * 3.0)); side = lerpf(side, s, 1.0 - exp(-dt * 2.0))
 	if quiet > (0.7 if on else 1.4) and (v > 2.0 and hero.state in [Hero.FOOT, Hero.RIDE, Hero.BUCK, Hero.GRAB, Hero.TOP] or hero.state in [Hero.CLING, Hero.CLIMB, Hero.GRASP]):                 # comes round behind him; while he climbs, to the side where he hangs
-		var aside: float = signf(hero.ca) * 0.95 if hero.state == Hero.CLING or hero.state == Hero.GRAB and hero.mount.big else (lerpf(0.62, 0.80, smoothstep(8.0, 50.0, hero.lu)) * hero.leg.get("s", 1.0) if hero.state in [Hero.CLIMB, Hero.GRASP] else 0.0); var d := wrapf(hero.yaw - yaw - aside, -PI, PI); var k := clampf((quiet - 0.7) * 1.2, 0.0, 1.0) * (1.9 if on else 1.0)
-		if hero.state in [Hero.CLING, Hero.CLIMB, Hero.GRASP]: coming = lerpf(coming, clampf(d * k, -1.5, 1.5), 1.0 - exp(-dt * 4.5)); yaw = wrapf(yaw + coming * dt, -PI, PI)      # begins gently: round a corner of the rock he turns at once
+		var aside: float = signf(hero.ca) * 0.95 if hero.state == Hero.CLING or hero.state == Hero.GRAB and hero.mount.big else (lerpf(0.62, 0.80, smoothstep(8.0, 50.0, hero.lu)) * hero.leg.get("s", 1.0) if hero.state in [Hero.CLIMB, Hero.GRASP] else 0.0); var k := clampf((quiet - 0.7) * 1.2, 0.0, 1.0) * (1.9 if on else 1.0); var rock_ := hero.state in [Hero.CLIMB, Hero.GRASP] and not hero.leg.is_empty()
+		if rock_: free_side(hero, hero.facing - aside, 0.13, dt)
+		var d := wrapf((hero.facing if rock_ else hero.yaw) - yaw - aside + (off_yaw if rock_ else 0.0), -PI, PI)
+		if hero.state in [Hero.CLING, Hero.CLIMB, Hero.GRASP]: coming = lerpf(coming, clampf(d * k * (1.0 + haste), -2.2, 2.2), 1.0 - exp(-dt * 6.0)); yaw = wrapf(yaw + coming * dt, -PI, PI)      # begins gently: round a corner of the rock he turns at once
 		elif absf(d) < 2.5: yaw = wrapf(yaw + d * (1.0 - exp(-dt * k)), -PI, PI)
-		tip = lerpf(tip, 0.15 + (0.27 * hero.rage + 0.05 if hero.state == Hero.TOP else (-0.02 if hero.state in [Hero.CLIMB, Hero.GRASP] else 0.0)), 1.0 - exp(-dt * k * 0.6))
+		tip = lerpf(tip, 0.15 + (0.27 * hero.rage + 0.05 if hero.state == Hero.TOP else (off_tip - 0.02 if rock_ else 0.0)), 1.0 - exp(-dt * k * (0.6 + haste)))
+	elif quiet > 0.3 and hero.state in [Hero.CLIMB, Hero.GRASP] and not hero.leg.is_empty():      # looked into the rock: only as far aside as it takes to see him
+		free_side(hero, yaw, tip, dt); coming = lerpf(coming, clampf(off_yaw * 1.5 * haste, -2.2, 2.2), 1.0 - exp(-dt * 6.0)); var by := off_tip * (1.0 - exp(-dt * 1.5 * haste)); yaw = wrapf(yaw + coming * dt, -PI, PI); tip += by; off_yaw -= coming * dt; off_tip -= by
 	else: coming *= exp(-dt * 6.0)
 	show_t -= dt
 	if show_t > 0.0 and quiet > 0.8:
 		var d := show_at - at; var k := 1.0 - exp(-dt * 1.5 * minf((quiet - 0.8) * 1.5, 1.0)); yaw = wrapf(yaw + wrapf(atan2(d.x, d.z) - yaw, -PI, PI) * k, -PI, PI); tip = lerpf(tip, clampf(-atan2(d.y, Vector2(d.x, d.z).length()) + 0.10, -0.62, 0.3), k)
 	var yw := yaw + swing; var f := Vector3(sin(yw) * cos(tip), -sin(tip), cos(yw) * cos(tip)); var r := Vector3(-cos(yw), 0, sin(yw)); var eye := at - f * dist + r * side
-	if hero.state in [Hero.CLIMB, Hero.GRASP] and not hero.leg.is_empty():               # never inside the leg, and nothing of it between
-		var g_: Giant = hero.game.giant; var ax: Vector3 = g_.on_axis(hero.leg, hero.lu, World.aloft); var o := hero.p - ax; o.y = 0.0; o = o.normalized(); var need := 0.0
-		for f_ in [0.4, 0.7, 1.0]: need = maxf(need, g_.outside(hero.leg, at.lerp(eye, f_), hero.lu, 4.4 * f_, World.aloft) / f_)
-		var w_ := 8.0 if need > out_ else 2.5; out_v += ((need - out_) * w_ - out_v * 2.0) * w_ * dt; out_ += out_v * dt; if out_ < need - 3.2: out_ = need - 3.2; out_v = maxf(out_v, 0.0)      # it gives way softly, but never into the rock
-		eye += o * out_
-	else: out_ = 0.0; out_v = 0.0
+	if hero.state in [Hero.CLIMB, Hero.GRASP] and not hero.leg.is_empty():               # nothing of the mountain between: it goes to the free side by itself, and nearer where there is none
+		var g_: Giant = hero.game.giant; var back := Transform3D() if World.aloft else g_.M.affine_inverse(); var e_ := back * eye; var free := maxf(g_.sight(hero.leg, back * hero.hips, e_), g_.sight(hero.leg, back * at, e_))
+		arm = lerpf(arm, 1.0 if free > 0.999 else clampf(free - 0.6 / dist, 2.0 / dist, 1.0), 1.0 - exp(-dt * (12.0 if free < arm else 1.6))); eye = at + (eye - at) * arm
+	else: arm = 1.0; off_yaw = 0.0; off_tip = 0.0; haste = 0.0
 	var raised := 0.0; if hero.state == Hero.RULE and dist > 12.0: var low := eye.y; eye = clear_of(eye, dt); eye.y += 7.0 * crane * smoothstep(60.0, 18.0, dist); raised = (eye.y - low) * smoothstep(140.0, 60.0, dist); eye.y += over_peaks(hero, f, up, eye.y, dt)          # it goes on looking the same way
 	var g := World.high(eye.x, eye.z) + 0.40; if eye.y < g: eye.y = g
 	var over_ := 0.0
@@ -137,6 +139,30 @@ func stand_back(hero: Hero, world: World):
 	e.y = low; var q_ := g.face() - e; var up := minf(maxf(lerpf(0.17, 0.375, smoothstep(0.0, 0.8, g.up.x)), atan2(q_.y, Vector2(q_.x, q_.z).length()) - 0.355), 0.50) + clampf(-atan2(near.y, Vector2(near.x, near.z).length()) + 0.10, -0.62, 0.3) - tip; var c := cam.global_transform; var b := Basis.looking_at(Vector3(f.x * cos(up), sin(up), f.z * cos(up)))
 	var o := c.origin.lerp(e, k); o.y += 5.0 * sin(PI * k); o.y = maxf(o.y, World.high(o.x, o.z) + 0.5); cam.global_transform = Transform3D(Basis(c.basis.get_rotation_quaternion().slerp(b.get_rotation_quaternion(), k)), o); cam.fov = lerpf(cam.fov, 70.0, k)
 
+# ---- while he climbs: the nearest side from which nothing of the mountain stands between, now and where he will be in a moment
+var off_yaw := 0.0
+var off_tip := 0.0
+var haste := 0.0
+var due := 0.0
+var lu_was := 0.0
+var rises := 0.0
+const TIPS := [0.90, 0.48, 0.13, -0.17, -0.50]
+func free_side(hero: Hero, usual: float, level_: float, dt: float):
+	rises = lerpf(rises, clampf((hero.lu - lu_was) / maxf(dt, 0.001), -9.0, 9.0), 1.0 - exp(-dt * 5.0)); lu_was = hero.lu; due -= dt; if due > 0.0: return
+	due = 0.1; var g: Giant = hero.game.giant; var back := Transform3D() if World.aloft else g.M.affine_inverse(); var from: Array[Vector3] = [back * hero.hips]; var most := 1e9; var best := Vector2.ZERO; var now := 0.0
+	for s_ in [0.45, 1.1]:
+		var u: float = hero.lu + (1.5 * signf(rises) if absf(rises) > 0.3 else 0.0) + rises * s_; if u > Hero.RIM and u < Hero.SHIN: u = Hero.SHIN + 0.5 if rises > 0.0 else Hero.RIM - 0.5
+		var o := g.on(hero.leg, clampf(u, 1.0, 148.0), hero.la); from.append(o * Vector3(0, 0.9, -1.0))
+	var up_ := at - hero.hips; var ways: Array[Vector3] = []; var shut := PackedByteArray()
+	for i in 55: var yw := usual + 0.3 * (i % 11 - 5); var tp: float = TIPS[i / 11]; ways.append(back.basis * (up_ - Vector3(sin(yw) * cos(tp), -sin(tp), cos(yw) * cos(tp)) * dist)); shut.append(1 if g.hides(hero.leg, from[0], from[0] + ways[i]) else 0)
+	for i in 55:                                                                   # better in the middle of the free side than at its edge
+		var a := Vector2(0.3 * (i % 11 - 5), TIPS[i / 11] - level_); var bad := absf(a.x) + absf(a.y) * 1.2 + 0.5 * (absf(a.x - off_yaw) + absf(a.y - off_tip)) + 4.5 * shut[i]; if bad >= most: continue
+		bad += 0.4 * (shut[i - 1] if i % 11 > 0 else 1) + 0.4 * (shut[i + 1] if i % 11 < 10 else 1) + 0.25 * (shut[i - 11] if i > 10 else 0) + 0.25 * (shut[i + 11] if i < 44 else 0)
+		for j in [1, 2]: if bad < most and g.hides(hero.leg, from[j], from[j] + ways[i]): bad += 2.2 if j == 1 else 1.0
+		if bad < most: most = bad; best = a
+	var yaw_ := back.basis * (up_ - Vector3(sin(yaw) * cos(tip), -sin(tip), cos(yaw) * cos(tip)) * dist); for j in 2: if g.hides(hero.leg, from[j], from[j] + yaw_): now = 1.0
+	off_yaw = best.x; off_tip = best.y; haste = 2.0 * now
+
 var speed := 0.0                                  # how fast it goes away from him or comes back
 var level := 0.0
 var going := 0.0
@@ -160,8 +186,7 @@ var lift := 0.0
 var drop := 0.0
 var crane := 0.0                                 # it rises when the valley opens below
 var title_ := 0.0                                # it looks higher while the title stands above the mountain
-var out_ := 0.0
-var out_v := 0.0
+var arm := 1.0
 func clear_of(e: Vector3, dt: float) -> Vector3:
 	# from far: over the peaks of the one he rides, and never under the land below
 	var need := 0.0; for k in range(1, 9): var q := at.lerp(e, k / 8.0); need = maxf(need, (World.high(q.x, q.z) + lerpf(1.6, 7.0, smoothstep(20.0, 90.0, dist)) - q.y) * (1.0 if k == 8 else 8.0 / k * (0.5 + 0.5 * k / 8.0) * smoothstep(170.0, 70.0, dist)))

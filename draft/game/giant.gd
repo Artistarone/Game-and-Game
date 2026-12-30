@@ -180,6 +180,75 @@ func outside(l: Dictionary, p: Vector3, guess: float, room: float, own: bool) ->
 	for k in 4: var q := line(l, u); y = (q[1] as Basis).y if u > 16.0 else (l.foot.transform.basis as Basis).y; c = on_axis(l, u, true); u = clampf(u + (o - c).dot(y), 0.5, 149.0)
 	c = on_axis(l, u, true); var d := o - c; d -= y * d.dot(y); return maxf(0.0, (spot(l, u, round_at(l, o, u)) - c).length() + room - d.length())
 
+static var solids := {}                          # its parts, for looking past them
+static func solid_(n: String) -> TriangleMesh:
+	if not solids.has(n): solids[n] = World.solid("res://land/hill_%s.glb" % n).generate_triangle_mesh()
+	return solids[n]
+
+func sight(l: Dictionary, a: Vector3, b: Vector3) -> float:
+	# how far one sees from a towards b before this leg or the body stands in the way: 1 all the way; in its own space
+	var way := b - a; var long := way.length(); var h: Dictionary = solid_("body").intersect_segment(a, b); var far_ := long if h.is_empty() else (h.position as Vector3).distance_to(a)
+	for n in ["thigh", "shin", "foot"]:
+		var i: Transform3D = (l[n] as Node3D).transform.affine_inverse(); var p := i * a; var q := i * b; p.x *= l.s; q.x *= l.s; h = solid_("%s_%s" % [l.kind, n]).intersect_segment(p, q)
+		if not h.is_empty(): far_ = minf(far_, (h.position as Vector3).distance_to(p))
+	return far_ / long
+
+func hides(l: Dictionary, a: Vector3, b: Vector3) -> bool: return sight(l, a, b) < 0.999
+
+func real(l: Dictionary, u: float, c: Vector3, d: Vector3, r: float) -> float:
+	# how far out the rock itself is, at a place where the table says r; c: the middle of the leg there, d: outwards
+	var from := c + d * (r + 9.0); var low := maxf(r - 12.0, 1.0); var to_ := c + d * low; var got := 0.0
+	for n in ["foot", "shin", "thigh", "body"]:
+		if n == "foot" and u > 37.0 or n == "shin" and u > 97.0 or n == "thigh" and u < 38.0 or n == "body" and u < 60.0: continue
+		var p := from; var q := to_; var b: TriangleMesh
+		if n == "body": b = solid_(n)
+		else: var i: Transform3D = (l[n] as Node3D).transform.affine_inverse(); p = i * p; q = i * q; p.x *= l.s; q.x *= l.s; b = solid_("%s_%s" % [l.kind, n])
+		var way := (q - p).normalized()
+		for k in 3:
+			var h: Dictionary = b.intersect_segment(p, q); if h.is_empty(): break
+			var at_: Vector3 = h.position
+			if (h.normal as Vector3).dot(way) < 0.0: got = maxf(got, low + at_.distance_to(q)); break
+			p = at_ + way * 0.02                                                    # from within: he came from under another rock
+			if (q - p).dot(way) <= 0.0: break
+	return got if got > 0.0 else r
+
+func core(l: Dictionary, u: float) -> Vector3:
+	# the middle of the leg as its skin is measured from it: the foot has an axis of its own
+	return l.foot.transform * Vector3(0, u - ANKLE, 0) if u < 33.0 else line(l, u)[0]
+
+func place_at(l: Dictionary, u: float, a: float, r: float) -> Vector3: var c := core(l, u); return c + (spot(l, u, a) - c).normalized() * r
+
+const LEDGE := 2.2                               # a step in the rock as high as this he cannot climb over; he leaps
+var stretch := 1.0                               # what cling found: how much longer his way over the rock is than straight up
+var reach := 0.0                                 # how far from the middle of the leg his feet are
+var edge_up := 1e9                               # the next such step above the middle of his body, and below it
+var edge_low := -1e9
+func cling(l: Dictionary, u: float, a: float, pace: float) -> Transform3D:
+	# where somebody holds on who climbs: he lies along a straight line over the rock as it really is, from his feet to his hands, and comes out early for a small ledge above him; in its own space
+	var w := 1.9 + 0.12 * pace; var mid := u + 0.9; var xs := PackedFloat32Array(); var rs := PackedFloat32Array(); var low := 0.5 if u < 33.0 else 37.2; var high_ := 30.0 if u < 33.0 else 149.5      # between 30 and 37 is the gap over the foot
+	for j in range(ceili((mid - w) / 0.3), floori((mid + w) / 0.3) + 1):
+		var x := j * 0.3; if x < low or x > high_: continue
+		var c := core(l, x); var d := spot(l, x, a) - c; var r := d.length(); xs.append(x); rs.append(real(l, x, c, d / r, r))
+	for i in range(1, xs.size() - 1):                                             # thin flakes and narrow clefts do not count
+		if absf(rs[i] - rs[i - 1]) < LEDGE: continue
+		for k in range(4, 0, -1): if i + k < xs.size() and absf(rs[i + k] - rs[i - 1]) < LEDGE: rs[i] = rs[i - 1]; break
+	edge_up = 1e9; edge_low = -1e9
+	for i in xs.size() - 1:
+		if absf(rs[i + 1] - rs[i]) < LEDGE: continue
+		if xs[i + 1] > mid: edge_up = minf(edge_up, xs[i + 1])
+		else: edge_low = maxf(edge_low, xs[i])
+	var n := 0.0; var sr := 0.0; var ss := 0.0; var srs := 0.0; var sss := 0.0; var most := -1e9; var m := 0.0
+	for i in xs.size():
+		if xs[i] >= edge_up or xs[i] <= edge_low: continue
+		var s := xs[i] - mid; var q := 1.0 - s * s / (w * w); q *= q; n += q; sr += q * rs[i]; ss += q * s; srs += q * rs[i] * s; sss += q * s * s
+	if sss * n - ss * ss > 0.02 * n * n: m = clampf((srs * n - sr * ss) / (sss * n - ss * ss), -2.5, 2.5)
+	for i in xs.size():
+		if xs[i] >= edge_up or xs[i] <= edge_low: continue
+		var f := maxf(absf(xs[i] - mid) - 0.8, 0.0) / (w - 0.8); most = maxf(most, rs[i] - m * (xs[i] - mid) - LEDGE * f * f)
+	if most < 0.0: most = spot(l, u, a).distance_to(core(l, u))
+	reach = most - 0.9 * m; var o := place_at(l, u, a, reach); var top := place_at(l, u + 1.8, a, most + 0.9 * m); stretch = top.distance_to(o) / 1.8
+	var t := (top - o).normalized(); var g := spot(l, mid, a + 0.05) - spot(l, mid, a - 0.05); var out := g.cross(t).normalized(); return Transform3D(Basis(t.cross(-out).normalized(), t, -out), o)
+
 func keep_out(p: Vector3, room: float) -> Vector3:
 	# whoever falls past its legs does not fall through them; p in the valley
 	if state != WALK: return p
